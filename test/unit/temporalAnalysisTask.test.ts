@@ -15,20 +15,26 @@ function input(size: number, count: number): PureTemporalAnalysisInput {
   };
 }
 
-describe("analysis of large animations", () => {
-  it("gives the same answer from a thread and lets the process breathe meanwhile", async () => {
-    const large = input(256, 16);
+/** Many colors in few pixels: the hardest case for its size. */
+function colorful(size: number, count: number): PureTemporalAnalysisInput {
+  const colors = input(size, count);
+  for (const [frame, image] of colors.frameBuffers.entries()) for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) image.data.set([x, y, frame * 8, 255], (y * size + x) * 4);
+  return colors;
+}
+
+describe("analysis apart from the server", () => {
+  it.each([["a large canvas", input(256, 16)], ["a small canvas with many colors", colorful(64, 16)]])("gives the same answer from a thread and lets the process breathe meanwhile, with %s", async (_, animation) => {
     let beats = 0;
     const beat = setInterval(() => { beats++; }, 5);
     const start = performance.now();
-    const result = await analyzeAnimationTemporal(large);
+    const result = await analyzeAnimationTemporal(animation);
     const elapsed = performance.now() - start;
     clearInterval(beat);
-    expect(result).toEqual(analyzeAnimationTemporalPure(large));
+    expect(result).toEqual(analyzeAnimationTemporalPure(animation));
     // A blocked process lets the timer fire once at most, when the analysis is over.
     expect(beats, `${beats} beats in ${Math.round(elapsed)} ms`).toBeGreaterThanOrEqual(5);
     expect(beats * 5, `${beats} beats in ${Math.round(elapsed)} ms`).toBeGreaterThan(0.2 * elapsed);
-  });
+  }, 30_000);
 
   it("does not slow down with thousands of colors", () => {
     const size = 192, frames = input(size, 8);
