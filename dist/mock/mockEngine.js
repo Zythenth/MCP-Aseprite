@@ -1,7 +1,7 @@
 // src/mock/mockEngine.ts
 import fs from "node:fs";
 import { PNG } from "pngjs";
-import { canBeStep, contractOf, needsDocument } from "../bridge/contracts/commands.js";
+import { canBeStep, contractOf, needsDocument, SHEET_LIMITS } from "../bridge/contracts/commands.js";
 import { randomUUID } from "node:crypto";
 import { MAX_PIXELS_BATCH, MAX_TILESET_PIXELS, MAX_ANIMATION_BATCH_OPERATIONS, MAX_ANIMATION_BATCH_FRAMES, MAX_ANIMATION_BATCH_PAYLOAD_BYTES, } from "../config.js";
 import { HEX_COLOR, checkCommandParams } from "../bridge/contracts/validate.js";
@@ -2931,10 +2931,11 @@ export class MockAsepriteEngine {
                         this.restoreSnapshot(file);
                     const { outputPath, scale, spacing, overwrite } = params;
                     const frameNumbers = this.frames.map((_, index) => index + 1);
-                    const { width, height, scale: used } = params.format === "png"
+                    const oneRow = frameNumbers.length <= 64 && frameNumbers.length * (this.width * (scale ?? 1) + (spacing ?? 0)) <= SHEET_LIMITS.side;
+                    const { width, height, scale: used, columns } = params.format === "png"
                         ? this.runCommand("export_png", { outputPath, scale, overwrite, frameNumber: 1 })
-                        : this.runCommand("export_sprite_sheet", { outputPath, scale, spacing, overwrite, frameNumbers, layout: "grid", columns: Math.min(params.columns ?? frameNumbers.length, 64) });
-                    return { success: true, outputPath, width, height, scale: used, frames: frameNumbers.length, unsavedInEditor };
+                        : this.runCommand("export_sprite_sheet", { outputPath, scale, spacing, overwrite, frameNumbers, layout: "grid", columns: params.columns ?? (oneRow ? frameNumbers.length : undefined) });
+                    return { success: true, outputPath, width, height, scale: used, columns, frames: frameNumbers.length, unsavedInEditor };
                 }
                 finally {
                     this.restoreSnapshot(shown);
@@ -2980,8 +2981,8 @@ export class MockAsepriteEngine {
                     }
                     frameNumbers = Array.from({ length: to - from + 1 }, (_, index) => from + index);
                 }
-                if (frameNumbers.length < 1 || frameNumbers.length > 256)
-                    throw new Error("Export range must contain between 1 and 256 frames.");
+                if (frameNumbers.length < 1 || frameNumbers.length > SHEET_LIMITS.frames)
+                    throw new Error(`A sheet holds between 1 and ${SHEET_LIMITS.frames} frames.`);
                 if (params.layerNames) {
                     for (const name of params.layerNames) {
                         const layer = this.resolveAnyLayer({ layerName: name });
@@ -2999,16 +3000,16 @@ export class MockAsepriteEngine {
                 let columns = layout === "vertical" ? 1 : layout === "horizontal" ? frameNumbers.length : (params.columns ?? Math.ceil(Math.sqrt(frameNumbers.length)));
                 if (!["horizontal", "vertical", "grid"].includes(layout))
                     throw new Error(`Invalid layout: ${layout}`);
-                if (!Number.isInteger(columns) || columns < 1 || columns > 64)
-                    throw new Error("columns must be an integer between 1 and 64.");
+                if (!Number.isInteger(columns) || columns < 1 || (layout === "grid" && columns > SHEET_LIMITS.columns))
+                    throw new Error(`columns must be an integer between 1 and ${SHEET_LIMITS.columns}.`);
                 columns = Math.min(columns, frameNumbers.length);
                 const rows = Math.ceil(frameNumbers.length / columns);
                 const frameWidth = this.width * scale;
                 const frameHeight = this.height * scale;
                 const width = columns * frameWidth + (columns - 1) * spacing;
                 const height = rows * frameHeight + (rows - 1) * spacing;
-                if (width * height > 67_108_864)
-                    throw new Error("Sprite sheet exceeds the 67,108,864 pixel safety limit.");
+                if (width > SHEET_LIMITS.side || height > SHEET_LIMITS.side || width * height > SHEET_LIMITS.pixels)
+                    throw new Error(`The sheet would have ${width}x${height} pixels, and it goes up to ${SHEET_LIMITS.side} on each side.`);
                 this.writeFile(params.outputPath, { width, height, frames: 1, pixels: this.sheet(frameNumbers, columns, spacing, scale) });
                 return {
                     success: true,

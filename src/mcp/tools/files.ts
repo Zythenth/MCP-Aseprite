@@ -6,6 +6,7 @@ import { createHash } from "node:crypto";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { layerName } from "../parameters.js";
+import { SHEET_LIMITS } from "../../bridge/contracts/commands.js";
 import { CommandDispatcher } from "../../bridge/dispatcher.js";
 import { BridgeState } from "../../bridge/state.js";
 import {
@@ -39,7 +40,6 @@ const MAX_REFERENCE_FILE_BYTES = 64 * 1024 * 1024;
 const MAX_REFERENCE_DIMENSION = 4096;
 const MAX_REFERENCE_PIXELS = 16_777_216;
 const MAX_REFERENCE_SCAN_ENTRIES = 10_000;
-const MAX_ANIMATION_EXPORT_FRAMES = 256;
 
 function validateReferenceDimensions(width: number, height: number): { width: number; height: number } {
   if (
@@ -438,7 +438,7 @@ export function registerFileTools(
       tagName: z.string().optional().describe("Animation tag to export; mutually exclusive with fromFrame/toFrame"),
       layerNames: z.array(layerName()).min(1).max(64).optional().describe("Optional non-group layers to composite"),
       layout: z.enum(["horizontal", "vertical", "grid"]).optional().default("horizontal"),
-      columns: z.number().int().min(1).max(64).optional().describe("Grid columns; required only to override automatic grid layout"),
+      columns: z.number().int().min(1).max(SHEET_LIMITS.columns).optional().describe("Grid columns; required only to override automatic grid layout"),
       spacing: z.number().int().min(0).max(64).optional().default(0).describe("Transparent pixels between frames"),
       scale: z.number().int().min(1).max(32).optional().default(1),
       overwrite: z.boolean().optional().default(false),
@@ -684,7 +684,7 @@ export function registerFileTools(
       scale: z.number().int().min(1).max(8).optional().default(1),
       loop: z.boolean().optional().describe("GIF loop override; defaults to the selected tag repeat setting"),
       layout: z.enum(["horizontal", "vertical", "grid"]).optional().default("horizontal"),
-      columns: z.number().int().min(1).max(64).optional(),
+      columns: z.number().int().min(1).max(SHEET_LIMITS.columns).optional(),
       spacing: z.number().int().min(0).max(64).optional().default(0),
       overwrite: z.boolean().optional().default(false),
       final: z.boolean().optional().default(false).describe("Final delivery: needs a human approval of exactly what is exported, and the workflow complete when it is strict. Without it, the export is a draft"),
@@ -753,8 +753,8 @@ export function registerFileTools(
         }
         const inspection = await dispatcher.send<AnimationInspection>("inspect_animation", {}, 10_000);
         const playback = resolveAnimationPlayback(inspection, { ...params, tagName });
-        if (playback.frameNumbers.length > MAX_ANIMATION_EXPORT_FRAMES) {
-          throw new Error(`Animation export is limited to ${MAX_ANIMATION_EXPORT_FRAMES} playback frames.`);
+        if (playback.frameNumbers.length > SHEET_LIMITS.frames) {
+          throw new Error(`Animation export is limited to ${SHEET_LIMITS.frames} playback frames.`);
         }
         const exported = params.format === "png" ? playback.frameNumbers.slice(0, 1) : playback.frameNumbers;
         let humanApproval: ApprovalReceipt | undefined;

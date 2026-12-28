@@ -969,6 +969,21 @@ local function renderAnimationGif(params)
     fail("FILE_EXISTS", "File already exists and overwrite is false: " .. outputPath)
   end
 
+  -- The editor asks every GIF that a script saves to repeat for ever, whatever its preference says. Without the block
+  -- that asks for it, right after the header, a GIF plays once.
+  local function playOnce(path)
+    local file = io.open(path, "rb")
+    if not file then error("The GIF could not be read back.") end
+    local data = file:read("a")
+    file:close()
+    local first, last = data:find("\x21\xFF\x0BNETSCAPE2.0\x03\x01..\x00")
+    if not first then return end
+    file = io.open(path, "wb")
+    if not file then error("The GIF could not be written again.") end
+    file:write(data:sub(1, first - 1), data:sub(last + 1))
+    file:close()
+  end
+
   local originalFrameNumber = app.frame and app.frame.frameNumber or 1
   local originalLayer = app.layer
   local previewSprite = nil
@@ -1037,16 +1052,12 @@ local function renderAnimationGif(params)
     -- tags and Aseprite would otherwise show a separate compatibility alert.
     local gifPreferences = app.preferences.gif
     local originalGifShowAlert = gifPreferences.show_alert
-    local originalGifLoop = gifPreferences.loop
     gifPreferences.show_alert = false
-    gifPreferences.loop = params.loop == true
     local saved, saveError = pcall(function() previewSprite:saveAs(outputPath) end)
-    pcall(function()
-      gifPreferences.show_alert = originalGifShowAlert
-      gifPreferences.loop = originalGifLoop
-    end)
+    pcall(function() gifPreferences.show_alert = originalGifShowAlert end)
     if not saved then error(saveError) end
     if not app.fs.isFile(outputPath) then error("Aseprite did not create the GIF output.") end
+    if params.loop ~= true then playOnce(outputPath) end
 
     local result = {
       success = true,
@@ -1608,6 +1619,7 @@ local COMMAND_CONTRACT = {
   load_reference_image = { access = "read", readOnly = true, params = { filePath = "path:read!" } },
   show_human_approval = { access = "read", readOnly = true, params = { approvalId = "string!", contentHash = "string", review = "object" } },
 }
+COMMAND_CONTRACT.export_sprite_sheet.limits = { frames = 1024, columns = 256, side = 16384, pixels = 67108864 }
 -- END GENERATED CONTRACT
 
 -- Integers past 2^53 lose precision in the JSON of the server.
@@ -4764,7 +4776,8 @@ handlers.export_sprite_sheet = function(params)
     end
     for frame = fromFrame, toFrame do table.insert(frameNumbers, frame) end
   end
-  if #frameNumbers < 1 or #frameNumbers > 256 then error("Export range must contain between 1 and 256 frames.") end
+  local limits = COMMAND_CONTRACT.export_sprite_sheet.limits
+  if #frameNumbers < 1 or #frameNumbers > limits.frames then error("A sheet holds between 1 and " .. limits.frames .. " frames.") end
 
   local selectedLayers = nil
   if params.layerNames then
@@ -4789,8 +4802,8 @@ handlers.export_sprite_sheet = function(params)
   elseif layout == "vertical" then columns = 1
   elseif layout == "grid" then
     columns = params.columns or math.ceil(math.sqrt(#frameNumbers))
-    if type(columns) ~= "number" or math.floor(columns) ~= columns or columns < 1 or columns > 64 then
-      error("columns must be an integer between 1 and 64.")
+    if type(columns) ~= "number" or math.floor(columns) ~= columns or columns < 1 or columns > limits.columns then
+      error("columns must be an integer between 1 and " .. limits.columns .. ".")
     end
   else error("Invalid layout: " .. tostring(layout)) end
   columns = math.min(columns, #frameNumbers)
@@ -4799,7 +4812,10 @@ handlers.export_sprite_sheet = function(params)
   local frameHeight = spr.height * scale
   local outputWidth = columns * frameWidth + (columns - 1) * spacing
   local outputHeight = rows * frameHeight + (rows - 1) * spacing
-  if outputWidth * outputHeight > 67108864 then error("Sprite sheet exceeds the 67,108,864 pixel safety limit.") end
+  if outputWidth > limits.side or outputHeight > limits.side or outputWidth * outputHeight > limits.pixels then
+    error(string.format("The sheet would have %dx%d pixels, and it goes up to %d on each side and %d in all. %s", outputWidth, outputHeight, limits.side, limits.pixels,
+      layout == "grid" and "Use a smaller scale." or "Use the layout 'grid'."))
+  end
 
   local sheet = Image(ImageSpec{
     width = outputWidth,
@@ -4868,8 +4884,10 @@ handlers.export_file = function(params)
     if params.format == "png" then
       return handlers.export_png({ outputPath = params.outputPath, frameNumber = 1, scale = params.scale, overwrite = params.overwrite })
     end
+    local columns = params.columns
+    if not columns and #frames <= 64 and #frames * (spr.width * (params.scale or 1) + (params.spacing or 0)) <= COMMAND_CONTRACT.export_sprite_sheet.limits.side then columns = #frames end
     return handlers.export_sprite_sheet({
-      outputPath = params.outputPath, frameNumbers = frames, layout = "grid", columns = math.min(params.columns or #frames, 64),
+      outputPath = params.outputPath, frameNumbers = frames, layout = "grid", columns = columns,
       spacing = params.spacing, scale = params.scale, overwrite = params.overwrite
     })
   end)
@@ -4882,7 +4900,7 @@ handlers.export_file = function(params)
   if not ok then error(result, 0) end
   return {
     success = true, outputPath = result.outputPath, width = result.width, height = result.height,
-    scale = result.scale, frames = #frames, unsavedInEditor = unsaved
+    scale = result.scale, columns = result.columns, frames = #frames, unsavedInEditor = unsaved
   }
 end
 

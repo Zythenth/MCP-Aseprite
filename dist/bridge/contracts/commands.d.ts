@@ -25,6 +25,13 @@ export interface CommandContract {
     readonly params: FieldMap;
     readonly result: FieldMap;
 }
+/** What one exported sheet can hold: 8 directions with 30 frames and more, in a texture that game engines open. The bridge has the same numbers. */
+export declare const SHEET_LIMITS: {
+    readonly frames: 1024;
+    readonly columns: 256;
+    readonly side: 16384;
+    readonly pixels: 67108864;
+};
 export declare const COMMAND_CONTRACTS: {
     aseprite_status: CommandContract;
     get_sprite_info: CommandContract;

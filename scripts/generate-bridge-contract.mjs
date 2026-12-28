@@ -10,13 +10,14 @@ const bridgePath = path.join(root, "lua", "aseprite-bridge.lua");
 const BEGIN = "-- BEGIN GENERATED CONTRACT (npm run generate:contract; do not edit by hand)";
 const END = "-- END GENERATED CONTRACT";
 
-const { COMMAND_CONTRACTS, isReadOnlyCommand, needsDocument } = await import(pathToFileURL(path.join(root, "dist/bridge/contracts/commands.js")));
+const { COMMAND_CONTRACTS, SHEET_LIMITS, isReadOnlyCommand, needsDocument } = await import(pathToFileURL(path.join(root, "dist/bridge/contracts/commands.js")));
 
 const lines = Object.entries(COMMAND_CONTRACTS).map(([name, contract]) => {
   const params = Object.entries(contract.params).map(([field, type]) => `${field} = ${JSON.stringify(type)}`);
   return `  ${name} = { access = "${contract.access}", ${isReadOnlyCommand(name, contract.params) ? "readOnly = true, " : ""}${needsDocument(name, contract.params) ? "needsDocument = true, " : ""}params = { ${params.join(", ")}${params.length ? " " : ""}} },`;
 });
-const block = [BEGIN, "local COMMAND_CONTRACT = {", ...lines, "}", END].join("\n");
+const block = [BEGIN, "local COMMAND_CONTRACT = {", ...lines, "}",
+  `COMMAND_CONTRACT.export_sprite_sheet.limits = { ${Object.entries(SHEET_LIMITS).map(([name, value]) => `${name} = ${value}`).join(", ")} }`, END].join("\n");
 
 const source = await readFile(bridgePath, "utf8");
 const start = source.indexOf(BEGIN);

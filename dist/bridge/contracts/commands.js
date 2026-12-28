@@ -9,6 +9,8 @@
  * `|null` when null is a valid value. `path:read` and `path:write` are absolute paths that
  * must be inside the allowed folders of whoever asks: see accessRules.ts.
  */
+/** What one exported sheet can hold: 8 directions with 30 frames and more, in a texture that game engines open. The bridge has the same numbers. */
+export const SHEET_LIMITS = { frames: 1024, columns: 256, side: 16_384, pixels: 67_108_864 };
 /**
  * Every answer says which sprite was active at the end, and its revision. Both are of no sprite when none is open.
  * `active` has its active layer and frame, and `moved` when the command itself changed them.
@@ -210,7 +212,7 @@ export const COMMAND_CONTRACTS = {
     export_file: command("file", {
         filePath: "path:read!", outputPath: "path:write!", format: "enum:png,spritesheet!", columns: "int", spacing: "int", scale: "int", overwrite: "bool",
     }, {
-        success: "bool!", outputPath: "string!", width: "int!", height: "int!", scale: "int!", frames: "int!", unsavedInEditor: "bool!",
+        success: "bool!", outputPath: "string!", width: "int!", height: "int!", scale: "int!", columns: "int", frames: "int!", unsavedInEditor: "bool!",
     }),
     export_sprite_sheet: command("file", {
         outputPath: "path:write!", frameNumbers: "array", tagName: "string", fromFrame: "int", toFrame: "int", layerNames: "array",

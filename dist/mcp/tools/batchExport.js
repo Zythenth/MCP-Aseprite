@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { z } from "zod";
+import { SHEET_LIMITS } from "../../bridge/contracts/commands.js";
 import { getAllowedRoots, isPathWithinRoots, resolveProjectPath, resolveProjectRoot, validateDirectoryPath, validateExportPngPath } from "../../security/fileAccess.js";
 import { checkBeforeOpening } from "../../security/fileIntegrity.js";
 import { bridgeToolError, DRAFT } from "./common.js";
@@ -36,7 +37,7 @@ export function registerBatchExportTools(server, dispatcher) {
         outputDirectory: z.string().min(1),
         format: z.enum(["png", "spritesheet"]).default("png"),
         scales: z.array(z.number().int().min(1).max(8)).min(1).max(8).default([1]),
-        columns: z.number().int().min(1).max(64).optional(),
+        columns: z.number().int().min(1).max(SHEET_LIMITS.columns).optional().describe("Default: one row, or a grid when it would be too wide. The answer says how many"),
         spacing: z.number().int().min(0).max(64).default(0),
         overwrite: z.boolean().default(false),
     }, async (args) => {
@@ -79,7 +80,7 @@ export function registerBatchExportTools(server, dispatcher) {
                             command: "export_file", target, timeoutMs: 60_000,
                             params: { filePath: sourcePath, format: args.format, scale, columns: args.columns, spacing: args.spacing },
                         }]);
-                    outputs.push({ sourcePath, outputPath: target.path, scale, frames: exported.frames });
+                    outputs.push({ sourcePath, outputPath: target.path, scale, frames: exported.frames, columns: exported.columns });
                     if (exported.unsavedInEditor)
                         unsaved.add(sourcePath);
                 }

@@ -7,17 +7,16 @@ import { buildClusterTween, type PixelGrid } from "../../image/pixelMotion.js";
 import type { ContactPointInput } from "../../image/temporalAnalysis.js";
 import { analyzeAnimationTemporal } from "../../image/temporalAnalysisTask.js";
 import { resolveAnimationPlayback, type AnimationInspection, type AnimationLayerInspection } from "../animationSelection.js";
-import { buildDirectionalActionPlan, directionsFor, evaluateMirrorability, type DirectionalActionInput, type FacingDirection } from "../directionalActions.js";
+import { buildDirectionalActionPlan, directionsFor, evaluateMirrorability, MAX_DIRECTION_FRAMES, type DirectionalActionInput, type FacingDirection } from "../directionalActions.js";
 import { bridgeToolError, changedPixels, runTogether, type Step } from "./common.js";
 
-const MAX_TIMELINE_FRAMES = 128;
 const MAX_POSE_PIXELS_PER_LAYER = 100_000;
 
 const actionSchema = z.enum(["walk", "run", "idle", "attack", "hit", "death", "dash", "cast", "interaction"]);
 const actionInputSchema = {
   action: actionSchema,
   directions: z.union([z.literal(4), z.literal(8)]),
-  frames: z.number().int().min(2).max(24),
+  frames: z.number().int().min(2).max(MAX_DIRECTION_FRAMES),
   fps: z.number().int().min(1).max(60),
   stridePx: z.number().int().min(0).max(64),
   style: z.string().min(1).max(512),
@@ -45,7 +44,7 @@ const contactSchema = z.object({
 
 const groundContactSchema = z.object({
   tagName: z.string().min(1).max(128),
-  frameNumbers: z.array(z.number().int().positive()).min(1).max(24),
+  frameNumbers: z.array(z.number().int().positive()).min(1).max(MAX_DIRECTION_FRAMES),
   groundY: z.number().int().nonnegative(),
 });
 
@@ -58,7 +57,7 @@ const armSwingSchema = z.object({
 
 const keyPoseSchema = z.object({
   direction: z.enum(["N", "NE", "E", "SE", "S", "SW", "W", "NW"]),
-  frameNumbers: z.array(z.number().int().positive()).min(2).max(24),
+  frameNumbers: z.array(z.number().int().positive()).min(2).max(MAX_DIRECTION_FRAMES),
 });
 
 /** The names of the image layers by identifier, since two of them may have the same name. */
@@ -195,9 +194,6 @@ export function registerDirectionalActionTools(server: McpServer, dispatcher: Co
       try {
         const plan = planFromArgs(args);
         const totalFrames = plan.tags.length * plan.framesPerDirection;
-        if (totalFrames > MAX_TIMELINE_FRAMES) {
-          throw new Error(`Directional timeline would create ${totalFrames} frames; the limit is ${MAX_TIMELINE_FRAMES}. Reduce frames or directions.`);
-        }
         const before = await inspect(dispatcher);
         ensureSourceFrame(before, args.sourceFrame);
         const conflicts = plan.tags.filter((tag) => before.tags.some((existing) => existing.name === tag.name));
@@ -247,10 +243,6 @@ export function registerDirectionalActionTools(server: McpServer, dispatcher: Co
     async (args) => {
       try {
         const plan = planFromArgs(args);
-        const totalFrames = plan.tags.length * plan.framesPerDirection;
-        if (totalFrames > MAX_TIMELINE_FRAMES) {
-          throw new Error(`Directional timeline would create ${totalFrames} frames; the limit is ${MAX_TIMELINE_FRAMES}. Reduce frames or directions.`);
-        }
         const expectedDirections = directionsFor(args.directions);
         const suppliedKeyPoses = new Map<FacingDirection, number[]>();
         for (const keyPose of args.keyPoses) {

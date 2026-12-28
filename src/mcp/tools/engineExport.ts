@@ -1,8 +1,10 @@
 import path from "node:path";
 import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { SHEET_LIMITS } from "../../bridge/contracts/commands.js";
 import type { CommandDispatcher } from "../../bridge/dispatcher.js";
 import type { BridgeState } from "../../bridge/state.js";
+import { layOutSheet, regionOf, type SheetLayout } from "../../export/sheetLayout.js";
 import { getAllowedRoots, resolveProjectRoot, validateDirectoryPath, validateExportPngPath, validateSaveAsPath } from "../../security/fileAccess.js";
 import { resolveAnimationPlayback, type AnimationInspection } from "../animationSelection.js";
 import type { ApprovalState } from "../approvalState.js";
@@ -25,14 +27,12 @@ function godotString(value: string): string {
 function godotSpriteFrames(
   inspection: AnimationInspection,
   texturePath: string,
-  columns: number,
-  spacing: number,
+  layout: SheetLayout,
   pivot: { x: number; y: number } | null
 ): string {
   const subresources = inspection.frames.map((frame, index) => {
-    const x = (index % columns) * (inspection.width + spacing);
-    const y = Math.floor(index / columns) * (inspection.height + spacing);
-    return `[sub_resource type="AtlasTexture" id="AtlasTexture_${frame.frameNumber}"]\natlas = ExtResource("1_texture")\nregion = Rect2(${x}, ${y}, ${inspection.width}, ${inspection.height})`;
+    const { x, y, width, height } = regionOf(index, layout);
+    return `[sub_resource type="AtlasTexture" id="AtlasTexture_${frame.frameNumber}"]\natlas = ExtResource("1_texture")\nregion = Rect2(${x}, ${y}, ${width}, ${height})`;
   });
   const names = inspection.tags.length ? inspection.tags : [{ name: "default", from: 1, to: inspection.frames.length, direction: "forward" as const, repeats: 0 }];
   const animations = names.map((tag) => {
@@ -56,11 +56,11 @@ function godotSpriteFrames(
 export function registerEngineExportTools(server: McpServer, dispatcher: CommandDispatcher, state: BridgeState, approvals?: ApprovalState): void {
   server.tool(
     "export_engine_assets",
-    "Exports one spritesheet plus Godot SpriteFrames and Unity-native import metadata. Tags, per-frame durations, an Aseprite slice pivot, and declared event markers are preserved.",
+    "Exports one spritesheet, a Godot 4 SpriteFrames resource, and a JSON with tags, durations, pivot, regions and events. SpriteFrames has no pivot or events, so read them from the JSON. Unity imports the .aseprite by itself, and not this JSON.",
     {
       outputDirectory: z.string().min(1),
       baseName: z.string().min(1).max(120),
-      columns: z.number().int().min(1).max(128).optional(),
+      columns: z.number().int().min(1).max(SHEET_LIMITS.columns).optional().describe("Default: one row for each tag when all have the same length, and otherwise a grid"),
       spacing: z.number().int().min(0).max(64).default(0),
       scale: z.number().int().min(1).max(8).default(1),
       pivotSliceName: z.string().min(1).max(128).optional(),
@@ -96,7 +96,7 @@ export function registerEngineExportTools(server: McpServer, dispatcher: Command
         const pivot = requestedPivot?.pivot
           ? { x: requestedPivot.bounds.x + requestedPivot.pivot.x, y: requestedPivot.bounds.y + requestedPivot.pivot.y }
           : null;
-        const columns = Math.min(args.columns ?? inspection.frames.length, inspection.frames.length);
+        const layout = layOutSheet(inspection, args), { columns } = layout, scaled = pivot && { x: pivot.x * args.scale, y: pivot.y * args.scale };
         const pngPath = validateExportPngPath(path.join(outputDirectory, `${baseName}_spritesheet.png`), args.overwrite, roots, true, projectRoot);
         const godotPath = validateSaveAsPath(path.join(outputDirectory, `${baseName}.tres`), args.overwrite, [".tres"], roots, true, projectRoot);
         const metadataPath = validateSaveAsPath(path.join(outputDirectory, `${baseName}.engine.json`), args.overwrite, [".json"], roots, true, projectRoot);
@@ -104,12 +104,13 @@ export function registerEngineExportTools(server: McpServer, dispatcher: Command
           formatVersion: 1,
           ...delivery,
           source: { width: inspection.width, height: inspection.height, revision: inspection.revision ?? state.getRevision() },
-          spritesheet: { path: pngPath, columns, spacing: args.spacing, scale: args.scale, frameWidth: inspection.width * args.scale, frameHeight: inspection.height * args.scale },
+          spritesheet: { path: path.basename(pngPath), columns, rows: layout.rows, spacing: args.spacing, scale: args.scale, frameWidth: inspection.width * args.scale, frameHeight: inspection.height * args.scale },
+          // In pixels of the sprite. Under godot, it is in pixels of the sheet.
           pivot,
           tags: inspection.tags.map((tag) => ({ ...tag, playback: resolveAnimationPlayback(inspection, { tagName: tag.name }) })),
           frames: inspection.frames,
           events: args.events as EventMarker[],
-          godot: { spriteFramesPath: godotPath, texturePath: args.godotTexturePath ?? `res://${path.basename(pngPath)}`, pivot },
+          godot: { spriteFramesPath: path.basename(godotPath), texturePath: args.godotTexturePath ?? `res://${path.basename(pngPath)}`, pivot: scaled },
           unity: {
             importMode: "AsepriteImporter",
             sourceAsepriteRequired: true,
@@ -117,7 +118,7 @@ export function registerEngineExportTools(server: McpServer, dispatcher: Command
             preserveFrameTiming: true,
             customPivotNormalized: pivot ? { x: pivot.x / inspection.width, y: pivot.y / inspection.height } : null,
             events: args.events,
-            fallbackSpritesheet: { path: pngPath, columns, frameWidth: inspection.width * args.scale, frameHeight: inspection.height * args.scale },
+            fallbackSpritesheet: { path: path.basename(pngPath), columns, frameWidth: inspection.width * args.scale, frameHeight: inspection.height * args.scale },
           },
         };
         const [exported] = await exportFromEditor(dispatcher, [{ command: "export_sprite_sheet", target: { path: pngPath, overwrite: args.overwrite }, timeoutMs: 60_000, params: {
@@ -127,7 +128,7 @@ export function registerEngineExportTools(server: McpServer, dispatcher: Command
           spacing: args.spacing,
           scale: args.scale,
         } }], [
-          { target: { path: godotPath, overwrite: args.overwrite }, text: godotSpriteFrames(inspection, metadata.godot.texturePath, columns, args.spacing, pivot) },
+          { target: { path: godotPath, overwrite: args.overwrite }, text: godotSpriteFrames(inspection, metadata.godot.texturePath, layout, scaled) },
           { target: { path: metadataPath, overwrite: args.overwrite }, text: JSON.stringify(metadata, null, 2) },
         ]);
         return { content: [{ type: "text", text: JSON.stringify({ success: true, ...delivery, pngPath, godotPath, metadataPath, frames: inspection.frames.length, tags: inspection.tags.map((tag) => tag.name), pivot, events: args.events, bridgeResult: exported }, null, 2) }] };

@@ -3,15 +3,14 @@ import { decodeBridgeCanvas } from "../../image/bridgeCanvas.js";
 import { buildClusterTween } from "../../image/pixelMotion.js";
 import { analyzeAnimationTemporal } from "../../image/temporalAnalysisTask.js";
 import { resolveAnimationPlayback } from "../animationSelection.js";
-import { buildDirectionalActionPlan, directionsFor, evaluateMirrorability } from "../directionalActions.js";
+import { buildDirectionalActionPlan, directionsFor, evaluateMirrorability, MAX_DIRECTION_FRAMES } from "../directionalActions.js";
 import { bridgeToolError, changedPixels, runTogether } from "./common.js";
-const MAX_TIMELINE_FRAMES = 128;
 const MAX_POSE_PIXELS_PER_LAYER = 100_000;
 const actionSchema = z.enum(["walk", "run", "idle", "attack", "hit", "death", "dash", "cast", "interaction"]);
 const actionInputSchema = {
     action: actionSchema,
     directions: z.union([z.literal(4), z.literal(8)]),
-    frames: z.number().int().min(2).max(24),
+    frames: z.number().int().min(2).max(MAX_DIRECTION_FRAMES),
     fps: z.number().int().min(1).max(60),
     stridePx: z.number().int().min(0).max(64),
     style: z.string().min(1).max(512),
@@ -37,7 +36,7 @@ const contactSchema = z.object({
 });
 const groundContactSchema = z.object({
     tagName: z.string().min(1).max(128),
-    frameNumbers: z.array(z.number().int().positive()).min(1).max(24),
+    frameNumbers: z.array(z.number().int().positive()).min(1).max(MAX_DIRECTION_FRAMES),
     groundY: z.number().int().nonnegative(),
 });
 const armSwingSchema = z.object({
@@ -48,7 +47,7 @@ const armSwingSchema = z.object({
 });
 const keyPoseSchema = z.object({
     direction: z.enum(["N", "NE", "E", "SE", "S", "SW", "W", "NW"]),
-    frameNumbers: z.array(z.number().int().positive()).min(2).max(24),
+    frameNumbers: z.array(z.number().int().positive()).min(2).max(MAX_DIRECTION_FRAMES),
 });
 /** The names of the image layers by identifier, since two of them may have the same name. */
 function imageLayerNames(layers) {
@@ -167,9 +166,6 @@ export function registerDirectionalActionTools(server, dispatcher, state) {
         try {
             const plan = planFromArgs(args);
             const totalFrames = plan.tags.length * plan.framesPerDirection;
-            if (totalFrames > MAX_TIMELINE_FRAMES) {
-                throw new Error(`Directional timeline would create ${totalFrames} frames; the limit is ${MAX_TIMELINE_FRAMES}. Reduce frames or directions.`);
-            }
             const before = await inspect(dispatcher);
             ensureSourceFrame(before, args.sourceFrame);
             const conflicts = plan.tags.filter((tag) => before.tags.some((existing) => existing.name === tag.name));
@@ -216,10 +212,6 @@ export function registerDirectionalActionTools(server, dispatcher, state) {
     server.tool("generate_directional_animation_from_key_poses", "Generates an editable 4- or 8-direction action cycle from two or more artist-drawn key poses per direction. It creates independent output frames, uses crisp same-color cluster interpolation only between supplied poses, applies timing and tags, and returns engine events. It never claims that interpolation replaces visual pose review.", { ...actionInputSchema, keyPoses: z.array(keyPoseSchema).min(4).max(8) }, async (args) => {
         try {
             const plan = planFromArgs(args);
-            const totalFrames = plan.tags.length * plan.framesPerDirection;
-            if (totalFrames > MAX_TIMELINE_FRAMES) {
-                throw new Error(`Directional timeline would create ${totalFrames} frames; the limit is ${MAX_TIMELINE_FRAMES}. Reduce frames or directions.`);
-            }
             const expectedDirections = directionsFor(args.directions);
             const suppliedKeyPoses = new Map();
             for (const keyPose of args.keyPoses) {
