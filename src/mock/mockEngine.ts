@@ -260,6 +260,7 @@ export class MockAsepriteEngine {
   private client: string | null = "daemon";
   private runningCommand = "";
   private serial = 0;
+  private paintingArea = false;
   private reservation: { client: string; reason: string; until: number } | null = null;
   private savedDocuments = new Map<string, MockDocumentSnapshot>();
 
@@ -863,6 +864,17 @@ export class MockAsepriteEngine {
     return { success: true, changed: false, ...result, bounds: { ...bounds }, ...(params.returnPreview ? { preview: this.preview(frameNumber) } : {}) };
   }
 
+  private clip({ x, y, width, height }: MockCelBounds): MockCelBounds {
+    const left = Math.max(0, x), top = Math.max(0, y);
+    return { x: left, y: top, width: Math.min(this.width, x + width) - left, height: Math.min(this.height, y + height) - top };
+  }
+
+  /** The limit of a batch is for lists of pixels that the client sends. */
+  private paintArea(params: Record<string, any>): any {
+    this.paintingArea = true;
+    try { return this.executeCommand("set_pixels", params); } finally { this.paintingArea = false; }
+  }
+
   private canvasBounds(): MockCelBounds {
     return { x: 0, y: 0, width: this.width, height: this.height };
   }
@@ -974,10 +986,9 @@ export class MockAsepriteEngine {
     draw((x, y) => {
       if (x < 0 || y < 0 || x >= this.width || y >= this.height) return;
       pixels.set(y * this.width + x, { x, y, color: params.color });
-      if (pixels.size > MAX_PIXELS_BATCH) throw new Error(`The shape paints more than MAX_PIXELS_BATCH (${MAX_PIXELS_BATCH}) pixels.`);
     });
     const { layerName, layerIndex, frameNumber, returnPreview, color } = params;
-    return this.executeCommand("set_pixels", { layerName, layerIndex, frameNumber, returnPreview, pixels: pixels.size > 0 ? [...pixels.values()] : [{ x: -1, y: -1, color }] });
+    return this.paintArea({ layerName, layerIndex, frameNumber, returnPreview, pixels: pixels.size > 0 ? [...pixels.values()] : [{ x: -1, y: -1, color }] });
   }
 
   private describeDocument(): Record<string, unknown> {
@@ -1021,11 +1032,17 @@ export class MockAsepriteEngine {
           targetLayer = this.findLayer(params.layerName);
           if (targetLayer.isGroup) throw new Error("Cannot render group layer.");
         }
+        const whole = Buffer.from(this.frameRgbaBase64(frameNum, targetLayer), "base64");
+        const region = params.region ? this.clip(params.region) : null;
+        if (region && (region.width < 1 || region.height < 1)) throw new Error("The region is outside the canvas.");
+        const { x: left, y: top, width, height } = region ?? this.canvasBounds();
+        const rows = Array.from({ length: height }, (_, row) => whole.subarray(((top + row) * this.width + left) * 4, ((top + row) * this.width + left + width) * 4));
         return {
-          width: this.width,
-          height: this.height,
+          width,
+          height,
           frameNumber: frameNum,
-          rgbaBase64: this.frameRgbaBase64(frameNum, targetLayer),
+          rgbaBase64: Buffer.concat(rows).toString("base64"),
+          ...(region ? { region } : {}),
           ...(targetLayer ? { layer: { layerId: this.idOf(targetLayer), name: targetLayer.name, layerIndex: targetLayer.index + 1 } } : {}),
         };
       }
@@ -1105,14 +1122,14 @@ export class MockAsepriteEngine {
 
       case "inspect_sprite": {
         const canvasRes = this.executeCommand("get_canvas", params);
-        const gridRes = this.executeCommand("get_pixel_grid", { ...params, format: params.format ?? "compact" });
+        const gridRes = params.includePixels === false ? undefined : this.executeCommand("get_pixel_grid", { ...params, format: params.format ?? "compact" });
         return {
           width: canvasRes.width,
           height: canvasRes.height,
           rgbaBase64: canvasRes.rgbaBase64,
           activeLayer: this.layers.find((l) => l.index === this.activeLayerIndex)?.name ?? "",
           activeFrame: this.activeFrameNumber,
-          pixelGrid: gridRes,
+          ...(gridRes ? { pixelGrid: gridRes } : {}),
         };
       }
 
@@ -1120,7 +1137,7 @@ export class MockAsepriteEngine {
         if (!this.hasActiveSprite) throw new Error("No active sprite open in Aseprite.");
         const pixels: Array<{ x: number; y: number; color: string }> = params.pixels;
         if (!pixels || pixels.length === 0) throw new Error("No pixels provided.");
-        if (pixels.length > MAX_PIXELS_BATCH) {
+        if (pixels.length > MAX_PIXELS_BATCH && !this.paintingArea) {
           throw new Error(`Pixel batch size exceeds maximum allowed (${MAX_PIXELS_BATCH})`);
         }
 
@@ -1589,9 +1606,6 @@ export class MockAsepriteEngine {
               const diff = Math.abs(c.r - targetUnpacked.r) + Math.abs(c.g - targetUnpacked.g) + Math.abs(c.b - targetUnpacked.b) + Math.abs(c.a - targetUnpacked.a);
               if (diff <= tolerance * 4) {
                 pixelsToPaint.push({ x: cx, y: cy, color });
-                if (pixelsToPaint.length > MAX_PIXELS_BATCH) {
-                  throw new Error(`Flood fill candidate count exceeds MAX_PIXELS_BATCH (${MAX_PIXELS_BATCH})`);
-                }
               }
             }
           }
@@ -1604,9 +1618,6 @@ export class MockAsepriteEngine {
           while (head < queue.length) {
             const [cx, cy] = queue[head++];
             pixelsToPaint.push({ x: cx, y: cy, color });
-            if (pixelsToPaint.length > MAX_PIXELS_BATCH) {
-              throw new Error(`Flood fill candidate count exceeds MAX_PIXELS_BATCH (${MAX_PIXELS_BATCH})`);
-            }
 
             const neighbors: Array<[number, number]> = [
               [cx + 1, cy],
@@ -1631,7 +1642,7 @@ export class MockAsepriteEngine {
           }
         }
 
-        return this.executeCommand("set_pixels", {
+        return this.paintArea({
           ...params,
           layerIndex: targetLayer.index + 1,
           frameNumber: targetFrame.frameNumber,
@@ -1656,9 +1667,6 @@ export class MockAsepriteEngine {
             const diff = Math.abs(c.r - fromUnpacked.r) + Math.abs(c.g - fromUnpacked.g) + Math.abs(c.b - fromUnpacked.b) + Math.abs(c.a - fromUnpacked.a);
             if (diff <= tolerance * 4) {
               pixelsToPaint.push({ x, y, color: toColor });
-              if (pixelsToPaint.length > MAX_PIXELS_BATCH) {
-                throw new Error(`Replace color candidate count exceeds MAX_PIXELS_BATCH (${MAX_PIXELS_BATCH})`);
-              }
             }
           }
         }
@@ -1672,7 +1680,7 @@ export class MockAsepriteEngine {
           };
         }
 
-        return this.executeCommand("set_pixels", {
+        return this.paintArea({
           ...params,
           layerIndex: targetLayer.index + 1,
           frameNumber: targetFrame.frameNumber,

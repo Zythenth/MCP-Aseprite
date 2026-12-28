@@ -8,8 +8,17 @@ export interface ScaledImageResult {
   scale: number;
 }
 
+/** The largest picture for a client. Models see less than this, and larger ones take gigabytes. */
+export const MAX_SHOWN_PIXELS = 2048 * 2048;
+
+/** The scale asked for, or the largest one that fits. */
+export function fittingScale(width: number, height: number, scale: number): number {
+  return Math.max(1, Math.min(Math.floor(scale), Math.floor(Math.sqrt(MAX_SHOWN_PIXELS / (width * height)))));
+}
+
 /**
  * Scales an RGBA image buffer using strict nearest-neighbor integer scaling.
+ * `scale` in the result is smaller than asked for when the picture would be too large.
  * Guarantees zero bilinear blurring or anti-aliasing interpolation for pixel art.
  */
 export function scaleNearestNeighbor(
@@ -26,7 +35,7 @@ export function scaleNearestNeighbor(
     throw new BufferSizeMismatchError(expectedBytes, srcData.length);
   }
 
-  const s = Math.max(1, Math.floor(scale));
+  const s = fittingScale(srcWidth, srcHeight, scale);
   if (s === 1) {
     return {
       data: new Uint8Array(srcData.subarray(0, expectedBytes)),

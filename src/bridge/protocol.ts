@@ -37,6 +37,8 @@ export enum BridgeErrorCode {
   /** It was sent, and no answer says yet whether it was done. */
   OPERATION_UNKNOWN = "OPERATION_UNKNOWN",
   CANCELLED = "CANCELLED",
+  IMAGE_TOO_LARGE = "IMAGE_TOO_LARGE",
+  RESPONSE_TOO_LARGE = "RESPONSE_TOO_LARGE",
   NOTHING_TO_UNDO = "NOTHING_TO_UNDO",
   NOTHING_TO_REDO = "NOTHING_TO_REDO",
   STEP_OF_OTHERS = "STEP_OF_OTHERS",

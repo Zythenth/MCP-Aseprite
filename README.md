@@ -334,7 +334,7 @@ O conjunto completo contém **140 ferramentas únicas**. Para reduzir o contexto
 - `get_operation`: diz o que aconteceu com uma alteração que respondeu `OPERATION_UNKNOWN`, isto é, que foi enviada e ficou sem resposta porque o Aseprite estava ocupado ou a conexão caiu. O MCP pergunta sozinho por 20 segundos antes disso, e o Aseprite nunca aplica a mesma alteração duas vezes.
 - `get_sprite_info`: Estrutura hierárquica de camadas, frames, opacidades e blend modes.
 - `inspect_sprite`: Preview PNG combinado com matriz de dados de pixels.
-- `get_canvas`: Renderiza o canvas completo ou uma camada isolada como PNG.
+- `get_canvas`: Renderiza o canvas completo, uma parte dele (`region`) ou uma camada isolada como PNG. Uma imagem que passaria de 4 milhões de pixels ou 5 MB volta menor, com aviso da escala usada.
 - `get_pixel_grid`: Extração matricial de pixels (formatos hex, rgba ou compact).
 - `get_pixel_grid_preview`: Visualização ampliada com réguas de coordenadas e grade de pixels.
 

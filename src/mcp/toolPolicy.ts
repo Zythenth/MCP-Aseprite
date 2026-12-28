@@ -38,6 +38,19 @@ function withFields(result: any, document: BridgeDocumentRef | null, warnings: s
   return { ...result, content: [...content, { type: "text" as const, text: JSON.stringify({ ...about, ...(warnings.length > 0 ? { warnings } : {}) }) }] };
 }
 
+/** The MCP library closes the connection of a client that gets more than 10 MB in one answer. */
+const MAX_ANSWER_BYTES = 8 * 1024 * 1024;
+
+function withinAnswer(result: any, changed: boolean): any {
+  if (!Array.isArray(result?.content)) return result;
+  const size = result.content.reduce((total: number, item: any) => total + (item.data?.length ?? 0) + (item.text?.length ?? 0), 0);
+  if (size < MAX_ANSWER_BYTES / 2 || Buffer.byteLength(JSON.stringify(result)) <= MAX_ANSWER_BYTES) return result;
+  const problem = "The answer is too large for one message. Ask for a region, or for fewer frames or pixels.";
+  return changed && !result.isError
+    ? { content: [{ type: "text" as const, text: JSON.stringify({ success: true, warnings: [`The change was made. ${problem}`] }) }] }
+    : failure("RESPONSE_TOO_LARGE", problem);
+}
+
 /** Every tool that changes a sprite takes them. Without them it is for the sprite of the last answer. */
 const DOCUMENT_PARAMETERS = {
   documentId: z.string().max(64).optional().describe("Sprite this is for. Default: the one of the last answer"),
@@ -83,7 +96,8 @@ export function createPolicyToolRegistrar(server: McpServer, readOnly: boolean, 
       }
       if (ownDocument && args.documentId === undefined) args = { ...args, documentId: documents.lastDocumentId ?? undefined };
       const previous = documents.lastDocumentId;
-      const { result, document, userDrawing } = await documents.run(target, () => handler(args, extra), extra?.signal);
+      const { result: answered, document, userDrawing } = await documents.run(target, () => handler(args, extra), extra?.signal);
+      const result = withinAnswer(answered, changesWork);
       if (!result?.isError) guarded?.recordSpriteMutation(name);
       work.save();
       if (result?.isError) return withFields(result, null, warnings);

@@ -165,6 +165,10 @@ local WS_BASE_URL = "ws://" .. (BRIDGE_HOST:find(":") and "[" .. BRIDGE_HOST .. 
 local WS_URL = WS_BASE_URL
 
 local MAX_PIXELS_BATCH = 100000
+-- What the server takes in one message, and the picture that fits in it as text.
+local MAX_MESSAGE_BYTES = 15 * 1024 * 1024
+local MAX_PICTURE_BYTES = 11 * 1024 * 1024
+local MAX_GRID_PIXELS = 512 * 512
 local MAX_SHAPE_COORDINATE = 1000000
 local MAX_TILESET_PIXELS = 16777216
 local MAX_CHANGE_JOURNAL_ENTRIES = 128
@@ -839,19 +843,28 @@ end
 -- ------------------------------------------------------------------------------
 -- Helper: Base64 Encoding
 -- ------------------------------------------------------------------------------
-local b64chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
+local base64Pairs = {}
+do
+  local digits = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+  for index = 0, 4095 do
+    base64Pairs[index] = digits:sub(index // 64 + 1, index // 64 + 1) .. digits:sub(index % 64 + 1, index % 64 + 1)
+  end
+end
+
 local function base64Encode(data)
   if type(data) ~= "string" or #data == 0 then return "" end
-  local encoded = {}
-  for index = 1, #data, 3 do
-    local first = data:byte(index)
-    local second = data:byte(index + 1)
-    local third = data:byte(index + 2)
-    local group = first * 65536 + (second or 0) * 256 + (third or 0)
-    encoded[#encoded + 1] = b64chars:sub(math.floor(group / 262144) % 64 + 1, math.floor(group / 262144) % 64 + 1)
-    encoded[#encoded + 1] = b64chars:sub(math.floor(group / 4096) % 64 + 1, math.floor(group / 4096) % 64 + 1)
-    encoded[#encoded + 1] = second and b64chars:sub(math.floor(group / 64) % 64 + 1, math.floor(group / 64) % 64 + 1) or "="
-    encoded[#encoded + 1] = third and b64chars:sub(group % 64 + 1, group % 64 + 1) or "="
+  local encoded, count, whole = {}, 0, #data - #data % 3
+  for index = 1, whole, 3 do
+    local first, second, third = data:byte(index, index + 2)
+    local group = first << 16 | second << 8 | third
+    encoded[count + 1], encoded[count + 2] = base64Pairs[group >> 12], base64Pairs[group & 4095]
+    count = count + 2
+  end
+  if whole < #data then
+    local first, second = data:byte(whole + 1, whole + 2)
+    local group = first << 16 | (second or 0) << 8
+    encoded[count + 1] = base64Pairs[group >> 12]
+    encoded[count + 2] = second and base64Pairs[group & 4095]:sub(1, 1) .. "=" or "=="
   end
   return table.concat(encoded)
 end
@@ -890,64 +903,78 @@ local function tilemapCelImage(sprite, layer, cel)
   return drawn
 end
 
+-- Always RGB, so that the colors are the ones that the user sees.
 local function renderFrameImage(sprite, frameNumber, targetLayer)
   frameNumber = frameNumber or (app.frame and app.frame.frameNumber) or 1
-  local compImg = Image(sprite.spec)
-  local transPixel = getTransparentPixel(sprite)
-  compImg:clear(transPixel)
-
-  if targetLayer then
-    local cel = targetLayer:cel(frameNumber)
-    if cel and cel.image then
-      local opacity = math.floor(((cel.opacity or 255) * (targetLayer.opacity or 255) + 127) / 255)
-      local blendMode = targetLayer.blendMode or BlendMode.NORMAL
-      local image = targetLayer.isTilemap and tilemapCelImage(sprite, targetLayer, cel) or cel.image
-      compImg:drawImage(image, cel.position, opacity, blendMode)
-    end
-  else
-    compImg:drawSprite(sprite, frameNumber, Point(0, 0))
+  local drawn = Image(sprite.width, sprite.height, ColorMode.RGB)
+  if not targetLayer then
+    drawn:drawSprite(sprite, frameNumber, Point(0, 0))
+    return drawn
   end
-
-  return compImg
+  local cel = targetLayer:cel(frameNumber)
+  if not cel or not cel.image then return drawn end
+  local image = targetLayer.isTilemap and tilemapCelImage(sprite, targetLayer, cel) or cel.image
+  if image.colorMode ~= ColorMode.RGB then
+    local own, known = image, {}
+    image = Image(own.width, own.height, ColorMode.RGB)
+    for y = 0, own.height - 1 do
+      for x = 0, own.width - 1 do
+        local native = own:getPixel(x, y)
+        local color = known[native]
+        if not color then
+          local rgba = decodePixelToRgba(sprite, native)
+          color = app.pixelColor.rgba(rgba.r, rgba.g, rgba.b, rgba.a)
+          known[native] = color
+        end
+        image:drawPixel(x, y, color)
+      end
+    end
+  end
+  local opacity = math.floor(((cel.opacity or 255) * (targetLayer.opacity or 255) + 127) / 255)
+  drawn:drawImage(image, cel.position, opacity, targetLayer.blendMode or BlendMode.NORMAL)
+  return drawn
 end
 
-local function imageRgbaBase64(image, sprite)
-  local pixels = {}
-  local index = 1
-  for y = 0, image.height - 1 do
-    for x = 0, image.width - 1 do
-      local rgba = decodePixelToRgba(sprite, image:getPixel(x, y))
-      pixels[index] = string.char(rgba.r, rgba.g, rgba.b, rgba.a)
-      index = index + 1
-    end
+local function pngBase64Of(save)
+  local path = app.fs.joinPath(app.fs.tempPath, string.format("ase_mcp_image_%d_%d.png", os.time(), math.random(1000, 9999)))
+  save(path)
+  local file = io.open(path, "rb")
+  if not file then error("The temporary picture could not be read.") end
+  local size = file:seek("end")
+  file:seek("set", 0)
+  local bytes = size <= MAX_PICTURE_BYTES and file:read("*all") or nil
+  file:close()
+  os.remove(path)
+  if not bytes then
+    fail("IMAGE_TOO_LARGE", "The picture has " .. size // 1048576 .. " MB even when compressed, and does not fit in an answer. Ask for a part of it, with region.")
   end
-  return base64Encode(table.concat(pixels))
+  return base64Encode(bytes)
+end
+
+-- The pixels of an RGB image, for an answer. The large ones go compressed.
+local function addPicture(result, image)
+  result.width, result.height = image.width, image.height
+  if image.width * image.height <= 16384 then
+    result.rgbaBase64 = base64Encode(image.bytes)
+  else
+    result.pngBase64 = pngBase64Of(function(path) image:saveAs(path) end)
+  end
+  return result
 end
 
 local function attachFramePreview(result, sprite, frameNumber, targetLayer)
-  local compImg = renderFrameImage(sprite, frameNumber, targetLayer)
-  result.preview = {
-    width = compImg.width,
-    height = compImg.height,
-    rgbaBase64 = imageRgbaBase64(compImg, sprite)
-  }
+  result.preview = addPicture({}, renderFrameImage(sprite, frameNumber, targetLayer))
   return result
 end
 
 local function exportImagePngBase64(image, sprite)
-  local tempFileName = string.format("ase_mcp_image_%d_%d.png", os.time(), math.random(1000, 9999))
-  local tempPath = app.fs.joinPath(app.fs.tempPath, tempFileName)
-  if sprite and sprite.colorMode == ColorMode.INDEXED and sprite.palettes and sprite.palettes[1] then
-    image:saveAs{ filename = tempPath, palette = sprite.palettes[1] }
-  else
-    image:saveAs(tempPath)
-  end
-  local file = io.open(tempPath, "rb")
-  if not file then return "" end
-  local bytes = file:read("*all")
-  file:close()
-  os.remove(tempPath)
-  return base64Encode(bytes)
+  return pngBase64Of(function(path)
+    if sprite and sprite.colorMode == ColorMode.INDEXED and sprite.palettes and sprite.palettes[1] then
+      image:saveAs{ filename = path, palette = sprite.palettes[1] }
+    else
+      image:saveAs(path)
+    end
+  end)
 end
 
 -- GIF counts time in hundredths of a second, and players slow down anything under two of
@@ -1143,11 +1170,12 @@ local function planPixelEdit(spr, cel, pixels)
       wanted[key] = pixel.native
     end
   end
-  local edit = { changes = {} }
+  local edit = { changes = {}, count = 0 }
   for _, key in ipairs(order) do
     local x, y = key % width, key // width
     if read(x, y) ~= wanted[key] then
-      edit.changes[#edit.changes + 1] = { x = x, y = y, native = wanted[key] }
+      edit.count = edit.count + 1
+      edit.changes[edit.count] = { x = x, y = y, native = wanted[key] }
       edit.minX, edit.minY = math.min(edit.minX or x, x), math.min(edit.minY or y, y)
       edit.maxX, edit.maxY = math.max(edit.maxX or x, x), math.max(edit.maxY or y, y)
     end
@@ -1155,8 +1183,29 @@ local function planPixelEdit(spr, cel, pixels)
   return edit
 end
 
+-- The same for an area of one color, given as an image where its points are 1.
+local function planAreaEdit(spr, cel, area, box, native)
+  local read = celPixelReader(spr, cel)
+  local edit = { changes = {}, runs = {}, count = 0, native = native }
+  for y = box.y, box.y + box.height - 1 do
+    local from = nil
+    for x = box.x, box.x + box.width do
+      local wanted = x < box.x + box.width and area:getPixel(x, y) == 1 and read(x, y) ~= native
+      if wanted and not from then from = x
+      elseif from and not wanted then
+        edit.runs[#edit.runs + 1] = { x = from, y = y, width = x - from }
+        edit.count = edit.count + x - from
+        edit.minX, edit.minY = math.min(edit.minX or from, from), math.min(edit.minY or y, y)
+        edit.maxX, edit.maxY = math.max(edit.maxX or x - 1, x - 1), y
+        from = nil
+      end
+    end
+  end
+  return edit
+end
+
 local function editBounds(edit)
-  if #edit.changes == 0 then return { x = 0, y = 0, width = 0, height = 0 } end
+  if edit.count == 0 then return { x = 0, y = 0, width = 0, height = 0 } end
   return { x = edit.minX, y = edit.minY, width = edit.maxX - edit.minX + 1, height = edit.maxY - edit.minY + 1 }
 end
 
@@ -1181,6 +1230,7 @@ local function applyPixelEdit(spr, layer, frame, cel, edit)
     if cel then image:drawImage(cel.image, Point(cel.position.x - left, cel.position.y - top), 255, BlendMode.SRC) end
   end
   for _, change in ipairs(edit.changes) do image:drawPixel(change.x - left, change.y - top, change.native) end
+  for _, run in ipairs(edit.runs or {}) do image:clear(Rectangle(run.x - left, run.y - top, run.width, 1), edit.native) end
   if not cel then return spr:newCel(layer, frame, image, Point(left, top)) end
   cel.image = image
   if cel.position.x ~= left or cel.position.y ~= top then cel.position = Point(left, top) end
@@ -1617,7 +1667,7 @@ end
 -- Command Contract
 -- ------------------------------------------------------------------------------
 -- BEGIN GENERATED CONTRACT (npm run generate:contract; do not edit by hand)
-local BRIDGE_VERSION, BRIDGE_BUILD = "0.1.0", "9763024b76e4"
+local BRIDGE_VERSION, BRIDGE_BUILD = "0.1.0", "6883f698bcbe"
 local COMMAND_CONTRACT = {
   aseprite_status = { access = "read", readOnly = true, params = { } },
   get_sprite_info = { access = "read", readOnly = true, params = { } },
@@ -1626,9 +1676,9 @@ local COMMAND_CONTRACT = {
   open_sprite = { access = "document", readOnly = true, params = { filePath = "path:read!", asAnimation = "bool" } },
   select_document = { access = "document", readOnly = true, params = { documentId = "string!" } },
   resize_canvas = { access = "document", needsDocument = true, params = { width = "int!", height = "int!", anchor = "enum:top_left,center,top_right,bottom_left,bottom_right", returnPreview = "bool" } },
-  get_canvas = { access = "read", readOnly = true, params = { frameNumber = "int", layerName = "string" } },
+  get_canvas = { access = "read", readOnly = true, params = { frameNumber = "int", layerName = "string", region = "rect" } },
   get_pixel_grid = { access = "read", readOnly = true, params = { layerName = "string", layerIndex = "int", frameNumber = "int", format = "enum:hex,rgba,indexed,compact", region = "rect" } },
-  inspect_sprite = { access = "read", readOnly = true, params = { layerName = "string", layerIndex = "int", frameNumber = "int", format = "enum:hex,rgba,indexed,compact", region = "rect" } },
+  inspect_sprite = { access = "read", readOnly = true, params = { layerName = "string", layerIndex = "int", frameNumber = "int", format = "enum:hex,rgba,indexed,compact", region = "rect", includePixels = "bool" } },
   set_pixels = { access = "paint", needsDocument = true, params = { pixels = "array!", layerName = "string", layerIndex = "int", frameNumber = "int", returnPreview = "bool" } },
   set_pixel = { access = "paint", needsDocument = true, params = { x = "int!", y = "int!", color = "color!", layerName = "string", layerIndex = "int", frameNumber = "int", returnPreview = "bool" } },
   erase_pixels = { access = "paint", needsDocument = true, params = { points = "array!", layerName = "string", layerIndex = "int", frameNumber = "int", returnPreview = "bool" } },
@@ -1957,14 +2007,17 @@ handlers.get_canvas = function(params)
     end
   end
 
-  local composed = renderFrameImage(spr, frameNum, targetLayer)
-  return {
-    width = spr.width,
-    height = spr.height,
+  local composed, region = renderFrameImage(spr, frameNum, targetLayer), nil
+  if params.region then
+    region = Rectangle(params.region.x, params.region.y, params.region.width, params.region.height):intersect(composed.bounds)
+    if region.isEmpty then error("The region is outside the canvas.") end
+    composed = Image(composed, region)
+  end
+  return addPicture({
     frameNumber = frameNum,
-    rgbaBase64 = imageRgbaBase64(composed, spr),
+    region = region and rectToTable(region) or nil,
     layer = targetLayer and { layerId = layerId(targetLayer), name = targetLayer.name, layerIndex = layerIndexOf(spr, targetLayer) } or nil,
-  }
+  }, composed)
 end
 
 handlers.get_pixel_grid = function(params)
@@ -2004,6 +2057,10 @@ handlers.get_pixel_grid = function(params)
     ry = y
     rw = math.min(width, spr.width - x)
     rh = math.min(height, spr.height - y)
+  end
+
+  if rw * rh > MAX_GRID_PIXELS then
+    fail("RESPONSE_TOO_LARGE", "This would list " .. rw * rh .. " pixels one by one, and the limit is " .. MAX_GRID_PIXELS .. ". Ask for a region, or look at the picture with get_canvas.")
   end
 
   local grid = {}
@@ -2053,15 +2110,51 @@ end
 handlers.inspect_sprite = function(params)
   local canvasRes = handlers.get_canvas(params)
   params.format = params.format or "compact"
-  local gridRes = handlers.get_pixel_grid(params)
+  local listed = params.region or canvasRes
+  local gridRes = params.includePixels ~= false and listed.width * listed.height <= MAX_GRID_PIXELS and handlers.get_pixel_grid(params) or nil
   return {
     width = canvasRes.width,
     height = canvasRes.height,
     rgbaBase64 = canvasRes.rgbaBase64,
+    pngBase64 = canvasRes.pngBase64,
     activeLayer = activeLayerName(app.sprite),
     activeFrame = app.frame and app.frame.frameNumber or 1,
     pixelGrid = gridRes,
   }
+end
+
+-- Paints a planned edit and answers with what changed.
+local function paintEdit(params, spr, layer, frame, cel, edit)
+  local bounds = editBounds(edit)
+  if edit.count > 0 then
+    executeMcpMutation(function()
+      applyPixelEdit(spr, layer, frame, cel, edit)
+      app.refresh()
+    end)
+    documents.advance(documents.of(spr), "pixels", edit.count, bounds, false, "mcp_mutation")
+  end
+  local result = wroteTo(spr, layer, frame, { pixelsModified = edit.count, pixelsChanged = edit.count, bounds = bounds })
+  if params.returnPreview then addPreview(result, spr, frame.frameNumber) end
+  return result
+end
+
+-- Paints with one color the points that `draw` marks. It gets a function that marks a rectangle,
+-- clipped to the canvas, and the image with the marks.
+local function paintArea(params, color, draw)
+  local spr = app.sprite
+  if not spr then error("No active sprite open in Aseprite.") end
+  local layer = resolvePixelLayer(spr, params)
+  local frame = resolveTargetFrame(spr, params.frameNumber)
+  local cel = layer:cel(frame)
+  local native = nativePixels(spr, layer, { { x = 0, y = 0, color = color } })[1].native
+  local area, box = Image(spr.width, spr.height, ColorMode.INDEXED), Rectangle()
+  draw(function(x, y, width, height)
+    local rect = Rectangle(x, y, width, height):intersect(spr.bounds)
+    if rect.isEmpty then return end
+    area:clear(rect, 1)
+    box = box:union(rect)
+  end, spr, area, cel)
+  return paintEdit(params, spr, layer, frame, cel, planAreaEdit(spr, cel, area, box, native))
 end
 
 handlers.set_pixels = function(params)
@@ -2077,26 +2170,7 @@ handlers.set_pixels = function(params)
   end
 
   local cel = targetLayer:cel(targetFrame)
-  local edit = planPixelEdit(spr, cel, nativePixels(spr, targetLayer, pixels))
-  local bounds, modifiedCount = editBounds(edit), #edit.changes
-  if modifiedCount > 0 then
-    executeMcpMutation(function()
-      applyPixelEdit(spr, targetLayer, targetFrame, cel, edit)
-      app.refresh()
-    end)
-    documents.advance(documents.of(spr), "pixels", modifiedCount, bounds, false, "mcp_mutation")
-  end
-
-  local res = {
-    pixelsModified = modifiedCount,
-    pixelsChanged = modifiedCount,
-    bounds = bounds,
-  }
-  wroteTo(spr, targetLayer, targetFrame, res)
-  if params.returnPreview then
-    addPreview(res, spr, targetFrame.frameNumber)
-  end
-  return res
+  return paintEdit(params, spr, targetLayer, targetFrame, cel, planPixelEdit(spr, cel, nativePixels(spr, targetLayer, pixels)))
 end
 
 handlers.set_pixel = function(params)
@@ -2421,9 +2495,9 @@ handlers.batch_animation_edits = function(params)
   -- Evaluate cel cache entries deterministically with ipairs
   for _, entry in ipairs(celCacheList) do
     entry.edit = planPixelEdit(spr, entry.cel, entry.pixels)
-    if #entry.edit.changes > 0 then
+    if entry.edit.count > 0 then
       entry.imageChanged = true
-      totalPixelsChanged = totalPixelsChanged + #entry.edit.changes
+      totalPixelsChanged = totalPixelsChanged + entry.edit.count
       framesTouchedSet[entry.frame.frameNumber] = true
       hasRealChange = true
       local eb = editBounds(entry.edit)
@@ -2621,222 +2695,140 @@ handlers.get_history = function(params)
 end
 
 -- Shape tools
--- Shapes only build the points that fall inside the canvas, however large they are.
-local function shapePoints(params, names)
-  local spr = app.sprite
-  if not spr then error("No active sprite open in Aseprite.") end
+-- Only the part inside the canvas is drawn, however large the shape is.
+local function paintShape(params, names, draw)
   for _, name in ipairs(names) do
     if math.abs(params[name]) > MAX_SHAPE_COORDINATE then
       fail("INVALID_PARAMS", "'" .. name .. "' must be between -" .. MAX_SHAPE_COORDINATE .. " and " .. MAX_SHAPE_COORDINATE .. ".")
     end
   end
-  local width, height, seen = spr.width, spr.height, {}
-  local pixels = {}
-  local function add(x, y)
-    if x < 0 or y < 0 or x >= width or y >= height or seen[y * width + x] then return end
-    seen[y * width + x] = true
-    pixels[#pixels + 1] = { x = x, y = y, color = params.color }
-    if #pixels > MAX_PIXELS_BATCH then
-      error("The shape paints more than MAX_PIXELS_BATCH (" .. tostring(MAX_PIXELS_BATCH) .. ") pixels.")
-    end
-  end
-  return add, width, height, pixels
-end
-
-local function paintShape(params, pixels)
-  -- A shape entirely outside the canvas is a valid edit that changes nothing.
-  if #pixels == 0 then pixels[1] = { x = -1, y = -1, color = params.color } end
-  params.pixels = pixels
-  return handlers.set_pixels(params)
+  return paintArea(params, params.color, draw)
 end
 
 handlers.draw_line = function(params)
-  local add, width, height, pixels = shapePoints(params, { "x1", "y1", "x2", "y2" })
-  local thickness = params.thickness or 1
-  local steep = math.abs(params.y2 - params.y1) > math.abs(params.x2 - params.x1)
-  local from, to, base, target, limit = params.x1, params.x2, params.y1, params.y2, width
-  if steep then from, to, base, target, limit = params.y1, params.y2, params.x1, params.x2, height end
-  local length, rise = math.abs(to - from), math.abs(target - base)
-  local step, climb = from < to and 1 or -1, base < target and 1 or -1
+  return paintShape(params, { "x1", "y1", "x2", "y2" }, function(add, spr)
+    local width, height = spr.width, spr.height
+    local thickness = params.thickness or 1
+    local steep = math.abs(params.y2 - params.y1) > math.abs(params.x2 - params.x1)
+    local from, to, base, target, limit = params.x1, params.x2, params.y1, params.y2, width
+    if steep then from, to, base, target, limit = params.y1, params.y2, params.x1, params.x2, height end
+    local length, rise = math.abs(to - from), math.abs(target - base)
+    local step, climb = from < to and 1 or -1, base < target and 1 or -1
 
-  -- Only the steps whose main coordinate, plus the thickness, touches the canvas.
-  local first, last = -(thickness - 1) - from, limit - 1 - from
-  if step < 0 then first, last = -last, -first end
-  for offset = math.max(0, first), math.min(length, last) do
-    local main = from + step * offset
-    local cross = base
-    if length > 0 then cross = base + climb * ((2 * offset * rise + length - 1) // (2 * length)) end
-    for tx = 0, thickness - 1 do
-      for ty = 0, thickness - 1 do
-        if steep then add(cross + tx, main + ty) else add(main + tx, cross + ty) end
-      end
+    -- Only the steps whose main coordinate, plus the thickness, touches the canvas.
+    local first, last = -(thickness - 1) - from, limit - 1 - from
+    if step < 0 then first, last = -last, -first end
+    for offset = math.max(0, first), math.min(length, last) do
+      local main = from + step * offset
+      local cross = base
+      if length > 0 then cross = base + climb * ((2 * offset * rise + length - 1) // (2 * length)) end
+      add(steep and cross or main, steep and main or cross, thickness, thickness)
     end
-  end
-  return paintShape(params, pixels)
+  end)
 end
 
 handlers.draw_rectangle = function(params)
-  local add, width, height, pixels = shapePoints(params, { "x", "y", "width", "height" })
-  local left, top = params.x, params.y
-  local right, bottom = left + params.width - 1, top + params.height - 1
-  for y = math.max(0, top), math.min(height - 1, bottom) do
-    if params.filled or y == top or y == bottom then
-      for x = math.max(0, left), math.min(width - 1, right) do add(x, y) end
-    else
-      add(left, y)
-      add(right, y)
-    end
-  end
-  return paintShape(params, pixels)
+  local left, top, width, height = params.x, params.y, params.width, params.height
+  return paintShape(params, { "x", "y", "width", "height" }, function(add)
+    if params.filled then return add(left, top, width, height) end
+    add(left, top, width, 1)
+    add(left, top + height - 1, width, 1)
+    add(left, top, 1, height)
+    add(left + width - 1, top, 1, height)
+  end)
 end
 
 handlers.draw_ellipse = function(params)
-  local add, width, height, pixels = shapePoints(params, { "x", "y", "width", "height" })
-  local rx, ry = params.width / 2, params.height / 2
-  local cx, cy = params.x + rx, params.y + ry
-  for y = math.max(0, params.y), math.min(height - 1, params.y + params.height - 1) do
-    local dy = (y + 0.5 - cy) / ry
-    -- Inside this span every point is closer to the center than the outline.
-    local hollow = params.filled and 0 or math.floor(rx * math.sqrt(math.max(0, 0.6 - dy * dy))) - 1
-    local hollowStart, hollowEnd = math.ceil(cx - hollow), math.floor(cx + hollow) - 1
-    local x = math.max(0, params.x)
-    while x <= math.min(width - 1, params.x + params.width - 1) do
-      if hollow > 0 and x >= hollowStart and x < hollowEnd then x = hollowEnd end
-      local dx = (x + 0.5 - cx) / rx
-      local distance = dx * dx + dy * dy
-      if distance <= 1.0 and (params.filled or distance >= 0.6) then add(x, y) end
-      x = x + 1
+  return paintShape(params, { "x", "y", "width", "height" }, function(add, spr)
+    local width, height = spr.width, spr.height
+    local rx, ry = params.width / 2, params.height / 2
+    local cx, cy = params.x + rx, params.y + ry
+    for y = math.max(0, params.y), math.min(height - 1, params.y + params.height - 1) do
+      local dy = (y + 0.5 - cy) / ry
+      -- Inside this span every point is closer to the center than the outline.
+      local hollow = params.filled and 0 or math.floor(rx * math.sqrt(math.max(0, 0.6 - dy * dy))) - 1
+      local hollowStart, hollowEnd = math.ceil(cx - hollow), math.floor(cx + hollow) - 1
+      local x = math.max(0, params.x)
+      while x <= math.min(width - 1, params.x + params.width - 1) do
+        if hollow > 0 and x >= hollowStart and x < hollowEnd then x = hollowEnd end
+        local dx = (x + 0.5 - cx) / rx
+        local distance = dx * dx + dy * dy
+        if distance <= 1.0 and (params.filled or distance >= 0.6) then add(x, y, 1, 1) end
+        x = x + 1
+      end
+    end
+  end)
+end
+
+-- Whether a color is close enough to another one. Each color is only compared once.
+local function closeTo(spr, wanted, tolerance)
+  local known = {}
+  return function(native)
+    local close = known[native]
+    if close == nil then
+      close = colorDiff(decodePixelToRgba(spr, native), wanted) <= (tolerance or 0) * 4
+      known[native] = close
+    end
+    return close
+  end
+end
+
+local function markEverywhere(add, spr, read, matches)
+  for y = 0, spr.height - 1 do
+    local from = nil
+    for x = 0, spr.width do
+      local match = x < spr.width and matches(read(x, y))
+      if match and not from then from = x
+      elseif from and not match then
+        add(from, y, x - from, 1)
+        from = nil
+      end
     end
   end
-  return paintShape(params, pixels)
 end
 
 handlers.flood_fill = function(params)
   local spr = app.sprite
   if not spr then error("No active sprite.") end
-  local x, y = params.x, params.y
-  if type(x) ~= "number" or type(y) ~= "number" or x < 0 or x >= spr.width or y < 0 or y >= spr.height then
-    error("Seed coordinate (" .. tostring(x) .. ", " .. tostring(y) .. ") out of bounds")
+  local seedX, seedY = params.x, params.y
+  if type(seedX) ~= "number" or type(seedY) ~= "number" or seedX < 0 or seedX >= spr.width or seedY < 0 or seedY >= spr.height then
+    error("Seed coordinate (" .. tostring(seedX) .. ", " .. tostring(seedY) .. ") out of bounds")
   end
+  return paintArea(params, params.color, function(add, _, area, cel)
+    local read = celPixelReader(spr, cel)
+    local matches = closeTo(spr, decodePixelToRgba(spr, read(seedX, seedY)), params.tolerance)
+    if params.contiguous == false then return markEverywhere(add, spr, read, matches) end
 
-  local targetLayer = resolvePixelLayer(spr, params)
-  local targetFrame = resolveTargetFrame(spr, params.frameNumber)
-  local cel = targetLayer:cel(targetFrame)
-
-  local tolerance = params.tolerance or 0
-  local maxDiff = tolerance * 4
-  local getPixelNative = celPixelReader(spr, cel)
-
-  local seedNative = getPixelNative(x, y)
-  local targetNative = encodeColorToPixel(spr, params.color)
-  if seedNative == targetNative and tolerance == 0 then
-    return wroteTo(spr, targetLayer, targetFrame, {
-      pixelsModified = 0,
-      pixelsChanged = 0,
-      bounds = { x = 0, y = 0, width = 0, height = 0 },
-    })
-  end
-
-  local seedRgba = decodePixelToRgba(spr, seedNative)
-  local contiguous = params.contiguous
-  if contiguous == nil then contiguous = true end
-  local pixels = {}
-
-  if not contiguous then
-    for cy = 0, spr.height - 1 do
-      for cx = 0, spr.width - 1 do
-        local cNative = getPixelNative(cx, cy)
-        local diff = 0
-        if cNative ~= seedNative then
-          local cRgba = decodePixelToRgba(spr, cNative)
-          diff = colorDiff(cRgba, seedRgba)
-        end
-        if diff <= maxDiff then
-          table.insert(pixels, { x = cx, y = cy, color = params.color })
-          if #pixels > MAX_PIXELS_BATCH then
-            error("Flood fill candidate count exceeds MAX_PIXELS_BATCH (" .. tostring(MAX_PIXELS_BATCH) .. ")")
-          end
-        end
-      end
-    end
-  else
-    local visited = {}
-    local queue = { { x, y } }
-    local head = 1
-    visited[y * spr.width + x] = true
-
-    while head <= #queue do
-      local pt = queue[head]
-      head = head + 1
-      local px, py = pt[1], pt[2]
-
-      table.insert(pixels, { x = px, y = py, color = params.color })
-      if #pixels > MAX_PIXELS_BATCH then
-        error("Flood fill candidate count exceeds MAX_PIXELS_BATCH (" .. tostring(MAX_PIXELS_BATCH) .. ")")
-      end
-
-      local nbs = { { px + 1, py }, { px - 1, py }, { px, py + 1 }, { px, py - 1 } }
-      for _, nb in ipairs(nbs) do
-        local nx, ny = nb[1], nb[2]
-        if nx >= 0 and nx < spr.width and ny >= 0 and ny < spr.height then
-          local key = ny * spr.width + nx
-          if not visited[key] then
-            visited[key] = true
-            local cNative = getPixelNative(nx, ny)
-            local diff = 0
-            if cNative ~= seedNative then
-              local cRgba = decodePixelToRgba(spr, cNative)
-              diff = colorDiff(cRgba, seedRgba)
-            end
-            if diff <= maxDiff then
-              table.insert(queue, { nx, ny })
+    local width, height = spr.width, spr.height
+    local function open(x, y) return area:getPixel(x, y) == 0 and matches(read(x, y)) end
+    local pending = { { seedX, seedY } }
+    while #pending > 0 do
+      local point = table.remove(pending)
+      local left, y = point[1], point[2]
+      if open(left, y) then
+        local right = left
+        while left > 0 and open(left - 1, y) do left = left - 1 end
+        while right < width - 1 and open(right + 1, y) do right = right + 1 end
+        add(left, y, right - left + 1, 1)
+        for next = y - 1, y + 1, 2 do
+          if next >= 0 and next < height then
+            local inside = false
+            for x = left, right do
+              local now = open(x, next)
+              if now and not inside then pending[#pending + 1] = { x, next } end
+              inside = now
             end
           end
         end
       end
     end
-  end
-
-  params.pixels = pixels
-  return handlers.set_pixels(params)
+  end)
 end
 
 handlers.replace_color = function(params)
-  local spr = app.sprite
-  if not spr then error("No active sprite.") end
-  local targetLayer = resolvePixelLayer(spr, params)
-  local targetFrame = resolveTargetFrame(spr, params.frameNumber)
-  local cel = targetLayer:cel(targetFrame)
-
-  local fromRgba = parseHexRgba(params.fromColor)
-  local tolerance = params.tolerance or 0
-  local maxDiff = tolerance * 4
-  local getPixelNative = celPixelReader(spr, cel)
-
-  local pixels = {}
-  for cy = 0, spr.height - 1 do
-    for cx = 0, spr.width - 1 do
-      local cNative = getPixelNative(cx, cy)
-      local cRgba = decodePixelToRgba(spr, cNative)
-      if colorDiff(cRgba, fromRgba) <= maxDiff then
-        table.insert(pixels, { x = cx, y = cy, color = params.toColor })
-        if #pixels > MAX_PIXELS_BATCH then
-          error("Replace color candidate count exceeds MAX_PIXELS_BATCH (" .. tostring(MAX_PIXELS_BATCH) .. ")")
-        end
-      end
-    end
-  end
-
-  if #pixels == 0 then
-    return wroteTo(spr, targetLayer, targetFrame, {
-      pixelsModified = 0,
-      pixelsChanged = 0,
-      bounds = { x = 0, y = 0, width = 0, height = 0 },
-    })
-  end
-
-  params.pixels = pixels
-  return handlers.set_pixels(params)
+  return paintArea(params, params.toColor, function(add, spr, _, cel)
+    markEverywhere(add, spr, celPixelReader(spr, cel), closeTo(spr, parseHexRgba(params.fromColor), params.tolerance))
+  end)
 end
 
 handlers.get_changes_since = function(params)
@@ -5727,8 +5719,18 @@ initWebSocket = function()
           documents.clientLeft(req.data.client)
         elseif req.id and req.command and handlers[req.command] and COMMAND_CONTRACT[req.command] then
           local success, result = documents.answer(req)
-          local response = { id = req.id, success = success, [success and "result" or "error"] = result }
-          pcall(function() state.ws:sendText(bridgeJson.encode(response)) end)
+          local text = bridgeJson.encode({ id = req.id, success = success, [success and "result" or "error"] = result })
+          if #text > MAX_MESSAGE_BYTES then
+            -- The server closes the connection of everybody when a message is too large.
+            local problem = "The answer has " .. #text // 1048576 .. " MB, and does not fit in a message. Ask for a smaller part."
+            local response = { id = req.id, success = false, error = { code = "RESPONSE_TOO_LARGE", message = problem } }
+            if req.operation and success then
+              response = { id = req.id, success = true, result = { success = true, changed = result.changed, bounds = result.bounds, previewError = problem,
+                documentId = result.documentId, revision = result.revision, active = result.active } }
+            end
+            text = bridgeJson.encode(response)
+          end
+          pcall(function() state.ws:sendText(text) end)
         elseif req.id then
           local response = {
             id = req.id,

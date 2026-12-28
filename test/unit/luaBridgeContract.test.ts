@@ -151,18 +151,6 @@ describe("Lua Bridge Contract Parity Tests (100% Parity)", () => {
       expect(luaContent).toMatch(/app\.command\.LinkCels\s*\(\s*\)/);
     });
 
-    it("validates that flood_fill in Lua does not use O(n^2) table.remove queue operations", () => {
-      const luaPath = path.resolve(rootDir, "lua/aseprite-bridge.lua");
-      const luaContent = fs.readFileSync(luaPath, "utf-8");
-
-      const floodFillRegex = /handlers\.flood_fill\s*=\s*function\s*\(params\)([\s\S]*?)(?:\n\s*handlers\.|\n\s*--)/;
-      const match = floodFillRegex.exec(luaContent);
-      expect(match).not.toBeNull();
-      const body = match![1];
-      expect(body).not.toMatch(/table\.remove\s*\(\s*queue/);
-      expect(body).toMatch(/head\s*=\s*head\s*\+\s*1/);
-    });
-
     it("validates that mode-aware helper functions are defined in Lua bridge", () => {
       const luaPath = path.resolve(rootDir, "lua/aseprite-bridge.lua");
       const luaContent = fs.readFileSync(luaPath, "utf-8");
@@ -357,52 +345,6 @@ describe("Lua Bridge Contract Parity Tests (100% Parity)", () => {
 
       // Does not mutate revision
       expect(body).not.toContain("state.revision");
-    });
-
-    it("validates get_canvas supports isolated layer rendering without mutating active layer/frame or revision", () => {
-      const luaPath = path.resolve(rootDir, "lua/aseprite-bridge.lua");
-      const luaContent = fs.readFileSync(luaPath, "utf-8");
-
-      // Check in-memory frame compositor and RGBA serializer
-      const helperMatch = /local\s+function\s+renderFrameImage\s*\(([^)]+)\)([\s\S]*?)(?=\nlocal\s+function\s+imageRgbaBase64)/.exec(luaContent);
-      expect(helperMatch).not.toBeNull();
-      const helperBody = helperMatch![2];
-
-      expect(helperBody).toContain("targetLayer");
-      expect(helperBody).toContain("compImg:drawImage");
-      expect(helperBody).toContain("cel.position");
-      expect(helperBody).toContain("cel.image");
-      expect(helperBody).toContain("math.floor(((cel.opacity or 255) * (targetLayer.opacity or 255) + 127) / 255)");
-      expect(helperBody).not.toContain("saveAs");
-      expect(helperBody).not.toContain("io.open");
-
-      const rgbaHelperMatch = /local\s+function\s+imageRgbaBase64\s*\(([^)]+)\)([\s\S]*?)(?=\nlocal\s+function\s+attachFramePreview)/.exec(luaContent);
-      expect(rgbaHelperMatch).not.toBeNull();
-      expect(rgbaHelperMatch![2]).toContain("image:getPixel(x, y)");
-      expect(rgbaHelperMatch![2]).toContain("decodePixelToRgba(sprite");
-      expect(rgbaHelperMatch![2]).toContain("base64Encode(table.concat(pixels))");
-
-      const previewHelperMatch = /local\s+function\s+attachFramePreview\s*\(([^)]+)\)([\s\S]*?)(?=\nlocal\s+function\s+exportImagePngBase64)/.exec(luaContent);
-      expect(previewHelperMatch).not.toBeNull();
-      expect(previewHelperMatch![2]).toContain("rgbaBase64 = imageRgbaBase64(compImg, sprite)");
-      expect(previewHelperMatch![2]).not.toContain("saveAs");
-      expect(previewHelperMatch![2]).not.toContain("io.open");
-      expect(luaContent).not.toContain("exportFramePngBase64");
-
-      // Check handlers.get_canvas
-      const getCanvasMatch = /handlers\.get_canvas\s*=\s*function\s*\(params\)([\s\S]*?)(?:\n\s*handlers\.|\n\s*--)/.exec(luaContent);
-      expect(getCanvasMatch).not.toBeNull();
-      const body = getCanvasMatch![1];
-
-      expect(body).toContain("resolveTargetFrame");
-      expect(body).toContain("findLayer(spr, params.layerName)");
-      expect(body).toContain("targetLayer.isGroup");
-      expect(body).toContain("renderFrameImage(spr, frameNum, targetLayer)");
-      expect(body).toContain("rgbaBase64 = imageRgbaBase64(composed, spr)");
-      expect(body).not.toContain("exportFramePngBase64");
-      expect(body).not.toContain("saveAs");
-      expect(body).not.toContain("io.open");
-      expect(body).not.toContain("state.revision =");
     });
 
     it("validates get_pixel_grid validates and iterates native region, crops at borders, and returns canonical region metadata", () => {

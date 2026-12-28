@@ -20,6 +20,6 @@ export function generatePixelGridPreview(
   spriteWidth: number,
   spriteHeight: number,
   options: PixelGridPreviewOptions = {}
-): { buffer: Buffer; base64: string; width: number; height: number } {
+): { buffer: Buffer; base64: string; width: number; height: number; scale: number } {
   return generatePreview(rawRgba, spriteWidth, spriteHeight, options as VisualInspectionOptions);
 }

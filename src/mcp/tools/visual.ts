@@ -3,11 +3,9 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { layerName, layerIndex } from "../parameters.js";
 import { CommandDispatcher } from "../../bridge/dispatcher.js";
-import { encodeRgbaToPngBase64 } from "../../image/png.js";
-import { scaleNearestNeighbor } from "../../image/scaling.js";
 import { applyCheckerboardBackdrop } from "../../image/checkerboard.js";
 import { generatePixelGridPreview } from "../../image/preview.js";
-import { bridgeCanvasPngBase64, decodeBridgeCanvas } from "../../image/bridgeCanvas.js";
+import { decodeBridgeCanvas, showImage } from "../../image/bridgeCanvas.js";
 import { bridgeToolError } from "./common.js";
 
 export function applyLegacyRegionFallback(
@@ -85,6 +83,10 @@ export function applyLegacyRegionFallback(
   return res;
 }
 
+const regionSchema = z.object({
+  x: z.number().int().min(0), y: z.number().int().min(0), width: z.number().int().positive(), height: z.number().int().positive(),
+});
+
 export function registerVisualTools(
   server: McpServer,
   dispatcher: CommandDispatcher
@@ -120,31 +122,19 @@ export function registerVisualTools(
       scale: z.number().int().min(1).max(32).optional().default(1).describe("Nearest-neighbor integer scale multiplier (e.g. 8 for 8x zoom)"),
       checkerboard: z.boolean().optional().default(false).describe("Overlay checkerboard backdrop behind transparent pixels"),
       layerName: layerName().optional(),
+      region: regionSchema.optional().describe("Only this part of the canvas, to see it closer"),
     },
     async (params) => {
       try {
         const res = await dispatcher.send<any>("get_canvas", {
           frameNumber: params.frameNumber,
           layerName: params.layerName,
+          region: params.region,
         });
 
-        let pngBase64 = bridgeCanvasPngBase64(res);
-        const scale = params.scale ?? 1;
-        const useCheckerboard = params.checkerboard ?? false;
-
-        if (scale > 1 || useCheckerboard) {
-          const img = decodeBridgeCanvas(res);
-          let rawData = img.data;
-          if (useCheckerboard) {
-            rawData = applyCheckerboardBackdrop(rawData, img.width, img.height);
-          }
-          if (scale > 1) {
-            const scaled = scaleNearestNeighbor(rawData, img.width, img.height, scale);
-            pngBase64 = encodeRgbaToPngBase64(scaled.data, scaled.width, scaled.height).base64;
-          } else {
-            pngBase64 = encodeRgbaToPngBase64(rawData, img.width, img.height).base64;
-          }
-        }
+        const img = decodeBridgeCanvas(res);
+        const data = params.checkerboard ? applyCheckerboardBackdrop(img.data, img.width, img.height) : img.data;
+        const { pngBase64, width, height, scale, warning } = showImage({ ...img, data }, params.scale ?? 1);
 
         return {
           content: [
@@ -156,11 +146,13 @@ export function registerVisualTools(
             {
               type: "text" as const,
               text: JSON.stringify({
-                width: res.width * scale,
-                height: res.height * scale,
+                width,
+                height,
                 originalWidth: res.width,
                 originalHeight: res.height,
                 scale,
+                region: res.region,
+                ...(warning ? { warnings: [warning] } : {}),
                 frameNumber: res.frameNumber,
                 revision: res.revision,
               }, null, 2),
@@ -224,16 +216,9 @@ export function registerVisualTools(
     },
     async (params) => {
       try {
-        const { scale: imageScale, includePixels, ...command } = params;
+        const { scale: imageScale, ...command } = params;
         const res = await dispatcher.send<any>("inspect_sprite", command);
-
-        let pngBase64 = bridgeCanvasPngBase64(res);
-        const scale = imageScale ?? 4;
-        if (scale > 1) {
-          const img = decodeBridgeCanvas(res);
-          const scaled = scaleNearestNeighbor(img.data, img.width, img.height, scale);
-          pngBase64 = encodeRgbaToPngBase64(scaled.data, scaled.width, scaled.height).base64;
-        }
+        const { pngBase64, scale, warning } = showImage(decodeBridgeCanvas(res), imageScale ?? 4);
 
         const metadata: any = {
           width: res.width,
@@ -243,9 +228,10 @@ export function registerVisualTools(
           revision: res.revision,
           scale,
         };
-        if (params.includePixels) {
-          metadata.pixels = res.pixelGrid;
-        }
+        const warnings = warning ? [warning] : [];
+        if (res.pixelGrid) metadata.pixels = res.pixelGrid;
+        else if (params.includePixels) warnings.push("The pixels are too many to list. Use get_pixel_grid with a region.");
+        if (warnings.length > 0) metadata.warnings = warnings;
 
         return {
           content: [
@@ -315,7 +301,7 @@ export function registerVisualTools(
                 spriteHeight: img.height,
                 renderedWidth: preview.width,
                 renderedHeight: preview.height,
-                scale: params.scale ?? 16,
+                scale: preview.scale,
                 revision: canvasRes.revision,
                 grid: params.showGrid ?? true,
                 coordinates: params.showCoordinates ?? true,

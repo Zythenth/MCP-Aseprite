@@ -38,6 +38,7 @@ export const SCENARIOS: Scenario[] = [
       canvas(), s("set_pixels", { pixels: [{ x: 1, y: 1, color: RED }, { x: 9, y: 1, color: RED }, { x: 2, y: 3, color: "#336699" }] }),
       s("set_pixel", { x: 1, y: 1, color: RED }), s("set_pixel", { x: 4, y: 4, color: GREEN, returnPreview: true }),
       s("erase_pixels", { points: [{ x: 1, y: 1 }] }), s("erase_pixels", { points: [{ x: 0, y: 0 }] }),
+      s("get_canvas", { region: { x: 1, y: 2, width: 4, height: 60 } }), s("get_canvas", { region: { x: 60, y: 2, width: 4, height: 4 } }), s("inspect_sprite", { includePixels: false }),
       grid(), grid({ format: "hex", region: { x: 1, y: 1, width: 2, height: 3 } }), grid({ format: "rgba", region: { x: 4, y: 4, width: 1, height: 1 } }),
       s("get_canvas", { frameNumber: 1, layerName: "Layer 1" }), s("get_cel"), s("get_changes_since", { documentId: "@SPRITE@", sinceRevision: 2 }),
       s("set_pixel", { x: 0, y: 0, color: RED, layerName: "missing" }), s("set_pixel", { x: 0, y: 0, color: RED, frameNumber: 7 }),

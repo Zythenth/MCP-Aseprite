@@ -24,5 +24,6 @@ export declare function generatePixelGridPreview(rawRgba: Uint8Array, spriteWidt
     base64: string;
     width: number;
     height: number;
+    scale: number;
 };
 //# sourceMappingURL=preview.d.ts.map

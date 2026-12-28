@@ -1,5 +1,5 @@
 import { encodeRgbaToPngBase64 } from "./png.js";
-import { scaleNearestNeighbor } from "./scaling.js";
+import { fittingScale, scaleNearestNeighbor } from "./scaling.js";
 import { applyCheckerboardBackdrop, CheckerboardColor } from "./checkerboard.js";
 import { applyGridOverlay, ColorInput } from "./gridOverlay.js";
 import { attachCoordinateRulers } from "./rulers.js";
@@ -104,7 +104,7 @@ export function renderVisualInspection(
     : canvasData;
 
   // 3. Nearest-Neighbor Integer Scaling
-  const scale = Math.max(1, Math.floor(options.scale ?? 16));
+  const scale = fittingScale(spriteW, spriteH, options.scale ?? 16);
   const scaled = scaleNearestNeighbor(backdropData, spriteW, spriteH, scale);
 
   // 4. Pixel Grid Lines (applied in-place to scaled image)
@@ -191,12 +191,13 @@ export function generatePixelGridPreview(
   spriteWidth: number,
   spriteHeight: number,
   options: VisualInspectionOptions = {}
-): { buffer: Buffer; base64: string; width: number; height: number } {
+): { buffer: Buffer; base64: string; width: number; height: number; scale: number } {
   const result = renderVisualInspection(rawRgba, spriteWidth, spriteHeight, options);
   return {
     buffer: result.buffer,
     base64: result.base64,
     width: result.width,
     height: result.height,
+    scale: result.scale,
   };
 }

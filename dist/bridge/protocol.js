@@ -36,6 +36,8 @@ export var BridgeErrorCode;
     /** It was sent, and no answer says yet whether it was done. */
     BridgeErrorCode["OPERATION_UNKNOWN"] = "OPERATION_UNKNOWN";
     BridgeErrorCode["CANCELLED"] = "CANCELLED";
+    BridgeErrorCode["IMAGE_TOO_LARGE"] = "IMAGE_TOO_LARGE";
+    BridgeErrorCode["RESPONSE_TOO_LARGE"] = "RESPONSE_TOO_LARGE";
     BridgeErrorCode["NOTHING_TO_UNDO"] = "NOTHING_TO_UNDO";
     BridgeErrorCode["NOTHING_TO_REDO"] = "NOTHING_TO_REDO";
     BridgeErrorCode["STEP_OF_OTHERS"] = "STEP_OF_OTHERS";

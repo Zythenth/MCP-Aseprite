@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bridgeCanvasPngBase64, bridgePreviewPngBase64, decodeBridgeCanvas } from "../../src/image/bridgeCanvas.js";
+import { bridgeCanvasPngBase64, bridgePreviewPngBase64, decodeBridgeCanvas, showImage } from "../../src/image/bridgeCanvas.js";
 import { decodePngBase64Sync, encodeRgbaToPngBase64 } from "../../src/image/png.js";
 
 describe("bridge canvas image conversion", () => {
@@ -48,5 +48,27 @@ describe("bridge canvas image conversion", () => {
     });
     expect(result).toBeTypeOf("string");
     expect(Array.from(decodePngBase64Sync(result!).data)).toEqual([12, 34, 56, 255]);
+  });
+
+  it("reads pictures of any size, and refuses text with anything that is not base64", () => {
+    const rgba = Buffer.alloc(1700 * 1700 * 4, 7);
+    const text = rgba.toString("base64");
+    expect(decodeBridgeCanvas({ width: 1700, height: 1700, rgbaBase64: text }).data.length).toBe(rgba.length);
+    for (const wrong of ["*", "-", "=", " "]) {
+      expect(() => decodeBridgeCanvas({ width: 1700, height: 1700, rgbaBase64: `${text.slice(0, 100)}${wrong}${text.slice(101)}` }), wrong).toThrow(/Invalid RGBA base64/);
+    }
+  });
+
+  it("shows as much as fits, and says when it is less than asked for", () => {
+    const flat = (width: number, height: number) => ({ width, height, data: new Uint8Array(width * height * 4) });
+    expect(showImage(flat(16, 16), 8)).toMatchObject({ width: 128, scale: 8 });
+    expect(showImage(flat(16, 16), 8)).not.toHaveProperty("warning");
+    expect(showImage(flat(512, 512), 32)).toMatchObject({ width: 2048, scale: 4, warning: expect.stringContaining("4x instead of 32x") });
+    expect(showImage(flat(4096, 1024), 1)).toMatchObject({ width: 4096, height: 1024, scale: 1 });
+    expect(showImage(flat(4096, 2048), 1)).toMatchObject({ width: 2048, height: 1024, scale: 0.5 });
+    const noise = flat(2000, 2000);
+    let seed = 7;
+    for (let index = 0; index < noise.data.length; index++) noise.data[index] = (seed = (seed * 1103515245 + 12345) & 0x7fffffff) >> 16;
+    expect(showImage(noise, 1).pngBase64.length).toBeLessThanOrEqual(5 * 1024 * 1024);
   });
 });

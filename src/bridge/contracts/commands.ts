@@ -93,15 +93,16 @@ export const COMMAND_CONTRACTS = {
   }),
 
   // --- Reading pixels
-  get_canvas: command("read", { frameNumber: "int", layerName: "string" }, {
-    width: "int!", height: "int!", frameNumber: "int!", rgbaBase64: "string!", layer: "object",
+  // Large pictures come as PNG. `width` and `height` are of the picture: with `region`, only a part of the canvas.
+  get_canvas: command("read", { frameNumber: "int", layerName: "string", region: "rect" }, {
+    width: "int!", height: "int!", frameNumber: "int!", rgbaBase64: "string", pngBase64: "string", layer: "object", region: "rect",
   }),
   get_pixel_grid: command("read", { ...layer, frameNumber: "int", format: "enum:hex,rgba,indexed,compact", region: "rect" }, {
     width: "int!", height: "int!", format: "string!", grid: "array!", palette: "array", indexedSource: "bool!",
     origin: "point", region: "rect",
   }),
-  inspect_sprite: command("read", { ...layer, frameNumber: "int", format: "enum:hex,rgba,indexed,compact", region: "rect" }, {
-    width: "int!", height: "int!", rgbaBase64: "string!", activeLayer: "string!", activeFrame: "int!", pixelGrid: "object!",
+  inspect_sprite: command("read", { ...layer, frameNumber: "int", format: "enum:hex,rgba,indexed,compact", region: "rect", includePixels: "bool" }, {
+    width: "int!", height: "int!", rgbaBase64: "string", pngBase64: "string", activeLayer: "string!", activeFrame: "int!", pixelGrid: "object",
   }),
 
   // --- Painting
