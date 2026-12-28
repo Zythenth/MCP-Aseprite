@@ -27,6 +27,7 @@
     "test:unit": "vitest run test/unit",
     "test:integration": "vitest run test/integration",
     "test:e2e": "vitest run test/e2e",
+    "test:real": "npm run build && vitest run --config vitest.real.config.ts",
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit"
   },

@@ -1,0 +1,356 @@
+/**
+ * Starts a real Aseprite under Xvfb with the real Lua bridge, the real daemon and
+ * the real MCP server over stdio. Nothing here is simulated.
+ */
+import { spawn, execFileSync, type ChildProcess } from "node:child_process";
+import { createHash } from "node:crypto";
+import fs from "node:fs";
+import net from "node:net";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { PNG } from "pngjs";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+export const REPO = path.resolve(HERE, "../../..");
+export const ASEPRITE_BIN = process.env.ASEPRITE_BIN ?? "";
+export const hasRealEditor = ASEPRITE_BIN !== "" && fs.existsSync(ASEPRITE_BIN) && process.platform === "linux";
+
+export const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+export interface ToolResult {
+  isError: boolean;
+  json: any;
+  text: string;
+  images: Array<{ data: string; mimeType: string }>;
+  ms: number;
+}
+
+export interface CelDump {
+  frame: number;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  opacity: number;
+  imageId: number;
+  count: number;
+  pixels: Array<[number, number, string | number]>;
+}
+
+export interface SpriteDump {
+  width: number;
+  height: number;
+  colorMode: string;
+  filename: string;
+  isModified: boolean;
+  layers: Array<{
+    name: string; path: string; isGroup: boolean; isTilemap: boolean; isVisible: boolean;
+    isEditable: boolean; opacity: number; blendMode: string; cels: CelDump[];
+  }>;
+  durations: number[];
+  tags: Array<{ name: string; from: number; to: number; repeats: number }>;
+  palette: string[];
+}
+
+export interface EditorOptions {
+  /** Lua bridge under test; MCP_TEST_BRIDGE overrides the default to compare versions. */
+  bridgePath?: string;
+  env?: Record<string, string>;
+  withServer?: boolean;
+  withDaemon?: boolean;
+}
+
+async function freePort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const server = net.createServer();
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", () => {
+      const { port } = server.address() as net.AddressInfo;
+      server.close(() => resolve(port));
+    });
+  });
+}
+
+const sha1 = (value: string) => createHash("sha1").update(value).digest("hex");
+
+/** Pixels of one cel as a "x,y" -> color map, in canvas coordinates. */
+export function celPixels(sprite: SpriteDump, layer: string, frame = 1): Record<string, string | number> {
+  const found = sprite.layers.find((item) => item.name === layer || item.path === layer);
+  if (!found) throw new Error(`Layer '${layer}' not in dump: ${sprite.layers.map((l) => l.path).join(", ")}`);
+  const cel = found.cels.find((item) => item.frame === frame);
+  return Object.fromEntries((cel?.pixels ?? []).map(([x, y, color]) => [`${x},${y}`, color]));
+}
+
+export class RealEditor {
+  public readonly home: string;
+  public readonly workspace: string;
+  public env: Record<string, string> = {};
+  public port = 0;
+  public aseprite!: ChildProcess;
+  public daemon: ChildProcess | null = null;
+  public client!: Client;
+  private readonly probeDir: string;
+  private readonly framebuffer: string;
+  private xvfb!: ChildProcess;
+  private readonly clients: Client[] = [];
+  private probeCount = 0;
+  private readonly dumpSource = fs.readFileSync(path.join(HERE, "dump.lua"), "utf8");
+
+  private constructor(private readonly options: EditorOptions) {
+    this.home = fs.mkdtempSync(path.join(os.tmpdir(), "ase-real-home-"));
+    this.workspace = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "ase-real-work-")));
+    this.probeDir = path.join(this.home, "probe");
+    this.framebuffer = path.join(this.home, "fb");
+  }
+
+  public static async start(options: EditorOptions = {}): Promise<RealEditor> {
+    if (!hasRealEditor) throw new Error("ASEPRITE_BIN must point to a real Aseprite executable on Linux.");
+    const editor = new RealEditor(options);
+    try {
+      await editor.boot();
+      return editor;
+    } catch (error) {
+      await editor.stop();
+      throw error;
+    }
+  }
+
+  private installExtensions(): void {
+    const config = path.join(this.home, ".config/aseprite");
+    const bridge = path.join(config, "extensions/bridge");
+    const probe = path.join(config, "extensions/probe");
+    for (const directory of [bridge, probe, this.probeDir, this.framebuffer]) fs.mkdirSync(directory, { recursive: true });
+    const manifest = JSON.parse(fs.readFileSync(path.join(REPO, "extension/package.json"), "utf8"));
+    const script = path.basename(manifest.contributes.scripts[0].path);
+    fs.copyFileSync(this.options.bridgePath ?? process.env.MCP_TEST_BRIDGE ?? path.join(REPO, "lua/aseprite-bridge.lua"), path.join(bridge, script));
+    fs.writeFileSync(path.join(bridge, "package.json"), JSON.stringify(manifest));
+    fs.copyFileSync(path.join(HERE, "probe/package.json"), path.join(probe, "package.json"));
+    fs.writeFileSync(
+      path.join(probe, "probe.lua"),
+      fs.readFileSync(path.join(HERE, "probe/probe.lua"), "utf8").replace("@PROBE_DIR@", this.probeDir)
+    );
+    // The editor stores script permissions under the SHA-1 of the script path.
+    const trusted = [`${bridge}/${script}`, `${bridge}/./${script}`, `${probe}/probe.lua`, `${probe}/./probe.lua`, "internal"];
+    fs.writeFileSync(
+      path.join(config, "aseprite.ini"),
+      `[script_access]\n${trusted.map((entry) => `${sha1(entry)} = 31`).join("\n")}\n[updater]\nis_active = 0\n[general]\nshow_home = 0\n`
+    );
+  }
+
+  private async startDisplay(): Promise<string> {
+    const xvfb = spawn(
+      "Xvfb",
+      ["-displayfd", "3", "-screen", "0", "1280x800x24", "-nolisten", "tcp", "-fbdir", this.framebuffer],
+      { stdio: ["ignore", "ignore", "ignore", "pipe"] }
+    );
+    this.xvfb = xvfb;
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error("Xvfb did not start")), 10_000);
+      xvfb.once("error", reject);
+      (xvfb.stdio[3] as NodeJS.ReadableStream).once("data", (data: Buffer) => {
+        clearTimeout(timer);
+        resolve(`:${data.toString().trim()}`);
+      });
+    });
+  }
+
+  private async boot(): Promise<void> {
+    this.installExtensions();
+    const display = await this.startDisplay();
+    this.port = await freePort();
+    const inherited = Object.fromEntries(
+      Object.entries(process.env).filter(([name, value]) => value !== undefined && !/^(ASEPRITE_|https?_proxy$)/i.test(name))
+    ) as Record<string, string>;
+    this.env = {
+      ...inherited,
+      HOME: this.home,
+      XDG_CONFIG_HOME: path.join(this.home, ".config"),
+      DISPLAY: display,
+      ASEPRITE_PORT: String(this.port),
+      ASEPRITE_ALLOWED_PATHS: this.workspace,
+      ASEPRITE_PROJECT_ROOT: this.workspace,
+      ...this.options.env,
+    };
+    if (this.options.withDaemon !== false) await this.startDaemon();
+    this.startAseprite();
+    if (this.options.withServer !== false) {
+      this.client = await this.connectClient();
+      await this.waitConnected();
+    }
+  }
+
+  public async startDaemon(): Promise<void> {
+    const log = fs.openSync(path.join(this.home, "daemon.log"), "a");
+    this.daemon = spawn(process.execPath, [path.join(REPO, "dist/bridge/daemon.js")], { env: this.env, stdio: ["ignore", log, log] });
+    for (let attempt = 0; attempt < 100; attempt++) {
+      const open = await new Promise<boolean>((resolve) => {
+        const socket = net.connect(this.port, "127.0.0.1", () => { socket.destroy(); resolve(true); });
+        socket.once("error", () => resolve(false));
+      });
+      if (open) return;
+      await sleep(50);
+    }
+    throw new Error(`Daemon did not open its port:\n${this.daemonLog()}`);
+  }
+
+  public startAseprite(): void {
+    const log = fs.openSync(path.join(this.home, "aseprite.log"), "a");
+    this.aseprite = spawn(ASEPRITE_BIN, [], { env: this.env, stdio: ["ignore", log, log] });
+  }
+
+  public daemonLog(): string {
+    try { return fs.readFileSync(path.join(this.home, "daemon.log"), "utf8"); } catch { return ""; }
+  }
+
+  public get isAlive(): boolean {
+    return this.aseprite.exitCode === null && this.aseprite.signalCode === null;
+  }
+
+  /** Opens another MCP server process, as a second conversation would. */
+  public async connectClient(env: Record<string, string> = {}): Promise<Client> {
+    const client = new Client({ name: "real-editor-tests", version: "1.0.0" });
+    await client.connect(new StdioClientTransport({
+      command: process.execPath,
+      args: [path.join(REPO, "dist/index.js")],
+      env: { ...this.env, ...env },
+      stderr: "ignore",
+    }));
+    this.clients.push(client);
+    return client;
+  }
+
+  public async waitConnected(client = this.client, timeoutMs = 25_000): Promise<void> {
+    const deadline = Date.now() + timeoutMs;
+    for (;;) {
+      const status = await this.call("aseprite_status", {}, client);
+      if (status.json?.connected) return;
+      if (Date.now() > deadline) throw new Error(`Bridge did not connect: ${status.text}\n${this.daemonLog()}`);
+      await sleep(100);
+    }
+  }
+
+  public async call(name: string, args: Record<string, unknown> = {}, client = this.client): Promise<ToolResult> {
+    const startedAt = performance.now();
+    const raw: any = await client.callTool({ name, arguments: args }, undefined, { timeout: 120_000 });
+    const text = raw.content.filter((item: any) => item.type === "text").map((item: any) => item.text).join("\n");
+    let json: any;
+    try { json = JSON.parse(text); } catch { json = undefined; }
+    return {
+      isError: Boolean(raw.isError),
+      json,
+      text,
+      images: raw.content.filter((item: any) => item.type === "image"),
+      ms: performance.now() - startedAt,
+    };
+  }
+
+  /** Calls a tool and fails the test when it reports an error. */
+  public async ok(name: string, args: Record<string, unknown> = {}, client = this.client): Promise<any> {
+    const result = await this.call(name, args, client);
+    if (result.isError) throw new Error(`${name} failed: ${result.text}`);
+    return result.json;
+  }
+
+  /** Runs Lua inside the editor, outside the bridge. */
+  public async lua(code: string, timeoutMs = 15_000): Promise<string> {
+    const output = path.join(this.probeDir, "out.txt");
+    fs.rmSync(output, { force: true });
+    fs.writeFileSync(path.join(this.probeDir, "cmd.tmp"), `-- ${++this.probeCount}\n${code}`);
+    fs.renameSync(path.join(this.probeDir, "cmd.tmp"), path.join(this.probeDir, "cmd.lua"));
+    const deadline = Date.now() + timeoutMs;
+    while (!fs.existsSync(output)) {
+      if (!this.isAlive) throw new Error("Aseprite is no longer running");
+      if (Date.now() > deadline) throw new Error("Probe timed out");
+      await sleep(5);
+    }
+    const text = fs.readFileSync(output, "utf8");
+    const split = text.indexOf("\n");
+    if (text.slice(0, split) !== "OK") throw new Error(`Probe error: ${text.slice(split + 1)}`);
+    return text.slice(split + 1);
+  }
+
+  /** Current state of a sprite in the live editor. */
+  public async sprite(expression = "app.sprite"): Promise<SpriteDump> {
+    return JSON.parse(await this.lua(`${this.dumpSource}\nreturn describeSprite(${expression})`));
+  }
+
+  /** Undo and redo steps available in the active sprite. */
+  public async history(): Promise<{ undo: number; redo: number }> {
+    const [undo, redo] = (await this.lua("local h=app.sprite.undoHistory return h.undoSteps..','..h.redoSteps")).split(",").map(Number);
+    return { undo, redo };
+  }
+
+  /** Opens a saved file in a separate process that never saw the live document. */
+  public readFile(file: string): SpriteDump {
+    const script = path.join(this.home, "read-file.lua");
+    if (!fs.existsSync(script)) {
+      fs.writeFileSync(script, `${this.dumpSource}\nlocal s=app.open(app.params["f"])\nif not s then print("CANNOT_OPEN") return end\nprint(describeSprite(s))`);
+    }
+    const reader = path.join(this.home, "reader");
+    fs.mkdirSync(reader, { recursive: true });
+    const output = execFileSync(ASEPRITE_BIN, ["-b", "--script-param", `f=${file}`, "--script", script], {
+      env: { ...process.env, HOME: reader, XDG_CONFIG_HOME: reader },
+      encoding: "utf8",
+      maxBuffer: 256 * 1024 * 1024,
+    }).trim();
+    if (!output.startsWith("{")) throw new Error(`File cannot be read back: ${output.slice(0, 200)}`);
+    return JSON.parse(output);
+  }
+
+  /** Writes a copy of the live sprite and reads that copy in another process. */
+  public async onDisk(expression = "app.sprite"): Promise<SpriteDump> {
+    const file = path.join(this.home, `copy-${++this.probeCount}.aseprite`);
+    await this.lua(`${expression}:saveCopyAs(${JSON.stringify(file)})`);
+    try { return this.readFile(file); } finally { fs.rmSync(file, { force: true }); }
+  }
+
+  /** Sends real mouse and keyboard events. */
+  public input(...commands: string[]): void {
+    execFileSync("python3", ["-I", path.join(HERE, "input.py"), this.env.DISPLAY, ...commands]);
+  }
+
+  /** Raw screen content (BGRX), read straight from the framebuffer. */
+  public screen(): { width: number; height: number; stride: number; data: Buffer } {
+    const raw = fs.readFileSync(path.join(this.framebuffer, "Xvfb_screen0"));
+    const width = raw.readUInt32BE(16);
+    const height = raw.readUInt32BE(20);
+    const stride = raw.readUInt32BE(48);
+    const offset = raw.readUInt32BE(0) + raw.readUInt32BE(76) * 12;
+    return { width, height, stride, data: raw.subarray(offset, offset + stride * height) };
+  }
+
+  public saveScreen(file: string): void {
+    const { width, height, stride, data } = this.screen();
+    const png = new PNG({ width, height });
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const source = y * stride + x * 4;
+        const target = (y * width + x) * 4;
+        png.data[target] = data[source + 2];
+        png.data[target + 1] = data[source + 1];
+        png.data[target + 2] = data[source];
+        png.data[target + 3] = 255;
+      }
+    }
+    fs.writeFileSync(file, PNG.sync.write(png));
+  }
+
+  /** Resident memory of a process in megabytes. */
+  public memoryOf(child: ChildProcess): number {
+    const status = fs.readFileSync(`/proc/${child.pid}/status`, "utf8");
+    return Number(/VmRSS:\s+(\d+)/.exec(status)?.[1] ?? 0) / 1024;
+  }
+
+  public async stop(): Promise<void> {
+    for (const client of this.clients) await client.close().catch(() => undefined);
+    for (const child of [this.aseprite, this.daemon, this.xvfb]) {
+      if (child && child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
+    }
+    await sleep(50);
+    fs.rmSync(this.home, { recursive: true, force: true });
+    fs.rmSync(this.workspace, { recursive: true, force: true });
+  }
+}

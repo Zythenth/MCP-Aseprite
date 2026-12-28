@@ -1,0 +1,143 @@
+import fs from "node:fs";
+import path from "node:path";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { mountSmallDisk, remountReadOnly } from "./harness/disk.js";
+import { celPixels, hasRealEditor, RealEditor, sleep } from "./harness/editor.js";
+import { knownDefect } from "./harness/knownDefect.js";
+
+const RED = "#FF0000FF";
+const GREEN = "#00FF00FF";
+const BLUE = "#0000FFFF";
+const noise = Array.from({ length: 40_000 }, (_, i) => ({
+  x: i % 256, y: i >> 8, color: `#${((i * 7919) % 0xffffff).toString(16).padStart(6, "0")}FF`,
+}));
+
+describe.skipIf(!hasRealEditor)("artwork integrity in the real editor", () => {
+  let editor: RealEditor;
+  beforeAll(async () => { editor = await RealEditor.start(); });
+  afterAll(async () => { await editor?.stop(); });
+  beforeEach(async () => { await editor.ok("new_sprite", { width: 16, height: 16 }); });
+
+  knownDefect("repainting a pixel with the color it already has changes nothing", "the cel changed", async () => {
+    await editor.lua(`app.useTool{tool="pencil",color=Color{r=255,g=0,b=0},points={Point(6,6),Point(9,9)}}`);
+    const before = await editor.onDisk();
+    const history = await editor.history();
+    const repaint = await editor.ok("set_pixels", { pixels: [{ x: 6, y: 6, color: RED }] });
+    expect(repaint.pixelsModified, "the pixels were rewritten").toBe(0);
+    await editor.ok("erase_pixels", { points: [{ x: 0, y: 0 }] });
+    expect((await editor.onDisk()).layers, "the cel changed").toEqual(before.layers);
+    expect(await editor.history(), "an undo step was added").toEqual(history);
+  });
+
+  knownDefect("painting keeps the artwork that lies outside the canvas", "artwork outside the canvas was lost", async () => {
+    await editor.ok("create_layer", { name: "Ship" });
+    await editor.ok("create_cel", { layerName: "Ship", x: 2, y: 2, width: 6, height: 6, color: GREEN });
+    await editor.ok("set_cel_position", { layerName: "Ship", x: -4, y: 2 });
+    await editor.ok("set_pixel", { layerName: "Ship", x: 0, y: 0, color: RED });
+    await editor.ok("set_cel_position", { layerName: "Ship", dx: 6, dy: 0 });
+    const pixels = celPixels(await editor.onDisk(), "Ship");
+    expect(Object.values(pixels).filter((color) => color === GREEN), "artwork outside the canvas was lost").toHaveLength(36);
+    expect(Object.values(pixels).filter((color) => color === RED)).toHaveLength(1);
+  });
+
+  knownDefect("pixel tools refuse a tilemap layer and leave the map intact", "the tilemap was painted over", async () => {
+    await editor.ok("create_tileset", { name: "Ground", tileWidth: 8, tileHeight: 8, tileCount: 3 });
+    await editor.ok("set_tile_pixels", { tilesetIndex: 0, tileIndex: 1, pixels: [{ x: 1, y: 1, color: RED }] });
+    await editor.ok("create_tilemap_layer", { name: "Map", tilesetIndex: 0 });
+    await editor.ok("set_tiles", { layerName: "Map", tiles: [{ x: 0, y: 0, tileIndex: 1 }, { x: 1, y: 1, tileIndex: 1 }] });
+    const before = celPixels(await editor.onDisk(), "Map");
+    const refused = await editor.call("draw_line", { layerName: "Map", x1: 0, y1: 0, x2: 15, y2: 0, color: GREEN });
+    expect(refused.isError, "the tilemap was painted over").toBe(true);
+    expect(celPixels(await editor.onDisk(), "Map")).toEqual(before);
+  });
+
+  knownDefect("merging a layer by name merges that layer, not the active one", "another layer was merged", async () => {
+    for (const [x, name] of ["A", "B", "C"].entries()) {
+      await editor.ok("create_layer", { name });
+      await editor.ok("set_pixel", { layerName: name, x, y: 0, color: RED });
+    }
+    await editor.ok("select_layer", { name: "C" });
+    await editor.ok("merge_down_layer", { name: "B", confirm: true });
+    const sprite = await editor.onDisk();
+    expect(sprite.layers.map((layer) => layer.name), "another layer was merged").toEqual(["Layer 1", "A", "C"]);
+    expect(celPixels(sprite, "A")).toEqual({ "0,0": RED, "1,0": RED });
+  });
+
+  knownDefect("painting never lands in another document the user opened", "the other document was painted", async () => {
+    await editor.ok("set_pixel", { x: 0, y: 0, color: RED });
+    const other = path.join(editor.workspace, "other.aseprite");
+    await editor.lua(`local s=Sprite(20,20) s:saveAs(${JSON.stringify(other)})`);
+    await sleep(200);
+    await editor.call("set_pixel", { x: 1, y: 1, color: GREEN });
+    await editor.call("save_sprite");
+    expect(editor.readFile(other).layers[0].cels.reduce((sum, cel) => sum + cel.count, 0), "the other document was painted").toBe(0);
+  });
+
+  knownDefect("an animation preview at 8 fps opens no window and keeps the document active", "another document became active", async () => {
+    await editor.ok("create_frame", { duration: 125 });
+    await editor.ok("set_frame_duration", { frameNumber: 1, durationMs: 125 });
+    await editor.ok("create_tag", { name: "walk", fromFrame: 1, toFrame: 2 });
+    const name = await editor.lua("return tostring(app.sprite.id)");
+    const preview = editor.call("render_animation_preview", { tagName: "walk" });
+    await sleep(1500);
+    const active = await editor.lua("return tostring(app.sprite.id)");
+    if (active !== name) editor.input("key Return");
+    await preview;
+    expect(active, "another document became active").toBe(name);
+  });
+
+  knownDefect("saving to a read-only folder is an error and the sprite stays unsaved", "a failed save was reported as done", async () => {
+    const folder = path.join(editor.workspace, "read-only");
+    const unmount = mountSmallDisk(folder, 256);
+    try {
+      remountReadOnly(folder);
+      await editor.ok("set_pixel", { x: 1, y: 1, color: BLUE });
+      const saved = await editor.call("save_sprite_as", { filePath: path.join(folder, "art.aseprite") });
+      expect(saved.isError, "a failed save was reported as done").toBe(true);
+      expect((await editor.sprite()).isModified).toBe(true);
+    } finally { unmount(); }
+  });
+
+  knownDefect("running out of disk space never damages the previous file", "a failed save was reported as done", async () => {
+    const folder = path.join(editor.workspace, "small-disk");
+    const unmount = mountSmallDisk(folder, 64);
+    try {
+      const file = path.join(folder, "art.aseprite");
+      await editor.ok("set_pixel", { x: 1, y: 1, color: RED });
+      await editor.ok("save_sprite_as", { filePath: file });
+      const original = fs.readFileSync(file);
+      await editor.ok("resize_canvas", { width: 256, height: 256 });
+      await editor.ok("set_pixels", { pixels: noise });
+      const saved = await editor.call("save_sprite");
+      expect(saved.isError, "a failed save was reported as done").toBe(true);
+      expect(fs.readFileSync(file).equals(original)).toBe(true);
+      expect((await editor.sprite()).isModified).toBe(true);
+    } finally { unmount(); }
+  });
+});
+
+describe.skipIf(!hasRealEditor)("editor survival", () => {
+  const deleteEverything = async (name: string, prepare: (editor: RealEditor) => Promise<void>) => {
+    const editor = await RealEditor.start();
+    try {
+      await editor.ok("new_sprite", { width: 8, height: 8 });
+      await prepare(editor);
+      const removed = await editor.call("delete_layer", { name, confirm: true });
+      await sleep(300);
+      // With the editor gone the call never answers, so it must not hold the test.
+      const line = editor.call("draw_line", { x1: 0, y1: 0, x2: 5, y2: 5, color: RED }).catch(() => undefined);
+      await Promise.race([line, sleep(2000)]);
+      await sleep(500);
+      expect(editor.isAlive, "the editor crashed").toBe(true);
+      expect(removed.isError).toBe(true);
+    } finally { await editor.stop(); }
+  };
+
+  it("survives an attempt to delete the only layer", () => deleteEverything("Layer 1", async () => undefined));
+
+  knownDefect("survives an attempt to delete the group that holds every layer", "the editor crashed", () => deleteEverything("All", async (editor) => {
+    await editor.ok("create_group", { name: "All" });
+    await editor.ok("move_layer_to_group", { name: "Layer 1", parentGroup: "All" });
+    await editor.ok("select_layer", { name: "Layer 1" });
+  }));
+});

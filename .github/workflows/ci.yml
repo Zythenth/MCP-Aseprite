@@ -49,22 +49,31 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: mcp-aseprite
+      # The compiled editor only changes with the pinned version, so it is kept
+      # between runs. A cache miss compiles it again from the official source.
+      - name: Restore compiled Aseprite
+        id: aseprite-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: aseprite-source/build/bin
+          key: aseprite-v1.3.18.5-${{ runner.os }}-${{ runner.arch }}-1
       - name: Checkout pinned Aseprite source
+        if: steps.aseprite-cache.outputs.cache-hit != 'true'
         shell: bash
         run: git clone --branch v1.3.18.5 --depth 1 --recurse-submodules --shallow-submodules https://github.com/aseprite/aseprite.git aseprite-source
       - name: Install Linux build dependencies
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y g++ clang cmake ninja-build unzip libx11-dev libxcursor-dev libxi-dev libxrandr-dev libgl1-mesa-dev libfontconfig1-dev xvfb
       - name: Install macOS build dependencies
-        if: runner.os == 'macOS'
+        if: runner.os == 'macOS' && steps.aseprite-cache.outputs.cache-hit != 'true'
         run: brew install cmake ninja
       - name: Build Aseprite on Linux or macOS
-        if: runner.os != 'Windows'
+        if: runner.os != 'Windows' && steps.aseprite-cache.outputs.cache-hit != 'true'
         working-directory: aseprite-source
         shell: bash
         run: ./build.sh --auto --norun
       - name: Build Aseprite on Windows
-        if: runner.os == 'Windows'
+        if: runner.os == 'Windows' && steps.aseprite-cache.outputs.cache-hit != 'true'
         working-directory: aseprite-source
         shell: cmd
         run: |
@@ -85,3 +94,18 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: '& .\aseprite-source\build\bin\aseprite.exe -b --script-param "output=$env:RUNNER_TEMP\mcp-real-smoke.aseprite" --script .\mcp-aseprite\test\real\aseprite-api-smoke.lua'
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        if: runner.os == 'Linux'
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: mcp-aseprite/package-lock.json
+      - name: Run the MCP server, daemon and Lua bridge against the real editor
+        if: runner.os == 'Linux'
+        working-directory: mcp-aseprite
+        env:
+          ASEPRITE_BIN: ${{ github.workspace }}/aseprite-source/build/bin/aseprite
+          ASEPRITE_REAL_REQUIRED: "1"
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm run test:real

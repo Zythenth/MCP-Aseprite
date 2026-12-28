@@ -1,0 +1,6 @@
+{
+  "name": "mcp-test-probe",
+  "displayName": "MCP test probe",
+  "version": "1.0.0",
+  "contributes": { "scripts": [{ "path": "./probe.lua" }] }
+}
