@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { CommandDispatcher } from "../../src/bridge/dispatcher.js";
 import { SharedBridgeClient } from "../../src/bridge/sharedClient.js";
 import { BridgeState } from "../../src/bridge/state.js";
+import { decodePngBase64Sync } from "../../src/image/png.js";
 import { TOOL_NAMES, toolClass } from "../../src/mcp/toolClasses.js";
 import { celPixels, hasRealEditor, hasScreen, RealEditor, sleep } from "./harness/editor.js";
 
@@ -60,6 +61,30 @@ describe.skipIf(!hasRealEditor)("painting in steps, in the real editor", () => {
       expect(entry.revision).toBe(entry.observed.revision + 1);
     });
     expect(new Set(log.interventions.map((entry: any) => entry.observed.hash)).size, "each one was decided on another picture").toBe(10);
+  });
+
+  it("the close view is what the file has there, and the other views show the shape and what changed", async () => {
+    await start();
+    const { authorization } = await observe();
+    const painted = await paint(authorization, [{ color: "#808080FF", rectangle: [20, 3, 8, 4] }, { color: "#FF0000FF", pixels: [[21, 4]] }]);
+    const seen = await editor.call("observe_painting", { ...evaluated(painted.json), also: ["silhouette", "difference"] });
+    const { view } = seen.json;
+    expect(view).toMatchObject({ whole: { scale: 8 }, changedPart: { width: 12, height: 12, scale: 16 }, silhouette: { scale: 6 }, difference: { pixels: 21, width: 12, height: 12 } });
+    expect(view.background, "not the gray of the drawing").not.toBe("#808080");
+    expect(seen.images).toHaveLength(4);
+    const background = [1, 3, 5].map((at) => parseInt(view.background.slice(at, at + 2), 16));
+    const file = celPixels(await editor.onDisk(), "Layer 1");
+    expect(Object.keys(file)).toHaveLength(21);
+    for (const { images, json } of [seen, painted]) {
+      const part = decodePngBase64Sync(images[1].data), { x, y, width, height, scale } = json.view.changedPart;
+      expect(Math.ceil(part.width / 28) * Math.ceil(part.height / 28)).toBeLessThanOrEqual(60);
+      const shown: Record<string, string> = {};
+      for (let row = 0; row < height; row++) for (let column = 0; column < width; column++) {
+        const at = ((row * scale + 7) * part.width + column * scale + 7) * 4, color = [...part.data.subarray(at, at + 4)];
+        if (color.slice(0, 3).join() !== background.join()) shown[`${x + column},${y + row}`] = `#${Buffer.from(color).toString("hex").toUpperCase()}`;
+      }
+      expect(shown).toEqual(file);
+    }
   });
 
   it("many sent at once, without reading any answer: only one paints", async () => {

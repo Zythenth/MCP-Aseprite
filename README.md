@@ -419,6 +419,7 @@ O agente não pinta uma arte inteira de uma vez. Antes de cada intervenção ele
 2. `paint_intervention` pinta um conjunto pequeno de pixels com uma só intenção e devolve a imagem do resultado, sem autorização nova. As outras ferramentas de pintura também servem, com `authorization` e `intention`.
 3. O próximo `observe_painting` exige o `resultId` que veio com a imagem do resultado, o que se vê nela (`evaluation`) e o que foi decidido (`decision`): seguir ou corrigir. `undo_intervention` desfaz a última.
 
+- As imagens vêm sobre uma cor neutra que o desenho não usa, com a parte alterada ampliada até 16 vezes. Em `also`, `observe_painting` aceita `silhouette`, só a forma, e `difference`, o que mudou desde a última olhada. `get_canvas` tem o mesmo em `look`.
 - A autorização vale para um sprite, uma camada, um frame e uma conversa, e acaba quando qualquer coisa muda no sprite. Várias intervenções enviadas juntas não passam: só uma pinta.
 - `get_painting_log` lista cada intervenção: para que foi, a observação que a autorizou, o que mudou e como foi avaliada.
 - Ferramentas que geram frames inteiros (`create_pixel_art_tween`, `create_smear_frame` e a geração por poses-chave) só mostram uma proposta em imagem, sem gravar. `batch_animation_edits` é recusada.

@@ -1,7 +1,9 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import type { CommandDispatcher } from "../../bridge/dispatcher.js";
+import { decodeBridgeCanvas } from "../../image/bridgeCanvas.js";
 import { paintingView } from "../../image/paintingView.js";
+import type { ImageBuffer } from "../../image/png.js";
 import { hexColor, layerIndex, layerName } from "../parameters.js";
 import { bridgeToolError, bridgeToolResult } from "./common.js";
 
@@ -19,7 +21,20 @@ const stroke = z.object({
   ellipse: four().optional().describe("Outline: [x, y, width, height]"),
 }).strict();
 
+/** Drawings kept as they were at the last look, and the size of the largest one. */
+const MAX_LOOKS = 4;
+const MAX_LOOK_PIXELS = 1024 * 1024;
+
 export function registerPaintCycleTools(server: McpServer, dispatcher: CommandDispatcher): void {
+  const looks = new Map<string, ImageBuffer>();
+  const lookedAt = (sprite: string, image: ImageBuffer): ImageBuffer | undefined => {
+    const before = looks.get(sprite);
+    looks.delete(sprite);
+    if (image.width * image.height <= MAX_LOOK_PIXELS) looks.set(sprite, image);
+    if (looks.size > MAX_LOOKS) looks.delete(looks.keys().next().value!);
+    return before;
+  };
+
   server.tool(
     "observe_painting",
     "Look before painting. Returns the sprite as it is now, a close view of the last change, and the authorization for one intervention. After each intervention, say here what you see in its result and what you decided.",
@@ -30,12 +45,17 @@ export function registerPaintCycleTools(server: McpServer, dispatcher: CommandDi
       resultId: z.string().max(64).optional().describe("After an intervention: the one that came with its picture"),
       evaluation: z.string().max(1000).optional().describe("After an intervention: what its picture shows, and what is right or wrong in it"),
       decision: z.enum(["continue", "correct"]).optional().describe("After an intervention: go on, or fix it next. To take it back, use undo_intervention"),
+      also: z.array(z.enum(["silhouette", "difference"])).max(2).optional().describe("More pictures: only the shape, in black; what changed since your last look, over the rest faded"),
     },
-    async (params) => {
+    async ({ also = [], ...params }) => {
       try {
         const { rgbaBase64, pngBase64, active: _active, ...result } = await dispatcher.send<any>("observe_painting", params);
-        const { images, view } = paintingView({ width: result.width, height: result.height, rgbaBase64, pngBase64 }, result.lastChange?.bounds);
-        return { content: [...images, { type: "text" as const, text: JSON.stringify({ ...result, view }, null, 2) }] };
+        const image = decodeBridgeCanvas({ width: result.width, height: result.height, rgbaBase64, pngBase64 });
+        const before = lookedAt(`${result.documentId} ${result.frameNumber}`, image);
+        const { images, view } = paintingView(image, result.lastChange?.bounds, {
+          silhouette: also.includes("silhouette"), before: also.includes("difference") ? before : undefined,
+        });
+        return { content: [...images, { type: "text" as const, text: JSON.stringify({ ...result, view: also.includes("difference") && !before ? { ...view, difference: "This is your first look at it." } : view }, null, 2) }] };
       } catch (error) {
         return bridgeToolError(error);
       }

@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { layerName, layerIndex } from "../parameters.js";
 import { applyCheckerboardBackdrop } from "../../image/checkerboard.js";
+import { colorName, neutralBackground, onBackground, silhouetteOf } from "../../image/looks.js";
 import { generatePixelGridPreview } from "../../image/preview.js";
 import { decodeBridgeCanvas, showImage } from "../../image/bridgeCanvas.js";
 import { bridgeToolError } from "./common.js";
@@ -90,6 +91,7 @@ export function registerVisualTools(server, dispatcher) {
         frameNumber: z.number().int().positive().optional().describe("Frame number to render (1-indexed, defaults to active frame)"),
         scale: z.number().int().min(1).max(32).optional().default(1).describe("Nearest-neighbor integer scale multiplier (e.g. 8 for 8x zoom)"),
         checkerboard: z.boolean().optional().default(false).describe("Overlay checkerboard backdrop behind transparent pixels"),
+        look: z.enum(["drawing", "neutral", "silhouette"]).optional().default("drawing").describe("neutral: over a color that the drawing does not have; silhouette: only the shape, black on white"),
         layerName: layerName().optional(),
         region: regionSchema.optional().describe("Only this part of the canvas, to see it closer"),
     }, async (params) => {
@@ -100,8 +102,11 @@ export function registerVisualTools(server, dispatcher) {
                 region: params.region,
             });
             const img = decodeBridgeCanvas(res);
-            const data = params.checkerboard ? applyCheckerboardBackdrop(img.data, img.width, img.height) : img.data;
-            const { pngBase64, width, height, scale, warning } = showImage({ ...img, data }, params.scale ?? 1);
+            const background = params.look === "neutral" ? neutralBackground(img) : undefined;
+            const looked = params.look === "silhouette" ? silhouetteOf(img)
+                : background ? onBackground(img, background)
+                    : params.checkerboard ? { ...img, data: applyCheckerboardBackdrop(img.data, img.width, img.height) } : img;
+            const { pngBase64, width, height, scale, warning } = showImage(looked, params.scale ?? 1);
             return {
                 content: [
                     {
@@ -118,6 +123,7 @@ export function registerVisualTools(server, dispatcher) {
                             originalHeight: res.height,
                             scale,
                             region: res.region,
+                            background: background && colorName(background),
                             ...(warning ? { warnings: [warning] } : {}),
                             frameNumber: res.frameNumber,
                             revision: res.revision,
