@@ -205,9 +205,32 @@ describe.skipIf(!hasRealEditor)("connection of the real editor", () => {
     } finally { fs.rmSync(other, { force: true }); }
   });
 
-  it("the packaged extension starts its daemon when the name of the user has accents, spaces and parentheses", async () => {
-    editor = await RealEditor.start({ packaged: true, userName: "João (Conceição) ", withDaemon: false, withServer: false, env: { ASEPRITE_MCP_DAEMON_IDLE_MS: "8000" } });
-    await expect.poll(() => editor!.lua("return _G.__ASEPRITE_MCP_BRIDGE.statusText"), { timeout: 20_000 }).toMatch(/^Connected/);
+  it("all works when the name of the user and of the files have accents, spaces and parentheses", async () => {
+    editor = await RealEditor.start({ packaged: true, userName: "João (Conceição) ", withDaemon: false, withServer: false, env: { ASEPRITE_MCP_DAEMON_IDLE_MS: "20000" } });
+    const status = () => editor!.lua("return _G.__ASEPRITE_MCP_BRIDGE.statusText");
+    try { await expect.poll(status, { timeout: 20_000 }).toMatch(/^Connected/); } catch {
+      // What the functions of Lua see, which only Windows can tell.
+      const seen = await editor.lua(`
+        local home, config = os.getenv("USERPROFILE") or os.getenv("HOME"), app.fs.userConfigPath
+        local function bytes(text) return (text:gsub("[\\128-\\255]", function(byte) return string.format("<%02X>", byte:byte()) end)) end
+        local function opens(path) local file = io.open(path, "rb") if file then file:close() end return tostring(file ~= nil) end
+        return table.concat({ _G.__ASEPRITE_MCP_BRIDGE.statusText, "home " .. bytes(home), "config " .. bytes(config), "ini in UTF-8 " .. opens(app.fs.joinPath(config, "aseprite.ini")),
+          "plain token " .. opens(home .. "/.aseprite-mcp/bridge-token") }, "; ")`);
+      throw new Error(`${seen}; token on the disk: ${fs.existsSync(path.join(editor.home, ".aseprite-mcp/bridge-token"))}`);
+    }
+    // Pictures, GIF and slices go through files that Lua reads, in the folder of the user or beside the art.
+    editor.client = await editor.connectClient();
+    await editor.waitConnected();
+    await editor.ok("new_sprite", { width: 200, height: 200 });
+    await editor.ok("draw_rectangle", { x: 20, y: 20, width: 90, height: 90, color: "#FF0000FF", filled: true });
+    const { images } = await editor.call("get_canvas");
+    expect(images).toHaveLength(1);
+    await editor.ok("create_frame", {});
+    await editor.ok("export_animation", { format: "gif", outputPath: "Ação (1).gif", loop: false });
+    expect(fs.readFileSync(path.join(editor.workspace, "Ação (1).gif")).includes("NETSCAPE2.0")).toBe(false);
+    await editor.ok("save_sprite_as", { filePath: "Coração.aseprite" });
+    expect(fs.readdirSync(editor.workspace).sort()).toEqual(["Ação (1).gif", "Coração.aseprite"].sort());
+    expect(fs.readdirSync(path.join(editor.home, process.platform === "win32" ? "AppData/Local/Temp" : ".")).filter((name) => name.startsWith("ase_mcp_"))).toEqual([]);
   });
 
   // On Windows the extension says that it cannot, when the accents are not in the name of the user, and the unit tests check that.

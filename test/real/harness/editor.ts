@@ -210,6 +210,7 @@ export class RealEditor {
       XDG_CONFIG_HOME: path.join(this.home, ".config"),
       ASEPRITE_USER_FOLDER: this.config,
       APPDATA: path.dirname(this.config),
+      ...(process.platform === "win32" && this.options.userName ? { TEMP: path.join(this.home, "AppData/Local/Temp"), TMP: path.join(this.home, "AppData/Local/Temp") } : {}),
       ...(display ? { DISPLAY: display } : {}),
       ASEPRITE_PORT: String(this.port),
       ASEPRITE_ALLOWED_PATHS: this.workspace,

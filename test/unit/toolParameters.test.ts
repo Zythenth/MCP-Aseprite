@@ -1,4 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { z } from "zod";
+import { toolParameters } from "../../src/mcp/parameters.js";
 import { TestHarness } from "../harness/mcpHarness.js";
 
 const harness = new TestHarness();
@@ -74,6 +76,13 @@ describe("tool parameters", () => {
     expect(color(1, 0, "Ship", 2)).toBe("#00000000");
     expect(await call("set_layer_opacity", { name: "Ship", opacity: 200 })).toMatchObject({ refused: false, warnings: [expect.stringContaining("'layerName'")] });
     expect((await call("set_pixel", { x: 0, y: 0, color: "#F00", layerName: "Ship" })).warnings).toBeUndefined();
+  });
+
+  it("makes the default of a list again for each call", async () => {
+    const { check } = toolParameters({ events: z.array(z.string()).default([]).describe("What happens") });
+    const first = (await check({})).args.events as string[];
+    first.push("changed by the tool");
+    expect((await check({})).args.events).toEqual([]);
   });
 
   it("refuses the former and the current name together", async () => {

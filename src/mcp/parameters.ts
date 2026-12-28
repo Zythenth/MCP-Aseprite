@@ -37,8 +37,9 @@ function described(name: string, field: any): any {
 function strict(schema: any): any {
   const definition = schema?.def;
   if (!definition) return schema;
-  // With its parent, the new one keeps the description.
-  const rebuild = (changes: object) => schema.clone({ ...definition, ...changes }, { parent: true });
+  // With its parent, the new one keeps the description. A default is made again at each reading, and has to stay so:
+  // copied as a value, every call would share the same list.
+  const rebuild = (changes: object) => schema.clone(Object.defineProperties({}, { ...Object.getOwnPropertyDescriptors(definition), ...Object.getOwnPropertyDescriptors(changes) }), { parent: true });
   if (definition.innerType) return rebuild({ innerType: strict(definition.innerType) });
   switch (definition.type) {
     case "object": return rebuild({ shape: Object.fromEntries(Object.entries(schema.shape).map(([name, field]) => [name, described(name, strict(field))])), catchall: z.never() });

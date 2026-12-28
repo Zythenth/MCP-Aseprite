@@ -96,6 +96,23 @@ describe.skipIf(!hasRealEditor)("painting that the user sees, in the real editor
     expect(times[1]).toBeLessThan(times[0] / 3);
   });
 
+  // Windows has no signal that stops a program for a while.
+  it.skipIf(process.platform === "win32")("catches up when the computer held it back", async () => {
+    await start();
+    const time = async (held: number): Promise<number> => {
+      const began = Date.now(), { answer } = paint(300, held ? BLUE : RED);
+      if (held) {
+        await sleep(500);
+        editor.aseprite.kill("SIGSTOP");
+        try { await sleep(held); } finally { editor.aseprite.kill("SIGCONT"); }
+      }
+      expect(await answer).toMatchObject({ pixelsModified: 300 });
+      return Date.now() - began;
+    };
+    const usual = await time(0), late = await time(2_500);
+    expect(late, `usually ${usual} ms`).toBeLessThan(Math.max(usual, 3_000) + 1_900);
+  });
+
   it("the editor goes on answering, and nobody else writes in the middle", async () => {
     await start();
     const other = await editor.connectClient();
