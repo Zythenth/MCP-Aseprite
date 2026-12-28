@@ -43,12 +43,12 @@ function unpackTileReference(value) {
         diagonalFlip: (value & TILE_DIAGONAL_FLIP) !== 0,
     };
 }
-/** Pixel strokes and batches keep their own undo data; everything else restores the whole document. */
-function undoesBySnapshot(command) {
+/** Commands that may add an undo step. */
+function isUndoable(command) {
     const access = contractOf(command)?.access;
-    return access === "structure" || access === "context" || ["resize_canvas", "set_tiles", "set_tile_pixels"].includes(command);
+    return access !== undefined && access !== "read" && access !== "history" && access !== "file";
 }
-/** Copies an item but shares its pixels, which structural commands replace instead of changing. */
+/** Copies an item but shares its pixels, which edits replace instead of changing. */
 function structuredCopy(item) {
     const copy = { ...item };
     for (const name of ["bounds", "origin"])
@@ -193,22 +193,6 @@ export class MockAsepriteEngine {
         this.palette[7] = packRgba(255, 0, 255, 255); // magenta
         this.palette[8] = packRgba(0, 255, 255, 255); // cyan
     }
-    getOrCreateCel(layerIndex, frameNumber) {
-        const key = `${layerIndex}:${frameNumber}`;
-        let cel = this.cels.get(key);
-        if (!cel) {
-            cel = {
-                layerIndex,
-                frameNumber,
-                bounds: { x: 0, y: 0, width: this.width, height: this.height },
-                pixels: new Uint32Array(this.width * this.height),
-                opacity: 255,
-                imageId: randomUUID(),
-            };
-            this.cels.set(key, cel);
-        }
-        return cel;
-    }
     getCelPixel(cel, canvasX, canvasY) {
         const relX = canvasX - cel.bounds.x;
         const relY = canvasY - cel.bounds.y;
@@ -217,12 +201,67 @@ export class MockAsepriteEngine {
         }
         return cel.pixels[relY * cel.bounds.width + relX];
     }
-    setCelPixel(cel, canvasX, canvasY, color) {
-        const relX = canvasX - cel.bounds.x;
-        const relY = canvasY - cel.bounds.y;
-        if (relX >= 0 && relX < cel.bounds.width && relY >= 0 && relY < cel.bounds.height) {
-            cel.pixels[relY * cel.bounds.width + relX] = color;
+    /** The points that would really change: the last color asked for each one, inside the canvas. */
+    planPixelEdit(cel, points) {
+        const wanted = new Map();
+        for (const { x, y, color } of points) {
+            if (x >= 0 && x < this.width && y >= 0 && y < this.height)
+                wanted.set(y * this.width + x, color);
         }
+        const changes = [];
+        let minX = this.width, minY = this.height, maxX = -1, maxY = -1;
+        for (const [key, color] of wanted) {
+            const x = key % this.width;
+            const y = Math.floor(key / this.width);
+            if ((cel ? this.getCelPixel(cel, x, y) : 0) === color)
+                continue;
+            changes.push({ x, y, color });
+            minX = Math.min(minX, x);
+            minY = Math.min(minY, y);
+            maxX = Math.max(maxX, x);
+            maxY = Math.max(maxY, y);
+        }
+        return {
+            changes,
+            bounds: changes.length > 0 ? { x: minX, y: minY, width: maxX - minX + 1, height: maxY - minY + 1 } : { x: 0, y: 0, width: 0, height: 0 },
+        };
+    }
+    /** Grows the cel to hold the edit, never shrinks it, and changes every cel linked to it. */
+    applyPixelEdit(layerIndex, frameNumber, edit) {
+        const cel = this.cels.get(`${layerIndex}:${frameNumber}`);
+        const old = cel?.bounds ?? edit.bounds;
+        const left = Math.min(old.x, edit.bounds.x);
+        const top = Math.min(old.y, edit.bounds.y);
+        const width = Math.max(old.x + old.width, edit.bounds.x + edit.bounds.width) - left;
+        const height = Math.max(old.y + old.height, edit.bounds.y + edit.bounds.height) - top;
+        const pixels = new Uint32Array(width * height);
+        for (let row = 0; cel && row < old.height; row++) {
+            pixels.set(cel.pixels.subarray(row * old.width, (row + 1) * old.width), (row + old.y - top) * width + old.x - left);
+        }
+        for (const change of edit.changes)
+            pixels[(change.y - top) * width + change.x - left] = change.color;
+        const bounds = { x: left, y: top, width, height };
+        if (!cel) {
+            this.cels.set(`${layerIndex}:${frameNumber}`, { layerIndex, frameNumber, bounds, pixels, opacity: 255, imageId: randomUUID() });
+            return;
+        }
+        for (const [key, item] of this.cels) {
+            if (item === cel || (item.imageId !== undefined && item.imageId === cel.imageId))
+                this.cels.set(key, { ...item, bounds: { ...bounds }, pixels });
+        }
+    }
+    pushUndo(name) {
+        if (!this.snapshotBefore)
+            return;
+        this.undoStack.push({
+            id: randomUUID(),
+            name,
+            revisionBefore: this.revision - 1,
+            revisionAfter: this.revision,
+            before: this.snapshotBefore,
+            after: this.takeSnapshot(),
+        });
+        this.redoStack = [];
     }
     getLayerPixel(layer, frameNumber, canvasX, canvasY) {
         if (layer.isTilemap) {
@@ -527,17 +566,7 @@ export class MockAsepriteEngine {
     }
     finishMutation(params, result, bounds, scope, frameNumber = this.activeFrameNumber, fullRefreshRequired = false) {
         this.revision++;
-        if (this.snapshotBefore && scope !== "undo" && scope !== "redo" && scope !== "animation") {
-            this.undoStack.push({
-                id: randomUUID(),
-                name: scope,
-                revisionBefore: this.revision - 1,
-                revisionAfter: this.revision,
-                pixelDeltas: [],
-                structure: { before: this.snapshotBefore, after: this.takeSnapshot() },
-            });
-            this.redoStack = [];
-        }
+        this.pushUndo(scope === "animation" ? "batch_animation_edits" : scope);
         this.recordChange({
             revision: this.revision,
             pixelsChanged: 0,
@@ -587,7 +616,7 @@ export class MockAsepriteEngine {
     executeCommand(command, params) {
         this.commandDepth++;
         if (this.commandDepth === 1)
-            this.snapshotBefore = undoesBySnapshot(command) ? this.takeSnapshot() : null;
+            this.snapshotBefore = isUndoable(command) ? this.takeSnapshot() : null;
         try {
             return this.runCommand(command, params);
         }
@@ -768,72 +797,25 @@ export class MockAsepriteEngine {
                 const targetFrame = this.resolveTargetFrame(params.frameNumber);
                 const layerIdx = targetLayer.index;
                 const frameNum = targetFrame.frameNumber;
-                const cel = this.getOrCreateCel(layerIdx, frameNum);
-                const deltas = [];
-                let minX = this.width, minY = this.height, maxX = 0, maxY = 0;
-                let modifiedCount = 0;
-                for (const p of pixels) {
-                    if (p.x < 0 || p.x >= this.width || p.y < 0 || p.y >= this.height)
-                        continue;
-                    const newColor = hexToRgba(p.color);
-                    const prevColor = this.getCelPixel(cel, p.x, p.y);
-                    if (prevColor !== newColor) {
-                        this.setCelPixel(cel, p.x, p.y, newColor);
-                        deltas.push({
-                            layerIndex: layerIdx,
-                            frameNumber: frameNum,
-                            x: p.x,
-                            y: p.y,
-                            prevColor,
-                            newColor,
-                        });
-                        modifiedCount++;
-                        if (p.x < minX)
-                            minX = p.x;
-                        if (p.y < minY)
-                            minY = p.y;
-                        if (p.x > maxX)
-                            maxX = p.x;
-                        if (p.y > maxY)
-                            maxY = p.y;
-                    }
-                }
-                if (deltas.length > 0) {
+                const edit = this.planPixelEdit(this.cels.get(`${layerIdx}:${frameNum}`), pixels.map((pixel) => ({ x: pixel.x, y: pixel.y, color: hexToRgba(pixel.color) })));
+                const modifiedCount = edit.changes.length;
+                if (modifiedCount > 0) {
+                    this.applyPixelEdit(layerIdx, frameNum, edit);
                     this.revision++;
-                    this.undoStack.push({
-                        id: `tx_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
-                        name: "set_pixels",
-                        revisionBefore: this.revision - 1,
-                        revisionAfter: this.revision,
-                        pixelDeltas: deltas,
-                    });
-                    this.redoStack = [];
-                    this.changeJournal.push({
+                    this.pushUndo("set_pixels");
+                    this.recordChange({
                         revision: this.revision,
                         pixelsChanged: modifiedCount,
-                        bounds: {
-                            x: minX,
-                            y: minY,
-                            width: maxX - minX + 1,
-                            height: maxY - minY + 1,
-                        },
+                        bounds: { ...edit.bounds },
                         scope: "pixels",
                         fullRefreshRequired: false,
                         reason: "mcp_mutation",
                     });
-                    if (this.changeJournal.length > MAX_CHANGE_JOURNAL_ENTRIES) {
-                        this.changeJournal.shift();
-                    }
                 }
                 const out = {
                     pixelsModified: modifiedCount,
                     pixelsChanged: modifiedCount,
-                    bounds: modifiedCount > 0 ? {
-                        x: minX,
-                        y: minY,
-                        width: maxX - minX + 1,
-                        height: maxY - minY + 1,
-                    } : { x: 0, y: 0, width: 0, height: 0 },
+                    bounds: edit.bounds,
                     revision: this.revision,
                 };
                 if (params.returnPreview) {
@@ -1036,243 +1018,76 @@ export class MockAsepriteEngine {
                 if (resolvedFramesList.length > MAX_ANIMATION_BATCH_FRAMES) {
                     throw new Error(`Total resolved frames exceeds limit of ${MAX_ANIMATION_BATCH_FRAMES} frames.`);
                 }
-                // Planning on clones (never recursive execution)
-                const celsBefore = new Map();
-                const workingCels = new Map();
-                const workingPositionWasSet = new Map();
-                const originalPixelMaps = new Map();
-                const finalPixelMaps = new Map();
-                const celOrder = [];
-                const getWorkingCel = (layerIndex, frameNumber) => {
-                    const key = `${layerIndex}:${frameNumber}`;
-                    if (!workingCels.has(key)) {
-                        celOrder.push(key);
-                        workingPositionWasSet.set(key, false);
-                        const existing = this.cels.get(key);
-                        if (existing) {
-                            celsBefore.set(key, {
-                                ...existing,
-                                bounds: { ...existing.bounds },
-                                pixels: new Uint32Array(existing.pixels),
-                            });
-                            const working = {
-                                ...existing,
-                                layerIndex,
-                                frameNumber,
-                                bounds: { x: 0, y: 0, width: this.width, height: this.height },
-                                pixels: new Uint32Array(this.width * this.height),
-                                opacity: existing.opacity ?? 255,
-                            };
-                            for (let cy = 0; cy < existing.bounds.height; cy++) {
-                                for (let cx = 0; cx < existing.bounds.width; cx++) {
-                                    const gx = existing.bounds.x + cx;
-                                    const gy = existing.bounds.y + cy;
-                                    if (gx >= 0 && gx < this.width && gy >= 0 && gy < this.height) {
-                                        working.pixels[gy * this.width + gx] = existing.pixels[cy * existing.bounds.width + cx];
-                                    }
-                                }
-                            }
-                            workingCels.set(key, working);
-                        }
-                        else {
-                            celsBefore.set(key, null);
-                            workingCels.set(key, {
-                                layerIndex,
-                                frameNumber,
-                                bounds: { x: 0, y: 0, width: this.width, height: this.height },
-                                pixels: new Uint32Array(this.width * this.height),
-                                opacity: 255,
-                                imageId: randomUUID(),
-                            });
-                        }
-                        originalPixelMaps.set(key, new Map());
-                        finalPixelMaps.set(key, new Map());
-                    }
-                    return { cel: workingCels.get(key), key };
-                };
-                const frameDurationsBefore = new Map();
-                const workingDurations = new Map();
-                const durationOrder = [];
-                // Apply operations onto clones
+                const targets = new Map();
+                const durations = new Map();
                 for (const plan of plans) {
-                    if (plan.op === "set_pixels" || plan.op === "erase_pixels") {
-                        const { cel, key } = getWorkingCel(plan.layer.index, plan.frame.frameNumber);
-                        const origMap = originalPixelMaps.get(key);
-                        const finalMap = finalPixelMaps.get(key);
-                        const items = plan.op === "set_pixels" ? plan.pixels : plan.points;
-                        for (const item of items) {
-                            const pIdx = item.y * this.width + item.x;
-                            if (!origMap.has(pIdx)) {
-                                origMap.set(pIdx, cel.pixels[pIdx]);
-                            }
-                            cel.pixels[pIdx] = item.color;
-                            finalMap.set(pIdx, item.color);
-                        }
+                    if (plan.op === "set_frame_duration") {
+                        durations.set(plan.frame.frameNumber, plan.durationMs / 1000);
+                        continue;
                     }
-                    else if (plan.op === "set_cel_position") {
-                        const { cel, key } = getWorkingCel(plan.layer.index, plan.frame.frameNumber);
-                        cel.bounds.x = plan.x;
-                        cel.bounds.y = plan.y;
-                        workingPositionWasSet.set(key, true);
-                    }
-                    else if (plan.op === "set_cel_opacity") {
-                        const { cel } = getWorkingCel(plan.layer.index, plan.frame.frameNumber);
-                        cel.opacity = plan.opacity;
-                    }
-                    else if (plan.op === "set_frame_duration") {
-                        const fn = plan.frame.frameNumber;
-                        if (!frameDurationsBefore.has(fn)) {
-                            frameDurationsBefore.set(fn, plan.frame.duration);
-                            durationOrder.push(fn);
-                        }
-                        workingDurations.set(fn, plan.durationMs / 1000);
-                    }
+                    const key = `${plan.layer.index}:${plan.frame.frameNumber}`;
+                    const target = targets.get(key) ?? { layerIndex: plan.layer.index, frameNumber: plan.frame.frameNumber, points: [] };
+                    targets.set(key, target);
+                    if (plan.op === "set_cel_position")
+                        target.position = { x: plan.x, y: plan.y };
+                    else if (plan.op === "set_cel_opacity")
+                        target.opacity = plan.opacity;
+                    else
+                        for (const point of plan.pixels ?? plan.points)
+                            target.points.push(point);
                 }
-                // Evaluate diff against initial state
                 let minX = this.width, minY = this.height, maxX = -1, maxY = -1;
-                const updateBounds = (x, y, w, h) => {
-                    if (w !== undefined && h !== undefined) {
-                        if (x < minX)
-                            minX = x;
-                        if (y < minY)
-                            minY = y;
-                        if (x + w - 1 > maxX)
-                            maxX = x + w - 1;
-                        if (y + h - 1 > maxY)
-                            maxY = y + h - 1;
-                    }
-                    else {
-                        if (x < minX)
-                            minX = x;
-                        if (y < minY)
-                            minY = y;
-                        if (x > maxX)
-                            maxX = x;
-                        if (y > maxY)
-                            maxY = y;
-                    }
+                const include = (bounds) => {
+                    minX = Math.min(minX, bounds.x);
+                    minY = Math.min(minY, bounds.y);
+                    maxX = Math.max(maxX, bounds.x + bounds.width - 1);
+                    maxY = Math.max(maxY, bounds.y + bounds.height - 1);
                 };
                 let totalPixelsChanged = 0;
                 const framesTouchedSet = new Set();
-                let hasRealChange = false;
-                const changedCels = new Map();
-                for (const key of celOrder) {
-                    const working = workingCels.get(key);
-                    const before = celsBefore.get(key);
-                    const origMap = originalPixelMaps.get(key);
-                    const finalMap = finalPixelMaps.get(key);
-                    const positionWasSet = workingPositionWasSet.get(key) === true;
-                    let celPixelsChanged = 0;
-                    for (const [pIdx, origColor] of origMap.entries()) {
-                        const finalColor = finalMap.get(pIdx);
-                        if (finalColor !== origColor) {
-                            celPixelsChanged++;
-                            const px = pIdx % this.width;
-                            const py = Math.floor(pIdx / this.width);
-                            updateBounds(px, py);
-                        }
+                const actions = [];
+                for (const [key, target] of targets) {
+                    const cel = this.cels.get(key);
+                    const edit = this.planPixelEdit(cel, target.points);
+                    const updateCel = (change) => () => { this.cels.set(key, change(this.cels.get(key))); };
+                    const before = actions.length;
+                    if (edit.changes.length > 0) {
+                        totalPixelsChanged += edit.changes.length;
+                        include(edit.bounds);
+                        actions.push(() => this.applyPixelEdit(target.layerIndex, target.frameNumber, edit));
                     }
-                    let celPositionChanged = false;
-                    let celOpacityChanged = false;
-                    if (before) {
-                        if (positionWasSet && (working.bounds.x !== before.bounds.x || working.bounds.y !== before.bounds.y)) {
-                            celPositionChanged = true;
-                            updateBounds(before.bounds.x, before.bounds.y, before.bounds.width, before.bounds.height);
-                            updateBounds(working.bounds.x, working.bounds.y, before.bounds.width, before.bounds.height);
-                        }
-                        if ((working.opacity ?? 255) !== (before.opacity ?? 255)) {
-                            celOpacityChanged = true;
-                            updateBounds(before.bounds.x, before.bounds.y, before.bounds.width, before.bounds.height);
-                        }
+                    const { position, opacity } = target;
+                    if (cel && position && (position.x !== cel.bounds.x || position.y !== cel.bounds.y)) {
+                        include(cel.bounds);
+                        include({ ...cel.bounds, ...position });
+                        actions.push(updateCel((item) => ({ ...item, bounds: { ...item.bounds, ...position } })));
                     }
-                    if (celPixelsChanged > 0 || celPositionChanged || celOpacityChanged) {
-                        hasRealChange = true;
-                        totalPixelsChanged += celPixelsChanged;
-                        framesTouchedSet.add(working.frameNumber);
-                        if (celPixelsChanged > 0) {
-                            changedCels.set(key, {
-                                ...working,
-                                bounds: { x: working.bounds.x, y: working.bounds.y, width: this.width, height: this.height },
-                                pixels: new Uint32Array(working.pixels),
-                            });
-                        }
-                        else if (before) {
-                            const targetX = positionWasSet ? working.bounds.x : before.bounds.x;
-                            const targetY = positionWasSet ? working.bounds.y : before.bounds.y;
-                            changedCels.set(key, {
-                                ...before,
-                                bounds: { ...before.bounds, x: targetX, y: targetY },
-                                opacity: working.opacity,
-                                pixels: new Uint32Array(before.pixels),
-                            });
-                        }
+                    if (cel && opacity !== undefined && opacity !== (cel.opacity ?? 255)) {
+                        include(cel.bounds);
+                        actions.push(updateCel((item) => ({ ...item, opacity })));
                     }
+                    if (actions.length > before)
+                        framesTouchedSet.add(target.frameNumber);
                 }
-                const changedDurations = new Map();
-                for (const fn of durationOrder) {
-                    const beforeSec = frameDurationsBefore.get(fn);
-                    const finalSec = workingDurations.get(fn);
-                    if (Math.abs(beforeSec - finalSec) > 0.0001) {
-                        hasRealChange = true;
-                        framesTouchedSet.add(fn);
-                        changedDurations.set(fn, finalSec);
-                    }
+                for (const [frameNumber, duration] of durations) {
+                    const frame = this.resolveTargetFrame(frameNumber);
+                    if (Math.abs(frame.duration - duration) <= 0.0001)
+                        continue;
+                    framesTouchedSet.add(frameNumber);
+                    actions.push(() => { frame.duration = duration; });
                 }
-                const finalBounds = minX <= maxX && minY <= maxY
+                const finalBounds = maxX >= minX && maxY >= minY
                     ? { x: minX, y: minY, width: maxX - minX + 1, height: maxY - minY + 1 }
                     : { x: 0, y: 0, width: 0, height: 0 };
-                if (!hasRealChange) {
-                    const noChangeRes = {
-                        success: true,
-                        changed: false,
-                        operationsApplied: 0,
-                        framesTouched: 0,
-                        pixelsChanged: 0,
-                        bounds: { x: 0, y: 0, width: 0, height: 0 },
-                        revision: this.revision,
+                if (actions.length === 0) {
+                    return {
+                        success: true, changed: false, operationsApplied: 0, framesTouched: 0, pixelsChanged: 0,
+                        bounds: finalBounds, revision: this.revision,
+                        ...(params.returnPreview ? { preview: this.preview() } : {}),
                     };
-                    if (params.returnPreview) {
-                        noChangeRes.preview = this.preview();
-                    }
-                    return noChangeRes;
                 }
-                // Apply mutations deterministically
-                for (const [key, changedCel] of changedCels.entries()) {
-                    this.cels.set(key, changedCel);
-                }
-                for (const [fn, finalSec] of changedDurations.entries()) {
-                    const f = this.frames.find((fr) => fr.frameNumber === fn);
-                    if (f)
-                        f.duration = finalSec;
-                }
-                // Record single undo item
-                const tx = {
-                    id: `tx_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
-                    name: "batch_animation_edits",
-                    revisionBefore: this.revision,
-                    revisionAfter: this.revision + 1,
-                    pixelDeltas: [],
-                    batchData: {
-                        celsBefore: Array.from(celsBefore.entries()).map(([key, cel]) => ({
-                            key,
-                            cel: cel ? { ...cel, bounds: { ...cel.bounds }, pixels: new Uint32Array(cel.pixels) } : null,
-                        })),
-                        celsAfter: Array.from(celsBefore.keys()).map((key) => {
-                            const after = this.cels.get(key);
-                            return {
-                                key,
-                                cel: after ? { ...after, bounds: { ...after.bounds }, pixels: new Uint32Array(after.pixels) } : null,
-                            };
-                        }),
-                        frameDurationsBefore: Array.from(frameDurationsBefore.entries()).map(([frameNumber, duration]) => ({ frameNumber, duration })),
-                        frameDurationsAfter: Array.from(frameDurationsBefore.keys()).map((frameNumber) => {
-                            const fr = this.frames.find((f) => f.frameNumber === frameNumber);
-                            return { frameNumber, duration: fr?.duration ?? 0.1 };
-                        }),
-                    },
-                };
-                this.undoStack.push(tx);
-                this.redoStack = [];
+                for (const action of actions)
+                    action();
                 const primaryFrameNumber = resolvedFramesList[0] ?? this.activeFrameNumber;
                 const result = this.finishMutation(params, {
                     changed: true,
@@ -1293,35 +1108,7 @@ export class MockAsepriteEngine {
                 if (this.undoStack.length === 0)
                     throw new Error("No undo transactions available.");
                 const tx = this.undoStack.pop();
-                if (tx.structure) {
-                    this.restoreSnapshot(tx.structure.before);
-                }
-                else if (tx.batchData) {
-                    for (const item of tx.batchData.celsBefore) {
-                        if (item.cel === null) {
-                            this.cels.delete(item.key);
-                        }
-                        else {
-                            this.cels.set(item.key, {
-                                ...item.cel,
-                                bounds: { ...item.cel.bounds },
-                                pixels: new Uint32Array(item.cel.pixels),
-                            });
-                        }
-                    }
-                    for (const fd of tx.batchData.frameDurationsBefore) {
-                        const f = this.frames.find((fr) => fr.frameNumber === fd.frameNumber);
-                        if (f)
-                            f.duration = fd.duration;
-                    }
-                }
-                else {
-                    for (let i = tx.pixelDeltas.length - 1; i >= 0; i--) {
-                        const delta = tx.pixelDeltas[i];
-                        const cel = this.getOrCreateCel(delta.layerIndex, delta.frameNumber);
-                        this.setCelPixel(cel, delta.x, delta.y, delta.prevColor);
-                    }
-                }
+                this.restoreSnapshot(tx.before);
                 this.redoStack.push(tx);
                 return this.finishMutation(params, { message: "Undo executed successfully" }, { x: 0, y: 0, width: this.width, height: this.height }, "undo", this.activeFrameNumber, true);
             }
@@ -1331,35 +1118,7 @@ export class MockAsepriteEngine {
                 if (this.redoStack.length === 0)
                     throw new Error("No redo transactions available.");
                 const tx = this.redoStack.pop();
-                if (tx.structure) {
-                    this.restoreSnapshot(tx.structure.after);
-                }
-                else if (tx.batchData) {
-                    for (const item of tx.batchData.celsAfter) {
-                        if (item.cel === null) {
-                            this.cels.delete(item.key);
-                        }
-                        else {
-                            this.cels.set(item.key, {
-                                ...item.cel,
-                                bounds: { ...item.cel.bounds },
-                                pixels: new Uint32Array(item.cel.pixels),
-                            });
-                        }
-                    }
-                    for (const fd of tx.batchData.frameDurationsAfter) {
-                        const f = this.frames.find((fr) => fr.frameNumber === fd.frameNumber);
-                        if (f)
-                            f.duration = fd.duration;
-                    }
-                }
-                else {
-                    for (let i = 0; i < tx.pixelDeltas.length; i++) {
-                        const delta = tx.pixelDeltas[i];
-                        const cel = this.getOrCreateCel(delta.layerIndex, delta.frameNumber);
-                        this.setCelPixel(cel, delta.x, delta.y, delta.newColor);
-                    }
-                }
+                this.restoreSnapshot(tx.after);
                 this.undoStack.push(tx);
                 return this.finishMutation(params, { message: "Redo executed successfully" }, { x: 0, y: 0, width: this.width, height: this.height }, "redo", this.activeFrameNumber, true);
             }
@@ -1428,8 +1187,8 @@ export class MockAsepriteEngine {
                 }
                 const targetLayer = this.resolveTargetLayer(params, true);
                 const targetFrame = this.resolveTargetFrame(params.frameNumber);
-                const cel = this.getOrCreateCel(targetLayer.index, targetFrame.frameNumber);
-                const targetColor = this.getCelPixel(cel, x, y);
+                const cel = this.cels.get(`${targetLayer.index}:${targetFrame.frameNumber}`);
+                const targetColor = (cel ? this.getCelPixel(cel, x, y) : 0);
                 const newColor = hexToRgba(color);
                 if (targetColor === newColor && tolerance === 0) {
                     return {
@@ -1444,7 +1203,7 @@ export class MockAsepriteEngine {
                 if (params.contiguous === false) {
                     for (let cy = 0; cy < this.height; cy++) {
                         for (let cx = 0; cx < this.width; cx++) {
-                            const c = unpackRgba(this.getCelPixel(cel, cx, cy));
+                            const c = unpackRgba(cel ? this.getCelPixel(cel, cx, cy) : 0);
                             const diff = Math.abs(c.r - targetUnpacked.r) + Math.abs(c.g - targetUnpacked.g) + Math.abs(c.b - targetUnpacked.b) + Math.abs(c.a - targetUnpacked.a);
                             if (diff <= tolerance * 4) {
                                 pixelsToPaint.push({ x: cx, y: cy, color });
@@ -1477,7 +1236,7 @@ export class MockAsepriteEngine {
                                 const idx = ny * this.width + nx;
                                 if (!visited[idx]) {
                                     visited[idx] = 1;
-                                    const c = unpackRgba(this.getCelPixel(cel, nx, ny));
+                                    const c = unpackRgba(cel ? this.getCelPixel(cel, nx, ny) : 0);
                                     const diff = Math.abs(c.r - targetUnpacked.r) + Math.abs(c.g - targetUnpacked.g) + Math.abs(c.b - targetUnpacked.b) + Math.abs(c.a - targetUnpacked.a);
                                     if (diff <= tolerance * 4) {
                                         queue.push([nx, ny]);
@@ -1498,13 +1257,13 @@ export class MockAsepriteEngine {
                 const { fromColor, toColor, tolerance = 0 } = params;
                 const targetLayer = this.resolveTargetLayer(params, true);
                 const targetFrame = this.resolveTargetFrame(params.frameNumber);
-                const cel = this.getOrCreateCel(targetLayer.index, targetFrame.frameNumber);
+                const cel = this.cels.get(`${targetLayer.index}:${targetFrame.frameNumber}`);
                 const fromInt = hexToRgba(fromColor);
                 const fromUnpacked = unpackRgba(fromInt);
                 const pixelsToPaint = [];
                 for (let y = 0; y < this.height; y++) {
                     for (let x = 0; x < this.width; x++) {
-                        const current = this.getCelPixel(cel, x, y);
+                        const current = cel ? this.getCelPixel(cel, x, y) : 0;
                         const c = unpackRgba(current);
                         const diff = Math.abs(c.r - fromUnpacked.r) + Math.abs(c.g - fromUnpacked.g) + Math.abs(c.b - fromUnpacked.b) + Math.abs(c.a - fromUnpacked.a);
                         if (diff <= tolerance * 4) {
@@ -3066,22 +2825,9 @@ export class MockAsepriteEngine {
                 const dy = -y;
                 this.width = width;
                 this.height = height;
-                // Resize all cels with anchor shift and transparent blank exposed pixels
                 for (const cel of this.cels.values()) {
-                    const newPixels = new Uint32Array(this.width * this.height);
-                    for (let ny = 0; ny < this.height; ny++) {
-                        const oldY = ny - dy;
-                        if (oldY < 0 || oldY >= oldH)
-                            continue;
-                        for (let nx = 0; nx < this.width; nx++) {
-                            const oldX = nx - dx;
-                            if (oldX < 0 || oldX >= oldW)
-                                continue;
-                            newPixels[ny * this.width + nx] = cel.pixels[oldY * oldW + oldX];
-                        }
-                    }
-                    cel.bounds = { x: 0, y: 0, width: this.width, height: this.height };
-                    cel.pixels = newPixels;
+                    cel.bounds.x += dx;
+                    cel.bounds.y += dy;
                 }
                 const ox = -x === 0 ? 0 : -x;
                 const oy = -y === 0 ? 0 : -y;

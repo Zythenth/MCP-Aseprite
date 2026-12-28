@@ -44,6 +44,16 @@ export const SCENARIOS: Scenario[] = [
     ],
   },
   {
+    name: "painting around the edges of a cel",
+    steps: [
+      canvas(), s("create_layer", { name: "Ship" }), s("set_pixel", { layerName: "Ship", x: 9, y: 9, color: RED }), s("get_cel", { layerName: "Ship" }),
+      s("set_pixels", { layerName: "Ship", pixels: [{ x: 5, y: 2, color: RED }, { x: 3, y: 4, color: GREEN }, { x: 3, y: 4, color: BLUE }] }), s("get_cel", { layerName: "Ship" }),
+      s("set_cel_position", { layerName: "Ship", x: -2, y: 6 }), s("set_pixel", { layerName: "Ship", x: 7, y: 0, color: "#11223380" }), s("get_cel", { layerName: "Ship" }), grid({ layerName: "Ship" }),
+      s("set_pixel", { layerName: "Ship", x: 7, y: 0, color: "#11223380" }), s("erase_pixels", { layerName: "Ship", points: [{ x: 2, y: 2 }, { x: 7, y: 0 }] }), s("get_cel", { layerName: "Ship" }),
+      s("undo"), s("undo"), s("get_cel", { layerName: "Ship" }), s("set_cel_position", { layerName: "Ship", x: 3, y: 2 }), grid({ layerName: "Ship" }),
+    ],
+  },
+  {
     name: "shapes and fills",
     steps: [
       canvas(16, 16), s("draw_line", { x1: 1, y1: 2, x2: 12, y2: 7, color: RED }), grid(),
@@ -179,14 +189,19 @@ export const SCENARIOS: Scenario[] = [
       ] }),
       s("batch_animation_edits", { operations: [{ op: "erase_pixels", frameNumber: 1, points: [{ x: 1, y: 1 }] }] }),
       s("batch_animation_edits", { operations: [{ op: "erase_pixels", frameNumber: 1, points: [{ x: 1, y: 1 }] }] }), grid({ frameNumber: 1 }), grid({ frameNumber: 2 }), s("list_frames"),
-      s("set_pixel", { frameNumber: 1, x: 1, y: 1, color: RED }), s("batch_animation_edits", { operations: [{ op: "set_cel_position", frameNumber: 1, x: 2, y: 2 }, { op: "set_cel_opacity", frameNumber: 2, opacity: 90 }] }),
-      s("get_cel", { frameNumber: 1 }), s("get_cel", { frameNumber: 2 }),
+      s("batch_animation_edits", { operations: [
+        { op: "set_cel_position", frameNumber: 1, x: -3, y: 2 }, { op: "set_cel_opacity", frameNumber: 2, opacity: 90 }, { op: "set_pixels", frameNumber: 2, pixels: [{ x: 6, y: 0, color: RED }] },
+      ] }), s("get_cel", { frameNumber: 1 }), s("get_cel", { frameNumber: 2 }),
+      s("batch_animation_edits", { operations: [{ op: "set_pixels", frameNumber: 1, pixels: [{ x: 0, y: 0, color: RED }] }, { op: "run_lua", code: "1" }] }),
+      s("batch_animation_edits", { operations: [{ op: "set_pixels", frameNumber: 1, pixels: [{ x: 0, y: 0, color: RED }] }, { op: "set_pixels", frameNumber: 2, pixels: [{ x: 99, y: 0, color: RED }] }] }),
+      s("aseprite_status", {}, ["filename"]), s("undo"), s("get_cel", { frameNumber: 1 }), s("get_cel", { frameNumber: 2 }), s("list_frames"),
     ],
   },
   {
     name: "canvas size and color modes",
     steps: [
-      canvas(4, 4), s("set_pixel", { x: 0, y: 0, color: RED }), s("resize_canvas", { width: 6, height: 6, anchor: "center" }), grid(),
+      canvas(4, 4), s("set_pixel", { x: 0, y: 0, color: RED }), s("resize_canvas", { width: 6, height: 6, anchor: "center" }), grid(), s("get_cel"),
+      s("set_pixel", { x: 5, y: 5, color: GREEN }), s("get_cel"), s("resize_canvas", { width: 3, height: 3, anchor: "bottom_right" }), s("get_cel"), grid(), s("undo"), s("get_cel"),
       canvas(4, 4, "grayscale"), s("set_pixel", { x: 0, y: 0, color: "#808080FF" }), grid({ format: "hex" }), s("get_sprite_info"),
     ],
   },

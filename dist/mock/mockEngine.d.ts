@@ -81,40 +81,15 @@ export interface MockFrame {
     frameNumber: number;
     duration: number;
 }
-export interface PixelDelta {
-    layerIndex: number;
-    frameNumber: number;
-    x: number;
-    y: number;
-    prevColor: number;
-    newColor: number;
-}
-export interface CelSnapshotEntry {
-    key: string;
-    cel: MockCel | null;
-}
-export interface FrameDurationSnapshot {
-    frameNumber: number;
-    duration: number;
-}
 export interface MockTransaction {
     id: string;
     name: string;
     revisionBefore: number;
     revisionAfter: number;
-    pixelDeltas: PixelDelta[];
-    batchData?: {
-        celsBefore: CelSnapshotEntry[];
-        celsAfter: CelSnapshotEntry[];
-        frameDurationsBefore: FrameDurationSnapshot[];
-        frameDurationsAfter: FrameDurationSnapshot[];
-    };
-    structure?: {
-        before: MockDocumentSnapshot;
-        after: MockDocumentSnapshot;
-    };
+    before: MockDocumentSnapshot;
+    after: MockDocumentSnapshot;
 }
-/** Everything an undo step may restore, apart from the pixels that pixel deltas already cover. */
+/** The whole document. Pixel arrays are shared, because edits replace them instead of changing them. */
 export interface MockDocumentSnapshot {
     width: number;
     height: number;
@@ -175,9 +150,12 @@ export declare class MockAsepriteEngine {
     private savedDocuments;
     constructor(width?: number, height?: number);
     reset(width?: number, height?: number): void;
-    getOrCreateCel(layerIndex: number, frameNumber: number): MockCel;
     getCelPixel(cel: MockCel, canvasX: number, canvasY: number): number;
-    setCelPixel(cel: MockCel, canvasX: number, canvasY: number, color: number): void;
+    /** The points that would really change: the last color asked for each one, inside the canvas. */
+    private planPixelEdit;
+    /** Grows the cel to hold the edit, never shrinks it, and changes every cel linked to it. */
+    private applyPixelEdit;
+    private pushUndo;
     private getLayerPixel;
     /** A layer inside a hidden group does not show, even when its own eye is open. */
     private isShown;

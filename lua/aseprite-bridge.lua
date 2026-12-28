@@ -614,11 +614,6 @@ local function parseHexRgba(hex)
   return { r = r, g = g, b = b, a = a }
 end
 
-local function parseHexColor(hex)
-  local rgba = parseHexRgba(hex)
-  return app.pixelColor.rgba(rgba.r, rgba.g, rgba.b, rgba.a)
-end
-
 local function rgbaToHex(rgba)
   return string.format("#%02X%02X%02X%02X", rgba.r, rgba.g, rgba.b, rgba.a)
 end
@@ -939,7 +934,7 @@ local function renderAnimationGif(params)
 end
 
 -- ------------------------------------------------------------------------------
--- Helper: Ensure Canvas-Sized Cel
+-- Helper: Pixel Edits
 -- ------------------------------------------------------------------------------
 local function celBounds(cel)
   return {
@@ -950,25 +945,101 @@ local function celBounds(cel)
   }
 end
 
-local function ensureCanvasSizedCel(spr, layer, frame)
-  local cel = layer:cel(frame)
-  if not cel then
-    cel = spr:newCel(layer, frame)
+-- Reads a cel in canvas coordinates. Outside its image a cel is transparent.
+local function celPixelReader(spr, cel)
+  local transparent = getTransparentPixel(spr)
+  if not cel then return function() return transparent end end
+  local image, left, top = cel.image, cel.position.x, cel.position.y
+  local width, height = image.width, image.height
+  return function(x, y)
+    local cx, cy = x - left, y - top
+    if cx < 0 or cy < 0 or cx >= width or cy >= height then return transparent end
+    return image:getPixel(cx, cy)
   end
+end
 
-  if cel.position.x == 0 and cel.position.y == 0
-     and cel.image.width == spr.width and cel.image.height == spr.height then
-    return cel, cel.image:clone()
+-- The pixels that would really change: the last color asked for each point of the canvas,
+-- without the ones the cel already has. Nothing is touched here.
+local function planPixelEdit(spr, cel, pixels)
+  local read = celPixelReader(spr, cel)
+  local width, height = spr.width, spr.height
+  local wanted, order = {}, {}
+  for _, pixel in ipairs(pixels) do
+    if pixel.x >= 0 and pixel.x < width and pixel.y >= 0 and pixel.y < height then
+      local key = pixel.y * width + pixel.x
+      if wanted[key] == nil then order[#order + 1] = key end
+      wanted[key] = pixel.native
+    end
   end
+  local edit = { changes = {} }
+  for _, key in ipairs(order) do
+    local x, y = key % width, key // width
+    if read(x, y) ~= wanted[key] then
+      edit.changes[#edit.changes + 1] = { x = x, y = y, native = wanted[key] }
+      edit.minX, edit.minY = math.min(edit.minX or x, x), math.min(edit.minY or y, y)
+      edit.maxX, edit.maxY = math.max(edit.maxX or x, x), math.max(edit.maxY or y, y)
+    end
+  end
+  return edit
+end
 
-  local fullImg = Image(spr.spec)
-  local transPixel = getTransparentPixel(spr)
-  fullImg:clear(transPixel)
-  if cel.image then
-    fullImg:drawImage(cel.image, cel.position)
+local function editBounds(edit)
+  if #edit.changes == 0 then return { x = 0, y = 0, width = 0, height = 0 } end
+  return { x = edit.minX, y = edit.minY, width = edit.maxX - edit.minX + 1, height = edit.maxY - edit.minY + 1 }
+end
+
+-- Applies a planned edit inside a transaction. The cel grows to hold the new pixels and
+-- never shrinks, so what it has outside the canvas stays where it was.
+local function applyPixelEdit(spr, layer, frame, cel, edit)
+  local left, top, right, bottom = edit.minX, edit.minY, edit.maxX, edit.maxY
+  local image
+  if cel then
+    local x, y = cel.position.x, cel.position.y
+    left, top = math.min(left, x), math.min(top, y)
+    right, bottom = math.max(right, x + cel.image.width - 1), math.max(bottom, y + cel.image.height - 1)
   end
-  cel.position = Point(0, 0)
-  return cel, fullImg
+  local width, height = right - left + 1, bottom - top + 1
+  if cel and width == cel.image.width and height == cel.image.height then
+    image = cel.image:clone()
+  else
+    image = Image(ImageSpec{
+      width = width, height = height, colorMode = spr.colorMode, transparentColor = spr.transparentColor
+    })
+    image:clear(getTransparentPixel(spr))
+    if cel then image:drawImage(cel.image, Point(cel.position.x - left, cel.position.y - top), 255, BlendMode.SRC) end
+  end
+  for _, change in ipairs(edit.changes) do image:drawPixel(change.x - left, change.y - top, change.native) end
+  if not cel then return spr:newCel(layer, frame, image, Point(left, top)) end
+  cel.image = image
+  if cel.position.x ~= left or cel.position.y ~= top then cel.position = Point(left, top) end
+  return cel
+end
+
+-- What the eraser leaves behind: nothing on a layer, the background color on the background.
+local function erasedPixel(spr, layer)
+  if not layer.isBackground then return getTransparentPixel(spr) end
+  local color = app.bgColor
+  if spr.colorMode == ColorMode.INDEXED then return color.index
+  elseif spr.colorMode == ColorMode.GRAYSCALE then return app.pixelColor.graya(color.gray, 255) end
+  return app.pixelColor.rgba(color.red, color.green, color.blue, 255)
+end
+
+-- Turns the colors of a request into native pixels, reading each distinct color only once.
+local function nativePixels(spr, layer, pixels)
+  local known, converted = {}, {}
+  for index, pixel in ipairs(pixels) do
+    local native = pixel.native
+    if not native then
+      native = known[pixel.color]
+      if not native then
+        native = layer.isBackground and parseHexRgba(pixel.color).a == 0 and erasedPixel(spr, layer)
+          or encodeColorToPixel(spr, pixel.color)
+        known[pixel.color] = native
+      end
+    end
+    converted[index] = { x = pixel.x, y = pixel.y, native = native }
+  end
+  return converted
 end
 
 -- ------------------------------------------------------------------------------
@@ -1454,17 +1525,12 @@ handlers.get_pixel_grid = function(params)
   local paletteMap = {}
   local paletteList = {}
 
-  local transPixel = getTransparentPixel(spr)
+  local readPixel = celPixelReader(spr, cel)
 
   for y = ry, ry + rh - 1 do
     local row = {}
     for x = rx, rx + rw - 1 do
-      local colorInt = transPixel
-      if cel and x >= cel.position.x and y >= cel.position.y
-             and x < cel.position.x + cel.image.width
-             and y < cel.position.y + cel.image.height then
-        colorInt = cel.image:getPixel(x - cel.position.x, y - cel.position.y)
-      end
+      local colorInt = readPixel(x, y)
 
       if format == "hex" then
         table.insert(row, colorToHex(spr, colorInt))
@@ -1527,52 +1593,16 @@ handlers.set_pixels = function(params)
     error("Batch size exceeds MAX_PIXELS_BATCH (" .. tostring(MAX_PIXELS_BATCH) .. ")")
   end
 
-  local minX, minY = spr.width, spr.height
-  local maxX, maxY = 0, 0
-  local modifiedCount = 0
-
-  state.isExecutingMcp = true
-  local ok, err = pcall(function()
-    app.transaction("MCP: set_pixels", function()
-      local cel, img = ensureCanvasSizedCel(spr, targetLayer, targetFrame)
-
-      for _, p in ipairs(pixels) do
-        if p.x >= 0 and p.x < spr.width and p.y >= 0 and p.y < spr.height then
-          local targetNative = encodeColorToPixel(spr, p.color)
-          local prevNative = img:getPixel(p.x, p.y)
-          if prevNative ~= targetNative then
-            img:drawPixel(p.x, p.y, targetNative)
-            modifiedCount = modifiedCount + 1
-            if p.x < minX then minX = p.x end
-            if p.y < minY then minY = p.y end
-            if p.x > maxX then maxX = p.x end
-            if p.y > maxY then maxY = p.y end
-          end
-        end
-      end
-
-      if modifiedCount > 0 then
-        cel.image = img
-        app.refresh()
-      end
-    end)
-  end)
-  state.isExecutingMcp = false
-
-  if not ok then error(err, 0) end
-
-  local bounds
+  local cel = targetLayer:cel(targetFrame)
+  local edit = planPixelEdit(spr, cel, nativePixels(spr, targetLayer, pixels))
+  local bounds, modifiedCount = editBounds(edit), #edit.changes
   if modifiedCount > 0 then
+    executeMcpMutation(function()
+      app.transaction("MCP: set_pixels", function() applyPixelEdit(spr, targetLayer, targetFrame, cel, edit) end)
+      app.refresh()
+    end)
     state.revision = state.revision + 1
-    bounds = {
-      x = minX,
-      y = minY,
-      width = (maxX - minX + 1),
-      height = (maxY - minY + 1)
-    }
     recordPixelChange(state.revision, modifiedCount, bounds)
-  else
-    bounds = { x = 0, y = 0, width = 0, height = 0 }
   end
 
   local res = {
@@ -1596,9 +1626,12 @@ handlers.erase_pixels = function(params)
   if params.points and #params.points > MAX_PIXELS_BATCH then
     error("Batch size exceeds MAX_PIXELS_BATCH (" .. tostring(MAX_PIXELS_BATCH) .. ")")
   end
+  local spr = app.sprite
+  if not spr then error("No active sprite open in Aseprite.") end
+  local erased = erasedPixel(spr, resolveTargetLayer(spr, params, true))
   local pixels = {}
   for _, pt in ipairs(params.points or {}) do
-    table.insert(pixels, { x = pt.x, y = pt.y, color = "#00000000" })
+    table.insert(pixels, { x = pt.x, y = pt.y, native = erased })
   end
   params.pixels = pixels
   return handlers.set_pixels(params)
@@ -1696,14 +1729,13 @@ handlers.batch_animation_edits = function(params)
           if type(p.color) ~= "string" then
             error("Pixel color must be a hex string at op " .. idx .. ", pixel " .. pIdx .. ".")
           end
-          local nativeColor = encodeColorToPixel(spr, p.color)
-          table.insert(validatedPixels, { x = p.x, y = p.y, color = nativeColor })
+          table.insert(validatedPixels, { x = p.x, y = p.y, color = p.color })
         end
         table.insert(plans, {
           op = "set_pixels",
           layer = layer,
           frame = frame,
-          pixels = validatedPixels
+          pixels = nativePixels(spr, layer, validatedPixels)
         })
       else
         local ptList = op.points
@@ -1711,7 +1743,7 @@ handlers.batch_animation_edits = function(params)
           error("erase_pixels at index " .. idx .. " requires dense points array between 1 and " .. tostring(MAX_PIXELS_BATCH) .. ".")
         end
         totalPixelsAndPoints = totalPixelsAndPoints + #ptList
-        local transPixel = getTransparentPixel(spr)
+        local erased = erasedPixel(spr, layer)
         local validatedPoints = {}
         for ptIdx = 1, #ptList do
           local pt = ptList[ptIdx]
@@ -1722,13 +1754,13 @@ handlers.batch_animation_edits = function(params)
           if pt.x < 0 or pt.x >= spr.width or pt.y < 0 or pt.y >= spr.height then
             error("Point coordinate (" .. pt.x .. ", " .. pt.y .. ") out of canvas bounds at op " .. idx .. ".")
           end
-          table.insert(validatedPoints, { x = pt.x, y = pt.y, color = transPixel })
+          table.insert(validatedPoints, { x = pt.x, y = pt.y, native = erased })
         end
         table.insert(plans, {
           op = "erase_pixels",
           layer = layer,
           frame = frame,
-          points = validatedPoints
+          pixels = validatedPoints
         })
       end
 
@@ -1830,30 +1862,11 @@ handlers.batch_animation_edits = function(params)
     celCache[layer] = celCache[layer] or {}
     if not celCache[layer][fn] then
       local existingCel = layer:cel(frame)
-      local transPixel = getTransparentPixel(spr)
-      local workingImg = nil
-      if existingCel then
-        if existingCel.position.x == 0 and existingCel.position.y == 0
-           and existingCel.image.width == spr.width and existingCel.image.height == spr.height then
-          workingImg = existingCel.image:clone()
-        else
-          workingImg = Image(spr.spec)
-          workingImg:clear(transPixel)
-          if existingCel.image then
-            workingImg:drawImage(existingCel.image, existingCel.position)
-          end
-        end
-      else
-        workingImg = Image(spr.spec)
-        workingImg:clear(transPixel)
-      end
       local entry = {
         layer = layer,
         frame = frame,
         cel = existingCel,
-        img = workingImg,
-        originalPixels = {},
-        finalPixels = {},
+        pixels = {},
         origPosition = existingCel and { x = existingCel.position.x, y = existingCel.position.y } or nil,
         finalPosition = nil,
         origOpacity = existingCel and existingCel.opacity or nil,
@@ -1875,15 +1888,7 @@ handlers.batch_animation_edits = function(params)
   for _, plan in ipairs(plans) do
     if plan.op == "set_pixels" or plan.op == "erase_pixels" then
       local cacheEntry = getOrCreateCelCache(plan.layer, plan.frame)
-      local items = plan.op == "set_pixels" and plan.pixels or plan.points
-      for _, item in ipairs(items) do
-        local coordKey = item.x .. ":" .. item.y
-        if cacheEntry.originalPixels[coordKey] == nil then
-          cacheEntry.originalPixels[coordKey] = cacheEntry.img:getPixel(item.x, item.y)
-        end
-        cacheEntry.img:drawPixel(item.x, item.y, item.color)
-        cacheEntry.finalPixels[coordKey] = item.color
-      end
+      for _, pixel in ipairs(plan.pixels) do table.insert(cacheEntry.pixels, pixel) end
 
     elseif plan.op == "set_cel_position" then
       local cacheEntry = getOrCreateCelCache(plan.layer, plan.frame)
@@ -1933,25 +1938,14 @@ handlers.batch_animation_edits = function(params)
 
   -- Evaluate cel cache entries deterministically with ipairs
   for _, entry in ipairs(celCacheList) do
-    local celPixelsChanged = 0
-    for coordKey, origColor in pairs(entry.originalPixels) do
-      local finalColor = entry.finalPixels[coordKey]
-      if finalColor ~= origColor then
-        celPixelsChanged = celPixelsChanged + 1
-        local colPos = string.find(coordKey, ":")
-        local px = tonumber(string.sub(coordKey, 1, colPos - 1))
-        local py = tonumber(string.sub(coordKey, colPos + 1))
-        updateBounds(px, py)
-      end
-    end
-
-    if celPixelsChanged > 0 then
+    entry.edit = planPixelEdit(spr, entry.cel, entry.pixels)
+    if #entry.edit.changes > 0 then
       entry.imageChanged = true
-      totalPixelsChanged = totalPixelsChanged + celPixelsChanged
+      totalPixelsChanged = totalPixelsChanged + #entry.edit.changes
       framesTouchedSet[entry.frame.frameNumber] = true
       hasRealChange = true
-    else
-      entry.imageChanged = false
+      local eb = editBounds(entry.edit)
+      updateBounds(eb.x, eb.y, eb.width, eb.height)
     end
 
     if entry.finalPosition and entry.origPosition then
@@ -2026,12 +2020,7 @@ handlers.batch_animation_edits = function(params)
       -- 1. Apply cel image mutations and/or creations via ipairs
       for _, entry in ipairs(celCacheList) do
         if entry.imageChanged then
-          if entry.cel then
-            entry.cel.position = Point(0, 0)
-            entry.cel.image = entry.img
-          else
-            entry.cel = spr:newCel(entry.layer, entry.frame, entry.img, Point(0, 0))
-          end
+          entry.cel = applyPixelEdit(spr, entry.layer, entry.frame, entry.cel, entry.edit)
         end
         if entry.cel then
           if entry.positionChanged then
@@ -2188,15 +2177,7 @@ handlers.flood_fill = function(params)
 
   local tolerance = params.tolerance or 0
   local maxDiff = tolerance * 4
-  local transPixel = getTransparentPixel(spr)
-
-  local function getPixelNative(cx, cy)
-    if cel and cx >= cel.position.x and cy >= cel.position.y
-       and cx < cel.position.x + cel.image.width and cy < cel.position.y + cel.image.height then
-      return cel.image:getPixel(cx - cel.position.x, cy - cel.position.y)
-    end
-    return transPixel
-  end
+  local getPixelNative = celPixelReader(spr, cel)
 
   local seedNative = getPixelNative(x, y)
   local targetNative = encodeColorToPixel(spr, params.color)
@@ -2283,15 +2264,7 @@ handlers.replace_color = function(params)
   local fromRgba = parseHexRgba(params.fromColor)
   local tolerance = params.tolerance or 0
   local maxDiff = tolerance * 4
-  local transPixel = getTransparentPixel(spr)
-
-  local function getPixelNative(cx, cy)
-    if cel and cx >= cel.position.x and cy >= cel.position.y
-       and cx < cel.position.x + cel.image.width and cy < cel.position.y + cel.image.height then
-      return cel.image:getPixel(cx - cel.position.x, cy - cel.position.y)
-    end
-    return transPixel
-  end
+  local getPixelNative = celPixelReader(spr, cel)
 
   local pixels = {}
   for cy = 0, spr.height - 1 do

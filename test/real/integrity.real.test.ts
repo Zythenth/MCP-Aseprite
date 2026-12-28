@@ -18,7 +18,7 @@ describe.skipIf(!hasRealEditor)("artwork integrity in the real editor", () => {
   afterAll(async () => { await editor?.stop(); });
   beforeEach(async () => { await editor.ok("new_sprite", { width: 16, height: 16 }); });
 
-  knownDefect("repainting a pixel with the color it already has changes nothing", "the cel changed", async () => {
+  it("repainting a pixel with the color it already has changes nothing", async () => {
     await editor.lua(`app.useTool{tool="pencil",color=Color{r=255,g=0,b=0},points={Point(6,6),Point(9,9)}}`);
     const before = await editor.onDisk();
     const history = await editor.history();
@@ -29,7 +29,7 @@ describe.skipIf(!hasRealEditor)("artwork integrity in the real editor", () => {
     expect(await editor.history(), "an undo step was added").toEqual(history);
   });
 
-  knownDefect("painting keeps the artwork that lies outside the canvas", "artwork outside the canvas was lost", async () => {
+  it("painting keeps the artwork that lies outside the canvas", async () => {
     await editor.ok("create_layer", { name: "Ship" });
     await editor.ok("create_cel", { layerName: "Ship", x: 2, y: 2, width: 6, height: 6, color: GREEN });
     await editor.ok("set_cel_position", { layerName: "Ship", x: -4, y: 2 });
@@ -38,6 +38,53 @@ describe.skipIf(!hasRealEditor)("artwork integrity in the real editor", () => {
     const pixels = celPixels(await editor.onDisk(), "Ship");
     expect(Object.values(pixels).filter((color) => color === GREEN), "artwork outside the canvas was lost").toHaveLength(36);
     expect(Object.values(pixels).filter((color) => color === RED)).toHaveLength(1);
+  });
+
+  it.each([["left", -4, 5], ["top", 5, -4], ["right", 14, 5], ["bottom", 5, 14], ["every side", -3, -3, 22]])(
+    "painting next to a cel that leaves the canvas by the %s only adds the painted pixels", async (_side, x, y, size = 6) => {
+      await editor.ok("create_layer", { name: "Ship" });
+      await editor.ok("create_cel", { layerName: "Ship", x, y, width: size, height: size, color: "#33669980" });
+      const before = celPixels(await editor.onDisk(), "Ship");
+      const cel = (await editor.sprite()).layers[1].cels[0];
+      await editor.ok("batch_animation_edits", { operations: [{ op: "erase_pixels", layerName: "Ship", points: [{ x: 0, y: 0 }] }] });
+      const erased = { ...before };
+      delete erased["0,0"];
+      expect(celPixels(await editor.onDisk(), "Ship")).toEqual(erased);
+      expect((await editor.sprite()).layers[1].cels[0]).toMatchObject({ x: cel.x, y: cel.y, width: cel.width, height: cel.height });
+      await editor.ok("set_pixels", { layerName: "Ship", pixels: [{ x: 0, y: 0, color: RED }, { x: 15, y: 15, color: BLUE }] });
+      expect(celPixels(await editor.onDisk(), "Ship")).toEqual({ ...before, "0,0": RED, "15,15": BLUE });
+      const steps = (await editor.history()).undo;
+      await editor.ok("undo");
+      expect((await editor.history()).undo).toBe(steps - 1);
+      expect(celPixels(await editor.onDisk(), "Ship")).toEqual(erased);
+    });
+
+  it("a stroke without effect leaves cel, revision and history as they were", async () => {
+    await editor.lua(`app.useTool{tool="pencil",color=Color{r=255,g=0,b=0},points={Point(6,6),Point(9,9)}}`);
+    const before = await editor.sprite();
+    const { revision } = await editor.ok("aseprite_status");
+    const history = await editor.history();
+    for (const [tool, args] of [
+      ["set_pixel", { x: 7, y: 7, color: RED }], ["erase_pixels", { points: [{ x: 0, y: 0 }, { x: 9, y: 6 }] }], ["set_pixel", { x: -3, y: 40, color: RED }],
+      ["draw_line", { x1: 6, y1: 6, x2: 9, y2: 9, color: RED }], ["replace_color", { fromColor: RED, toColor: RED }],
+      ["batch_animation_edits", { operations: [{ op: "set_pixels", pixels: [{ x: 6, y: 6, color: BLUE }, { x: 6, y: 6, color: RED }] }] }],
+    ] as const) {
+      const result = await editor.ok(tool, args);
+      expect(result.pixelsErased ?? result.pixelsModified ?? result.pixelsChanged, tool).toBe(0);
+    }
+    expect(await editor.sprite()).toEqual(before);
+    expect((await editor.ok("aseprite_status")).revision).toBe(revision);
+    expect(await editor.history()).toEqual(history);
+  });
+
+  it("erasing the background leaves the background color, not a hole", async () => {
+    await editor.lua(`app.bgColor=Color{r=10,g=20,b=30} app.command.BackgroundFromLayer()`);
+    await editor.ok("set_pixels", { pixels: [{ x: 1, y: 1, color: RED }, { x: 2, y: 1, color: RED }, { x: 3, y: 1, color: RED }] });
+    await editor.ok("erase_pixels", { points: [{ x: 1, y: 1 }] });
+    await editor.ok("set_pixel", { x: 2, y: 1, color: "#00000000" });
+    const pixels = celPixels(await editor.onDisk(), "Background");
+    expect([pixels["1,1"], pixels["2,1"], pixels["3,1"]]).toEqual(["#0A141EFF", "#0A141EFF", RED]);
+    expect(Object.keys(pixels)).toHaveLength(256);
   });
 
   knownDefect("pixel tools refuse a tilemap layer and leave the map intact", "the tilemap was painted over", async () => {
