@@ -20,7 +20,7 @@ Observar -> analisar -> editar -> inspecionar novamente -> corrigir
 - **Inspeção visual rica**: previews em PNG com escala nearest-neighbor, réguas de coordenadas e grades customizáveis.
 - **Leitura precisa de pixels**: formatos hexadecimal (`#RRGGBBAA`), RGBA, indexado e compacto otimizado para economia de tokens.
 - **Edição em lote e Undo atômico**: operações em lote agrupadas em uma única entrada de histórico de Undo.
-- **140 ferramentas MCP tipadas**: pixels, formas, referências locais, arquivos, camadas/grupos, frames/tags, cels, slices, seleções, tilesets/tilemaps, preview animado, revisão visual, análise de pixel art, tween, smear, aprovação humana, pintura ao vivo, ações direcionais e exportação para engines.
+- **144 ferramentas MCP tipadas**: pixels, formas, referências locais, arquivos, camadas/grupos, frames/tags, cels, slices, seleções, tilesets/tilemaps, preview animado, revisão visual, análise de pixel art, tween, smear, aprovação humana, pintura ao vivo, ações direcionais e exportação para engines.
 - **Estrutura nativa do Aseprite**: cels vinculados, grupos aninhados, pivôs/nine-patch, blend modes, merge/flatten e exportação avançada por tag, intervalo e camada.
 - **Cada mudança no sprite certo**: toda resposta diz de qual sprite aberto ela fala (`documentId`) e em qual versão (`revision`). Se você troca de aba, fecha o arquivo ou pinta algo no meio do caminho, a ferramenta seguinte é recusada sem alterar nada, até o agente olhar de novo. Clicar em outra camada ou em outro frame não atrapalha: a pintura continua onde o agente viu, e a resposta diz a camada e o frame.
 - **Ciclo visual incremental**: preview opcional após mutações, filmstrip, onion skin, comparação exata entre frames, checkpoints e histórico de alterações por revisão.
@@ -317,7 +317,7 @@ No Windows via PowerShell:
 
 ## Resumo das Ferramentas MCP
 
-O conjunto completo contém **140 ferramentas únicas**. Para reduzir o contexto enviado ao modelo, exponha somente os toolsets necessários.
+O conjunto completo contém **144 ferramentas únicas**. Para reduzir o contexto enviado ao modelo, exponha somente os toolsets necessários.
 
 ### Convenções dos parâmetros
 
@@ -405,11 +405,27 @@ O conjunto completo contém **140 ferramentas únicas**. Para reduzir o contexto
 ### Modo pintura ao vivo
 
 - `start_live_painting` inicia um processo observável e devolve o PNG inicial. Ele aceita as etapas `sketch`, `blocks`, `silhouette`, `line`, `base_colors`, `shadows`, `details` e `polish`, além de velocidade e modo comentário.
-- Para cada etapa, o agente deve chamar `begin_live_painting_stage`, fazer exatamente uma mutação atômica no Aseprite e chamar `complete_live_painting_stage`. A conclusão retorna o PNG atualizado, de modo que a construção fica visível no canvas e registrada no log.
+- Para cada etapa, o agente deve chamar `begin_live_painting_stage`, pintar nela com quantas intervenções forem precisas e chamar `complete_live_painting_stage`. Uma etapa já feita pode ser aberta de novo para correção. A conclusão retorna o PNG atualizado, de modo que a construção fica visível no canvas e registrada no log.
 - `pause_live_painting`, `continue_live_painting`, `cancel_live_painting`, `set_live_painting_speed` e `undo_live_painting_stage` fornecem os controles do processo. Enquanto ativo, o MCP bloqueia edições fora da etapa aberta; `undo_live_painting_stage` volta o sprite exatamente ao ponto em que a etapa começou, e se recusa se você mexeu nele depois. Cancelar não apaga silenciosamente a arte já feita.
-- `get_live_painting_status`, `list_live_painting_snapshots`, `get_live_painting_snapshot` e `render_live_painting_replay` permitem acompanhar e revisar o log visual. São guardados até 16 snapshots e 64 MiB por processo.
+- `get_live_painting_status`, `list_live_painting_snapshots`, `get_live_painting_snapshot` e `render_live_painting_replay` permitem acompanhar e revisar o log visual. São guardados o primeiro snapshot e os últimos, até 16 e 64 MiB por processo.
 - O trabalho em andamento (pintura ao vivo, workflow de animação, referências, checkpoints e waivers) pertence a cada sprite. Ele espera enquanto outra aba está ativa, continua com `select_document` e sobrevive ao reinício do servidor e do Aseprite. Quando o arquivo é reaberto, a pintura volta pausada e `continue_live_painting` diz se o sprite ainda é o do último snapshot; prévias e revisões da animação precisam ser refeitas.
 - A velocidade é o ritmo com que os pixels aparecem no Aseprite: `normal` é o de `ASEPRITE_PAINTING_INTERVAL`, `slow` leva o triplo do tempo e `fast` um quarto. Com `commentaryMode: true`, cada etapa exige uma explicação curta do agente.
+
+### Pintura em etapas pequenas
+
+O agente não pinta uma arte inteira de uma vez. Antes de cada intervenção ele precisa olhar o sprite, e a regra é cumprida pela extensão no Aseprite, não pela boa vontade do modelo.
+
+1. `observe_painting` mostra o sprite como está, de perto a última parte alterada, e entrega uma autorização que vale para uma única intervenção.
+2. `paint_intervention` pinta um conjunto pequeno de pixels com uma só intenção e devolve a imagem do resultado, sem autorização nova. As outras ferramentas de pintura também servem, com `authorization` e `intention`.
+3. O próximo `observe_painting` exige o `resultId` que veio com a imagem do resultado, o que se vê nela (`evaluation`) e o que foi decidido (`decision`): seguir ou corrigir. `undo_intervention` desfaz a última.
+
+- A autorização vale para um sprite, uma camada, um frame e uma conversa, e acaba quando qualquer coisa muda no sprite. Várias intervenções enviadas juntas não passam: só uma pinta.
+- `get_painting_log` lista cada intervenção: para que foi, a observação que a autorizou, o que mudou e como foi avaliada.
+- Ferramentas que geram frames inteiros (`create_pixel_art_tween`, `create_smear_frame` e a geração por poses-chave) só mostram uma proposta em imagem, sem gravar. `batch_animation_edits` é recusada.
+- Juntar, apagar ou copiar arte pede o motivo em `intention`.
+- **Ajustes:** o botão **Painting steps...** da janela da extensão muda os limites ou desliga a regra. Só você pode fazer isso. Os limites iniciais são 64 pixels por intervenção, 4096 por preenchimento e uma caixa de 576 pixels em volta de pixels soltos. Sem a extensão, a variável `ASEPRITE_PAINTING_STEPS` no ambiente do Aseprite aceita `off` ou os três números, como `64,4096,576`.
+
+A regra garante que houve uma imagem nova entre uma intervenção e a seguinte. Ela não prova que o modelo entendeu o que viu.
 
 ### Pintura que aparece aos poucos
 

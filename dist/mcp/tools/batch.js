@@ -2,13 +2,13 @@ import { z } from "zod";
 import { MAX_PIXELS_BATCH, MAX_ANIMATION_BATCH_OPERATIONS, MAX_ANIMATION_BATCH_FRAMES, MAX_ANIMATION_BATCH_PAYLOAD_BYTES, } from "../../config.js";
 import { bridgeToolError, bridgeToolResult, requireBridgeCapability } from "./common.js";
 import { hexColor, layerName, layerIndex } from "../parameters.js";
-const layerSelector = {
+const layerSelector = () => ({
     layerName: layerName().optional(),
     layerIndex: layerIndex().optional(),
-};
-const frameSelector = {
+});
+const frameSelector = () => ({
     frameNumber: z.number().int().positive().optional().describe("Target frame (1-indexed; defaults to active frame)"),
-};
+});
 export const batchOperationSchema = z.discriminatedUnion("op", [
     z.object({
         op: z.literal("set_pixels"),
@@ -17,8 +17,8 @@ export const batchOperationSchema = z.discriminatedUnion("op", [
             y: z.number().int().describe("Y coordinate in canvas space (0-indexed)"),
             color: hexColor().describe("Hex color e.g. #FF0000FF, #363636FF, or #00000000"),
         })).min(1).max(MAX_PIXELS_BATCH).describe("Batch of pixel coordinates and hex colors to paint"),
-        ...layerSelector,
-        ...frameSelector,
+        ...layerSelector(),
+        ...frameSelector(),
     }),
     z.object({
         op: z.literal("erase_pixels"),
@@ -26,21 +26,21 @@ export const batchOperationSchema = z.discriminatedUnion("op", [
             x: z.number().int().describe("X coordinate in canvas space"),
             y: z.number().int().describe("Y coordinate in canvas space"),
         })).min(1).max(MAX_PIXELS_BATCH).describe("List of (x, y) pixel coordinates to erase"),
-        ...layerSelector,
-        ...frameSelector,
+        ...layerSelector(),
+        ...frameSelector(),
     }),
     z.object({
         op: z.literal("set_cel_position"),
         x: z.number().int().describe("Target absolute X coordinate"),
         y: z.number().int().describe("Target absolute Y coordinate"),
-        ...layerSelector,
-        ...frameSelector,
+        ...layerSelector(),
+        ...frameSelector(),
     }),
     z.object({
         op: z.literal("set_cel_opacity"),
         opacity: z.number().int().min(0).max(255).describe("Target opacity (0-255)"),
-        ...layerSelector,
-        ...frameSelector,
+        ...layerSelector(),
+        ...frameSelector(),
     }),
     z.object({
         op: z.literal("set_frame_duration"),
@@ -53,7 +53,7 @@ export const batchOperationsArraySchema = z
     .min(1)
     .max(MAX_ANIMATION_BATCH_OPERATIONS);
 export function registerBatchTools(server, dispatcher, stateTracker) {
-    server.tool("batch_animation_edits", "Executes an atomic batch of animation edits across frames and cels in a single transaction.", {
+    server.tool("batch_animation_edits", "Changes timing, position and opacity of many cels, and pixels in many frames, as one undo step. Refused while the sprite is painted in steps: use the single tools then.", {
         operations: batchOperationsArraySchema.describe("Atomic array of animation edit operations (1..64)"),
         returnPreview: z
             .boolean()

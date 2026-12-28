@@ -4,10 +4,12 @@ import { layerName, layerIndex } from "../parameters.js";
 import type { CommandDispatcher } from "../../bridge/dispatcher.js";
 import type { BridgeState } from "../../bridge/state.js";
 import { buildClusterTween, buildSmearFrame, type PixelGrid } from "../../image/pixelMotion.js";
-import { bridgeToolError, changedPixels, runTogether, type Step } from "./common.js";
+import { changedPixels, runTogether, type Step } from "./common.js";
+import { proposalOr, type ProposedFrame } from "./proposal.js";
 
 const MAX_GENERATED_FRAMES = 16;
 const MAX_GENERATED_PIXELS = 100_000;
+const INSTEAD = "Make each frame with duplicate_frame from the key pose before it, and then change it a part at a time, with observe_painting and paint_intervention.";
 
 type LayerSelector = { layerName?: string; layerIndex?: number };
 
@@ -67,6 +69,7 @@ export function registerPixelMotionTools(server: McpServer, dispatcher: CommandD
       ...layerSchema,
     },
     async (params) => {
+      const proposed: ProposedFrame[] = [];
       try {
         if (params.fromFrame >= params.toFrame) throw new Error("fromFrame must precede toFrame.");
         const layer = selectors(params);
@@ -78,6 +81,7 @@ export function registerPixelMotionTools(server: McpServer, dispatcher: CommandD
           const frameNumber = params.fromFrame + index;
           const tween = buildClusterTween(source, target, index / (params.inBetweenFrames + 1), params.easing);
           steps.push(...insertFrame(source, params.fromFrame, frameNumber, params.durationMs, layer, tween.grid));
+          proposed.push({ frameNumber, layers: [tween.grid] });
           generated.push({ frameNumber, movedClusters: tween.movedClusters, unmatchedClusters: tween.unmatchedClusters });
         }
         await runTogether(dispatcher, "tween", steps);
@@ -91,7 +95,7 @@ export function registerPixelMotionTools(server: McpServer, dispatcher: CommandD
           revision: state.getRevision(),
         }, null, 2) }] };
       } catch (error) {
-        return bridgeToolError(error);
+        return proposalOr(error, proposed, INSTEAD);
       }
     }
   );
@@ -107,6 +111,7 @@ export function registerPixelMotionTools(server: McpServer, dispatcher: CommandD
       ...layerSchema,
     },
     async (params) => {
+      const proposed: ProposedFrame[] = [];
       try {
         if (params.fromFrame >= params.toFrame) throw new Error("fromFrame must precede toFrame.");
         const layer = selectors(params);
@@ -114,6 +119,7 @@ export function registerPixelMotionTools(server: McpServer, dispatcher: CommandD
         const target = await loadKeyGrid(dispatcher, params.toFrame, layer);
         const smear = buildSmearFrame(source, target, params.stretch);
         const frameNumber = params.fromFrame + 1;
+        proposed.push({ frameNumber, layers: [smear.grid] });
         await runTogether(dispatcher, "smear frame", insertFrame(source, params.fromFrame, frameNumber, params.durationMs, layer, smear.grid));
         return { content: [{ type: "text" as const, text: JSON.stringify({
           success: true,
@@ -127,7 +133,7 @@ export function registerPixelMotionTools(server: McpServer, dispatcher: CommandD
           revision: state.getRevision(),
         }, null, 2) }] };
       } catch (error) {
-        return bridgeToolError(error);
+        return proposalOr(error, proposed, INSTEAD);
       }
     }
   );

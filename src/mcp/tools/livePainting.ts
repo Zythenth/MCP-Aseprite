@@ -60,12 +60,12 @@ export function registerLivePaintingTools(
 
   server.tool(
     "start_live_painting",
-    "Starts an observable live pixel-art process. It captures the initial canvas, then only one atomic Aseprite mutation is allowed per declared stage so each completed stage can be safely undone and reviewed.",
+    "Starts an observable live pixel-art process. It captures the initial canvas, and then the sprite changes only inside of stages, so that each one can be seen, undone and reviewed.",
     {
       title: z.string().min(1).max(120),
       speed: speedSchema.optional().default("normal").describe("How fast the user sees the pixels appear in Aseprite"),
       commentaryMode: z.boolean().optional().default(false).describe("Require a short explanation for every stage"),
-      stages: z.array(stageSchema).min(1).max(LIVE_PAINTING_STAGES.length).optional().default([...LIVE_PAINTING_STAGES]),
+      stages: z.array(stageSchema).min(1).max(64).optional().default([...LIVE_PAINTING_STAGES]),
       frameNumber: z.number().int().positive().optional().describe("Frame captured as the initial visual state"),
       layerName: layerName().optional(),
     },
@@ -107,7 +107,7 @@ export function registerLivePaintingTools(
 
   server.tool(
     "begin_live_painting_stage",
-    "Opens the next planned live painting stage. Paint exactly one atomic Aseprite operation, inspect it in the editor, then complete the stage to capture its PNG snapshot.",
+    "Opens the next planned stage, or one that was already done, to correct it. Paint in it with as many interventions as it needs, looking at the result of each one, and then complete it.",
     {
       stage: stageSchema,
       description: z.string().min(1).max(1000),

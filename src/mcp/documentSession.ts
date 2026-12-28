@@ -10,6 +10,7 @@ import { contractOf } from "../bridge/contracts/commands.js";
 import type { CommandDispatcher } from "../bridge/dispatcher.js";
 import { runOperation } from "../bridge/operations.js";
 import type { BridgeDocumentRef } from "../bridge/protocol.js";
+import type { BridgeCanvasPayload } from "../image/bridgeCanvas.js";
 
 /** Documents remembered; more than that were surely closed. */
 const MAX_REMEMBERED = 100;
@@ -19,10 +20,26 @@ interface Seen extends BridgeDocumentRef {
   layerName?: string;
 }
 
+export interface Permit {
+  authorization?: string;
+  intention?: string;
+  pass?: string;
+}
+
+export interface Painted {
+  intervention: object;
+  bounds?: { x: number; y: number; width: number; height: number };
+  preview?: BridgeCanvasPayload;
+}
+
 interface Call {
   document: Seen | null;
   /** A tool that changes something keeps the layer and the frame that the client knows. */
   readonly changes: boolean;
+  /** What the client said for painting in steps. */
+  readonly permit?: Permit;
+  /** What came back from an intervention: the picture of its result, and where it was. */
+  painted?: Painted;
   /** Ends when the client gives up on the request. */
   readonly signal?: AbortSignal;
   /** The user was drawing while it ran. */
@@ -41,9 +58,11 @@ export class DocumentSession {
   /** `paintingInterval` is for the commands that the user can see being painted. */
   constructor(dispatcher: CommandDispatcher, paintingInterval: () => number = () => 0) {
     const send: CommandDispatcher["send"] = async <T>(command: string, asked?: Record<string, unknown>, timeoutMs?: number, extras?: Parameters<CommandDispatcher["send"]>[3]): Promise<T> => {
-      const intervalMs = contractOf(command)?.params.intervalMs ? paintingInterval() : 0;
-      const params = intervalMs > 0 ? { intervalMs, ...asked } : asked;
       const call = this.calls.getStore();
+      const known = contractOf(command)?.params ?? {};
+      const permit = Object.fromEntries(Object.entries(call?.permit ?? {}).filter(([name, value]) => name in known && value !== undefined));
+      const intervalMs = known.intervalMs ? paintingInterval() : 0;
+      const params = { ...asked, ...permit, ...(intervalMs > 0 ? { intervalMs } : {}) };
       if (!call) return runOperation<T>(dispatcher, command, params ?? {}, timeoutMs, extras);
       const choosesDocument = ["new_sprite", "open_sprite", "select_document"].includes(command);
       let document: BridgeDocumentRef | undefined;
@@ -55,6 +74,7 @@ export class DocumentSession {
       if (!answer || typeof answer !== "object" || Array.isArray(answer)) return answer;
       const { active, ...result } = answer as { documentId?: string | null; revision?: number; active?: { layer: string; layerName: string; frame: number; moved: boolean; userDrawing?: boolean } };
       if (active?.userDrawing) call.userDrawing = true;
+      if (answer.intervention) call.painted = { intervention: answer.intervention, bounds: answer.bounds, preview: answer.preview };
       const { documentId, revision } = result;
       if (documentId === null) call.document = null;
       else if (documentId !== undefined && (choosesDocument || !call.document || call.document.id === documentId)) {
@@ -92,10 +112,10 @@ export class DocumentSession {
   }
 
   /** Runs a tool. `document` is null for tools that only read: they are about the active sprite. */
-  public async run<T>(document: BridgeDocumentRef | null, action: () => Promise<T>, signal?: AbortSignal): Promise<{ result: T; document: BridgeDocumentRef | null; userDrawing?: boolean }> {
-    const call: Call = { document, changes: document !== null, signal };
+  public async run<T>(document: BridgeDocumentRef | null, action: () => Promise<T>, signal?: AbortSignal, permit?: Permit): Promise<{ result: T; document: BridgeDocumentRef | null; userDrawing?: boolean; painted?: Painted }> {
+    const call: Call = { document, changes: document !== null, signal, permit };
     const result = await this.calls.run(call, action);
-    return { result, document: call.document, userDrawing: call.userDrawing };
+    return { result, document: call.document, userDrawing: call.userDrawing, painted: call.painted };
   }
 
   /**

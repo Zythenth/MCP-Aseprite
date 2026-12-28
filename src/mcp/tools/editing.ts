@@ -27,7 +27,7 @@ export function registerEditingTools(
   // 1. set_pixels (PRIMARY DRAWING TOOL)
   server.tool(
     "set_pixels",
-    "PRIMARY DRAWING TOOL: Paints tens to thousands of pixels in a single batch operation and single atomic undo step. Returns modified count, affected bounding box, and optional updated preview.",
+    "Paints a list of pixels, each with its own color, as one undo step. For a small set with one intention, paint_intervention is shorter.",
     {
       pixels: z.array(
         z.object({

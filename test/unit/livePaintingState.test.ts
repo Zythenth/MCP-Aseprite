@@ -9,7 +9,7 @@ function image(red = 0): { width: number; height: number; data: Uint8Array } {
 }
 
 describe("LivePaintingState", () => {
-  it("requires the declared stage order and exactly one mutation per undoable stage", () => {
+  it("follows the plan, lets a stage have many changes and be repeated, and undoes the last one", () => {
     const live = new LivePaintingState();
     live.start({
       title: "Live hero",
@@ -28,14 +28,23 @@ describe("LivePaintingState", () => {
     live.beginStage({ name: "sketch", description: "rough pose", comment: "Blocking the gesture." });
     live.beforeSpriteMutation("set_pixels");
     live.recordSpriteMutation("set_pixels");
-    expect(() => live.beforeSpriteMutation("set_pixels")).toThrow(/one atomic/i);
+    for (let stroke = 0; stroke < 50; stroke++) expect(() => live.beforeSpriteMutation("set_pixels")).not.toThrow();
     const completed = live.completeStage({ frameNumber: 1, revision: 2, image: image(255) });
     expect(completed.name).toBe("sketch");
     expect(live.getSummary()?.snapshotCount).toBe(2);
     expect(live.getReplayImages()).toHaveLength(2);
 
-    expect(live.getLastUndoableStage().name).toBe("sketch");
-    live.confirmUndoLastStage();
+    const again = { description: "fixing the arm", comment: "It was too long." };
+    for (let time = 0; time < 40; time++) {
+      live.beginStage({ name: "sketch", ...again });
+      live.recordSpriteMutation("set_pixels");
+      live.completeStage({ frameNumber: 1, revision: 3 + time, image: image(time) });
+    }
+    expect(live.getSummary()).toMatchObject({ nextStage: "blocks", snapshotCount: 16 });
+    expect(live.listSnapshots()[0], "the first picture is never dropped").toMatchObject({ kind: "initial" });
+    expect(live.listSnapshots().at(-1)).toMatchObject({ revision: 42 });
+    expect(() => live.complete()).toThrow(/every planned/);
+    for (let time = 0; time < 41; time++) live.confirmUndoLastStage();
     expect(live.getSummary()?.nextStage).toBe("sketch");
     expect(live.listSnapshots()).toHaveLength(1);
   });

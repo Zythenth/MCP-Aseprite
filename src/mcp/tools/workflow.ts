@@ -16,7 +16,7 @@ import {
 import { bridgeToolError, confirmationError } from "./common.js";
 import { hexColor } from "../parameters.js";
 
-const boundsSchema = z
+const boundsSchema = () => z
   .object({
     x: z.number().int(),
     y: z.number().int(),
@@ -53,7 +53,7 @@ export const findingInputSchema = z
       z.string().min(1).max(64),
       z.object({ from: z.number().int().positive(), to: z.number().int().positive() }).strict(),
     ]),
-    bounds: boundsSchema.optional(),
+    bounds: boundsSchema().optional(),
     description: z.string().min(1).max(2048),
     evidence: z.string().min(1).max(2048),
     suggestion: z.string().min(1).max(2048),
@@ -408,7 +408,7 @@ export function registerWorkflowTools(
     {
       previewId: z.string().min(1).max(128).describe("Preview ID previously rendered via render_animation_preview"),
       revision: z.number().int().positive().describe("Current sprite revision (must match current Bridge revision)"),
-      selection: boundsSchema.optional().describe("Optional focal bounding box"),
+      selection: boundsSchema().optional().describe("Optional focal bounding box"),
       categories: z
         .record(selfReviewCategoryItemSchema)
         .describe("Evaluation across all 22 exact categories"),

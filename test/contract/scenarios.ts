@@ -45,6 +45,18 @@ export const SCENARIOS: Scenario[] = [
     ],
   },
   {
+    name: "interventions",
+    steps: [
+      canvas(16, 16), s("observe_painting", {}, ["layerId", "hash", "rgbaBase64"]), s("paint_intervention", { strokes: [
+        { rectangle: [1, 1, 8, 6], color: RED }, { ellipse: [8, 6, 7, 9], color: BLUE }, { line: [0, 15, 15, 3], color: GREEN, thickness: 2 },
+        { pixels: [[3, 3], [30, 3], [3, 3]], color: "#336699" }, { erase: [[1, 1], [2, 1]] },
+      ], returnPreview: true }), grid(), s("get_painting_log"),
+      s("paint_intervention", { strokes: [{ erase: [[14, 0]] }] }), s("paint_intervention", { strokes: [] }), s("paint_intervention", { strokes: [{ color: RED }] }),
+      s("paint_intervention", { strokes: [{ pixels: [[1, 1]] }] }), s("paint_intervention", { strokes: [{ line: [1, 1, 2, 2], erase: [[1, 1]] }] }),
+      s("paint_intervention", { strokes: [{ pixels: [[1, 1]], color: RED }, { rectangle: [1, 1, 0, 4], color: RED }] }), s("undo_intervention"), s("undo"), grid(),
+    ],
+  },
+  {
     name: "painting around the edges of a cel",
     steps: [
       canvas(), s("create_layer", { name: "Ship" }), s("set_pixel", { layerName: "Ship", x: 9, y: 9, color: RED }), s("get_cel", { layerName: "Ship" }),

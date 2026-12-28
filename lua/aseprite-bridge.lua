@@ -1677,7 +1677,7 @@ end
 -- Command Contract
 -- ------------------------------------------------------------------------------
 -- BEGIN GENERATED CONTRACT (npm run generate:contract; do not edit by hand)
-local BRIDGE_VERSION, BRIDGE_BUILD = "0.1.0", "79412a51faa9"
+local BRIDGE_VERSION, BRIDGE_BUILD = "0.1.0", "7a4362f65033"
 local COMMAND_CONTRACT = {
   aseprite_status = { access = "read", readOnly = true, params = { } },
   get_sprite_info = { access = "read", readOnly = true, params = { } },
@@ -1689,14 +1689,18 @@ local COMMAND_CONTRACT = {
   get_canvas = { access = "read", readOnly = true, params = { frameNumber = "int", layerName = "string", region = "rect" } },
   get_pixel_grid = { access = "read", readOnly = true, params = { layerName = "string", layerIndex = "int", frameNumber = "int", format = "enum:hex,rgba,indexed,compact", region = "rect" } },
   inspect_sprite = { access = "read", readOnly = true, params = { layerName = "string", layerIndex = "int", frameNumber = "int", format = "enum:hex,rgba,indexed,compact", region = "rect", includePixels = "bool" } },
-  set_pixels = { access = "paint", needsDocument = true, params = { pixels = "array!", layerName = "string", layerIndex = "int", frameNumber = "int", returnPreview = "bool", intervalMs = "int" } },
-  set_pixel = { access = "paint", needsDocument = true, params = { x = "int!", y = "int!", color = "color!", layerName = "string", layerIndex = "int", frameNumber = "int", returnPreview = "bool", intervalMs = "int" } },
-  erase_pixels = { access = "paint", needsDocument = true, params = { points = "array!", layerName = "string", layerIndex = "int", frameNumber = "int", returnPreview = "bool", intervalMs = "int" } },
-  draw_line = { access = "paint", needsDocument = true, params = { x1 = "int!", y1 = "int!", x2 = "int!", y2 = "int!", color = "color!", thickness = "int", layerName = "string", layerIndex = "int", frameNumber = "int", returnPreview = "bool", intervalMs = "int" } },
-  draw_rectangle = { access = "paint", needsDocument = true, params = { x = "int!", y = "int!", width = "int!", height = "int!", color = "color!", filled = "bool", layerName = "string", layerIndex = "int", frameNumber = "int", returnPreview = "bool", intervalMs = "int" } },
-  draw_ellipse = { access = "paint", needsDocument = true, params = { x = "int!", y = "int!", width = "int!", height = "int!", color = "color!", filled = "bool", layerName = "string", layerIndex = "int", frameNumber = "int", returnPreview = "bool", intervalMs = "int" } },
-  flood_fill = { access = "fill", needsDocument = true, params = { x = "int!", y = "int!", color = "color!", tolerance = "int", contiguous = "bool", layerName = "string", layerIndex = "int", frameNumber = "int", returnPreview = "bool", intervalMs = "int" } },
-  replace_color = { access = "fill", needsDocument = true, params = { fromColor = "color!", toColor = "color!", tolerance = "int", layerName = "string", layerIndex = "int", frameNumber = "int", returnPreview = "bool", intervalMs = "int" } },
+  set_pixels = { access = "paint", needsDocument = true, params = { pixels = "array!", layerName = "string", layerIndex = "int", frameNumber = "int", returnPreview = "bool", authorization = "string", intention = "string", pass = "string", intervalMs = "int" } },
+  set_pixel = { access = "paint", needsDocument = true, params = { x = "int!", y = "int!", color = "color!", layerName = "string", layerIndex = "int", frameNumber = "int", returnPreview = "bool", authorization = "string", intention = "string", pass = "string", intervalMs = "int" } },
+  erase_pixels = { access = "paint", needsDocument = true, params = { points = "array!", layerName = "string", layerIndex = "int", frameNumber = "int", returnPreview = "bool", authorization = "string", intention = "string", pass = "string", intervalMs = "int" } },
+  draw_line = { access = "paint", needsDocument = true, params = { x1 = "int!", y1 = "int!", x2 = "int!", y2 = "int!", color = "color!", thickness = "int", layerName = "string", layerIndex = "int", frameNumber = "int", returnPreview = "bool", authorization = "string", intention = "string", pass = "string", intervalMs = "int" } },
+  draw_rectangle = { access = "paint", needsDocument = true, params = { x = "int!", y = "int!", width = "int!", height = "int!", color = "color!", filled = "bool", layerName = "string", layerIndex = "int", frameNumber = "int", returnPreview = "bool", authorization = "string", intention = "string", pass = "string", intervalMs = "int" } },
+  draw_ellipse = { access = "paint", needsDocument = true, params = { x = "int!", y = "int!", width = "int!", height = "int!", color = "color!", filled = "bool", layerName = "string", layerIndex = "int", frameNumber = "int", returnPreview = "bool", authorization = "string", intention = "string", pass = "string", intervalMs = "int" } },
+  flood_fill = { access = "fill", needsDocument = true, params = { x = "int!", y = "int!", color = "color!", tolerance = "int", contiguous = "bool", layerName = "string", layerIndex = "int", frameNumber = "int", returnPreview = "bool", authorization = "string", intention = "string", pass = "string", intervalMs = "int" } },
+  replace_color = { access = "fill", needsDocument = true, params = { fromColor = "color!", toColor = "color!", tolerance = "int", layerName = "string", layerIndex = "int", frameNumber = "int", returnPreview = "bool", authorization = "string", intention = "string", pass = "string", intervalMs = "int" } },
+  paint_intervention = { access = "paint", needsDocument = true, params = { strokes = "array!", layerName = "string", layerIndex = "int", frameNumber = "int", returnPreview = "bool", authorization = "string", intention = "string", pass = "string", intervalMs = "int" } },
+  observe_painting = { access = "read", readOnly = true, params = { layerName = "string", layerIndex = "int", frameNumber = "int", resultId = "string", evaluation = "string", decision = "enum:continue,correct" } },
+  undo_intervention = { access = "history", needsDocument = true, params = { resultId = "string", evaluation = "string" } },
+  get_painting_log = { access = "read", readOnly = true, params = { limit = "int" } },
   batch_animation_edits = { access = "composite", needsDocument = true, params = { operations = "array!", returnPreview = "bool" } },
   undo = { access = "history", needsDocument = true, params = { steps = "int", mark = "string", includeOthers = "bool", returnPreview = "bool" } },
   redo = { access = "history", needsDocument = true, params = { steps = "int", includeOthers = "bool", returnPreview = "bool" } },
@@ -1709,7 +1713,7 @@ local COMMAND_CONTRACT = {
   create_layer = { access = "structure", needsDocument = true, params = { name = "string", parentGroup = "string", returnPreview = "bool" } },
   create_group = { access = "structure", needsDocument = true, params = { name = "string", parentGroup = "string", returnPreview = "bool" } },
   rename_layer = { access = "structure", needsDocument = true, params = { oldName = "string!", newName = "string!", returnPreview = "bool" } },
-  delete_layer = { access = "structure", needsDocument = true, params = { name = "string!", confirm = "bool", returnPreview = "bool" } },
+  delete_layer = { access = "structure", needsDocument = true, params = { name = "string!", confirm = "bool", intention = "string", returnPreview = "bool" } },
   select_layer = { access = "context", readOnly = true, needsDocument = true, params = { name = "string!" } },
   set_layer_visibility = { access = "structure", needsDocument = true, params = { name = "string!", visible = "bool!", returnPreview = "bool" } },
   set_layer_opacity = { access = "structure", needsDocument = true, params = { name = "string!", opacity = "int!", returnPreview = "bool" } },
@@ -1717,17 +1721,17 @@ local COMMAND_CONTRACT = {
   move_layer_to_group = { access = "structure", needsDocument = true, params = { name = "string!", parentGroup = "string", targetIndex = "int", returnPreview = "bool" } },
   ungroup_layer = { access = "structure", needsDocument = true, params = { name = "string!", returnPreview = "bool" } },
   set_layer_blend_mode = { access = "structure", needsDocument = true, params = { layerName = "string", layerIndex = "int", blendMode = "string!", returnPreview = "bool" } },
-  merge_down_layer = { access = "structure", needsDocument = true, params = { layerName = "string", layerIndex = "int", confirm = "bool!", returnPreview = "bool" } },
-  flatten_layers = { access = "structure", needsDocument = true, params = { confirm = "bool!", returnPreview = "bool" } },
+  merge_down_layer = { access = "structure", needsDocument = true, params = { layerName = "string", layerIndex = "int", confirm = "bool!", intention = "string", returnPreview = "bool" } },
+  flatten_layers = { access = "structure", needsDocument = true, params = { confirm = "bool!", intention = "string", returnPreview = "bool" } },
   get_cel = { access = "read", readOnly = true, params = { layerName = "string", layerIndex = "int", frameNumber = "int" } },
-  create_cel = { access = "structure", needsDocument = true, params = { layerName = "string", layerIndex = "int", frameNumber = "int", returnPreview = "bool", x = "int", y = "int", width = "int", height = "int", color = "color" } },
-  delete_cel = { access = "structure", needsDocument = true, params = { layerName = "string", layerIndex = "int", frameNumber = "int", returnPreview = "bool", confirm = "bool!" } },
+  create_cel = { access = "structure", needsDocument = true, params = { layerName = "string", layerIndex = "int", frameNumber = "int", returnPreview = "bool", authorization = "string", intention = "string", pass = "string", x = "int", y = "int", width = "int", height = "int", color = "color" } },
+  delete_cel = { access = "structure", needsDocument = true, params = { layerName = "string", layerIndex = "int", frameNumber = "int", returnPreview = "bool", intention = "string", confirm = "bool!" } },
   set_cel_position = { access = "structure", needsDocument = true, params = { layerName = "string", layerIndex = "int", frameNumber = "int", returnPreview = "bool", x = "int", y = "int", dx = "int", dy = "int" } },
   set_cel_opacity = { access = "structure", needsDocument = true, params = { layerName = "string", layerIndex = "int", frameNumber = "int", returnPreview = "bool", opacity = "int!" } },
   link_cel = { access = "structure", needsDocument = true, params = { sourceLayerName = "string", sourceLayerIndex = "int", sourceFrame = "int!", targetLayerName = "string", targetLayerIndex = "int", targetFrame = "int!", replaceExisting = "bool", returnPreview = "bool" } },
   unlink_cel = { access = "structure", needsDocument = true, params = { layerName = "string", layerIndex = "int", frameNumber = "int", returnPreview = "bool" } },
-  copy_cel = { access = "structure", needsDocument = true, params = { sourceLayerName = "string", sourceLayerIndex = "int", sourceFrame = "int!", targetLayerName = "string", targetLayerIndex = "int", targetFrame = "int!", replaceExisting = "bool", returnPreview = "bool" } },
-  move_cel = { access = "structure", needsDocument = true, params = { sourceLayerName = "string", sourceLayerIndex = "int", sourceFrame = "int!", targetLayerName = "string", targetLayerIndex = "int", targetFrame = "int!", replaceExisting = "bool", returnPreview = "bool" } },
+  copy_cel = { access = "structure", needsDocument = true, params = { sourceLayerName = "string", sourceLayerIndex = "int", sourceFrame = "int!", targetLayerName = "string", targetLayerIndex = "int", targetFrame = "int!", replaceExisting = "bool", returnPreview = "bool", intention = "string" } },
+  move_cel = { access = "structure", needsDocument = true, params = { sourceLayerName = "string", sourceLayerIndex = "int", sourceFrame = "int!", targetLayerName = "string", targetLayerIndex = "int", targetFrame = "int!", replaceExisting = "bool", returnPreview = "bool", intention = "string" } },
   list_slices = { access = "read", readOnly = true, params = { } },
   get_slice = { access = "read", readOnly = true, params = { name = "string!" } },
   create_slice = { access = "structure", needsDocument = true, params = { name = "string!", bounds = "rect!", center = "rect|null", pivot = "point|null", color = "color", data = "string", returnPreview = "bool" } },
@@ -1741,16 +1745,16 @@ local COMMAND_CONTRACT = {
   create_tileset = { access = "structure", needsDocument = true, params = { name = "string!", tileWidth = "int!", tileHeight = "int!", tileCount = "int", baseIndex = "int", returnPreview = "bool" } },
   delete_tileset = { access = "structure", needsDocument = true, params = { tilesetIndex = "int!", confirm = "bool!", returnPreview = "bool" } },
   get_tile = { access = "read", readOnly = true, params = { tilesetIndex = "int!", tileIndex = "int!" } },
-  set_tile_pixels = { access = "paint", needsDocument = true, params = { tilesetIndex = "int!", tileIndex = "int!", pixels = "array!", returnPreview = "bool" } },
+  set_tile_pixels = { access = "paint", needsDocument = true, params = { tilesetIndex = "int!", tileIndex = "int!", pixels = "array!", returnPreview = "bool", authorization = "string", intention = "string", pass = "string" } },
   create_tilemap_layer = { access = "structure", needsDocument = true, params = { name = "string!", tilesetIndex = "int!", frameNumber = "int", parentGroup = "string", returnPreview = "bool" } },
   get_tilemap = { access = "read", readOnly = true, params = { layerName = "string", layerIndex = "int", frameNumber = "int" } },
-  set_tiles = { access = "paint", needsDocument = true, params = { layerName = "string", layerIndex = "int", frameNumber = "int", returnPreview = "bool", tiles = "array!" } },
+  set_tiles = { access = "paint", needsDocument = true, params = { layerName = "string", layerIndex = "int", frameNumber = "int", returnPreview = "bool", authorization = "string", intention = "string", pass = "string", tiles = "array!" } },
   inspect_animation = { access = "read", readOnly = true, params = { } },
   list_frames = { access = "read", readOnly = true, params = { } },
   select_frame = { access = "context", readOnly = true, needsDocument = true, params = { frameNumber = "int!" } },
   create_frame = { access = "structure", needsDocument = true, params = { afterFrame = "int", duration = "int", copyFrom = "int", mirror = "bool", keepTags = "bool", returnPreview = "bool" } },
   duplicate_frame = { access = "structure", needsDocument = true, params = { frameNumber = "int!", returnPreview = "bool" } },
-  delete_frame = { access = "structure", needsDocument = true, params = { frameNumber = "int!", confirm = "bool", returnPreview = "bool" } },
+  delete_frame = { access = "structure", needsDocument = true, params = { frameNumber = "int!", confirm = "bool", intention = "string", returnPreview = "bool" } },
   set_frame_duration = { access = "structure", needsDocument = true, params = { frameNumber = "int!", durationMs = "int!", returnPreview = "bool" } },
   set_frame_durations = { access = "structure", needsDocument = true, params = { durations = "array", fromFrame = "int", toFrame = "int", durationMs = "int", returnPreview = "bool" } },
   move_frame = { access = "structure", needsDocument = true, params = { fromFrame = "int!", toFrame = "int!", returnPreview = "bool" } },
@@ -1758,7 +1762,7 @@ local COMMAND_CONTRACT = {
   create_tag = { access = "structure", needsDocument = true, params = { name = "string", fromFrame = "int!", toFrame = "int!", color = "color", direction = "enum:forward,reverse,pingpong,pingpong_reverse", repeats = "int", returnPreview = "bool" } },
   update_tag = { access = "structure", needsDocument = true, params = { name = "string!", newName = "string", fromFrame = "int", toFrame = "int", color = "color", direction = "enum:forward,reverse,pingpong,pingpong_reverse", repeats = "int", returnPreview = "bool" } },
   delete_tag = { access = "structure", needsDocument = true, params = { name = "string!", confirm = "bool!", returnPreview = "bool" } },
-  run_together = { access = "composite", needsDocument = true, params = { label = "string!", steps = "array!" } },
+  run_together = { access = "composite", needsDocument = true, params = { label = "string!", steps = "array!", intention = "string" } },
   reserve_document = { access = "context", needsDocument = true, params = { seconds = "int!", reason = "string!" } },
   release_document = { access = "context", needsDocument = true, params = { } },
   get_operation = { access = "read", readOnly = true, params = { operation = "string!" } },
@@ -1949,6 +1953,48 @@ local function blendModeName(mode)
   return JSON_NULL
 end
 
+-- Painting in steps: look, paint a little, look again. Each intervention needs the authorization that
+-- came with a picture of the sprite as it is now, and uses it up. This makes whoever paints ask for the
+-- picture in between. It cannot tell whether the picture was understood. Only the user turns it off, or
+-- changes the limits.
+local cycle = {
+  on = true,
+  -- Pixels changed by one intervention; by one fill, which covers a shape in a single decision; and the
+  -- size of the box around loose pixels, because a few pixels all over the drawing are many decisions.
+  limits = { pixels = 64, fill = 4096, area = 576 },
+  given = {}, last = {}, current = nil
+}
+local MAX_INTERVENTIONS = 500
+
+-- "off", or the three limits: "64,4096,576".
+function cycle.configure(text)
+  text = (text or ""):lower():gsub("%s", "")
+  if text == "off" then cycle.on = false return end
+  local pixels, fill, area = text:match("^(%d+),(%d+),(%d+)$")
+  if pixels then
+    cycle.on = true
+    cycle.limits = { pixels = math.max(1, tonumber(pixels)), fill = math.max(1, tonumber(fill)), area = math.max(1, tonumber(area)) }
+  end
+end
+cycle.configure(os.getenv("ASEPRITE_PAINTING_STEPS"))
+
+function cycle.settings()
+  return cycle.on and table.concat({ cycle.limits.pixels, cycle.limits.fill, cycle.limits.area }, ",") or "off"
+end
+
+-- Refuses what is too much for one intervention. `area` is the box around the pixels, when they are loose.
+function cycle.check(count, large, area)
+  if not cycle.current then return end
+  local limit = large and cycle.limits.fill or cycle.limits.pixels
+  if count > limit then
+    fail("INTERVENTION_TOO_LARGE", "Nothing was done: this changes " .. count .. " pixels, and one " .. (large and "fill" or "intervention") .. " may change up to "
+      .. limit .. ". Paint a part of it, look at the result, and decide the next one from there. The authorization still counts.", { pixels = count, limit = limit })
+  elseif area and area > cycle.limits.area then
+    fail("INTERVENTION_TOO_LARGE", "Nothing was done: these pixels are spread over a box of " .. area .. " pixels, and the box of one intervention may have up to "
+      .. cycle.limits.area .. ". Work on one part of the drawing at a time. The authorization still counts.", { area = area, limit = cycle.limits.area })
+  end
+end
+
 handlers.aseprite_status = function(params)
   local result = documents.describe(app.sprite)
   result.connected = true
@@ -1956,6 +2002,7 @@ handlers.aseprite_status = function(params)
   result.bridgeTarget = WS_BASE_URL
   result.remoteMode = REMOTE_MODE
   result.healthCheckCount = state.healthCheckCount
+  result.painting = { steps = cycle.on, limits = cycle.on and cycle.limits or nil }
   result.openDocuments = listOf()
   for _, spr in ipairs(app.sprites) do
     table.insert(result.openDocuments, { documentId = documents.of(spr).id, filename = spr.filename, isModified = spr.isModified, isActive = spr == app.sprite })
@@ -2135,8 +2182,14 @@ handlers.inspect_sprite = function(params)
 end
 
 -- Paints a planned edit and answers with what changed.
+local LOOSE_PIXELS = { set_pixels = true, erase_pixels = true, paint_intervention = true }
+
 local function paintEdit(params, spr, layer, frame, cel, edit)
   local bounds = editBounds(edit)
+  if cycle.current then
+    local entry = cycle.current
+    cycle.check(edit.count, entry.access == "fill" or params.filled == true, LOOSE_PIXELS[entry.command] and bounds.width * bounds.height or nil)
+  end
   -- In a history of several branches, the steps that are joined in the end would stay in it.
   if edit.count > 1 and (params.intervalMs or 0) > 0 and documents.request and not state.isExecutingMcp and not app.preferences.undo.allow_nonlinear_history then
     return documents.startPainting(params, spr, layer, frame, cel, edit)
@@ -2721,59 +2774,119 @@ local function paintShape(params, names, draw)
   return paintArea(params, params.color, draw)
 end
 
-handlers.draw_line = function(params)
-  return paintShape(params, { "x1", "y1", "x2", "y2" }, function(add, spr)
-    local width, height = spr.width, spr.height
-    local thickness = params.thickness or 1
-    local steep = math.abs(params.y2 - params.y1) > math.abs(params.x2 - params.x1)
-    local from, to, base, target, limit = params.x1, params.x2, params.y1, params.y2, width
-    if steep then from, to, base, target, limit = params.y1, params.y2, params.x1, params.x2, height end
-    local length, rise = math.abs(to - from), math.abs(target - base)
-    local step, climb = from < to and 1 or -1, base < target and 1 or -1
+-- Each one gives the rectangles of a shape to `add`.
+local shapes = {}
 
-    -- Only the steps whose main coordinate, plus the thickness, touches the canvas.
-    local first, last = -(thickness - 1) - from, limit - 1 - from
-    if step < 0 then first, last = -last, -first end
-    for offset = math.max(0, first), math.min(length, last) do
-      local main = from + step * offset
-      local cross = base
-      if length > 0 then cross = base + climb * ((2 * offset * rise + length - 1) // (2 * length)) end
-      add(steep and cross or main, steep and main or cross, thickness, thickness)
-    end
-  end)
+function shapes.line(params, add, spr)
+  local width, height = spr.width, spr.height
+  local thickness = params.thickness or 1
+  local steep = math.abs(params.y2 - params.y1) > math.abs(params.x2 - params.x1)
+  local from, to, base, target, limit = params.x1, params.x2, params.y1, params.y2, width
+  if steep then from, to, base, target, limit = params.y1, params.y2, params.x1, params.x2, height end
+  local length, rise = math.abs(to - from), math.abs(target - base)
+  local step, climb = from < to and 1 or -1, base < target and 1 or -1
+
+  -- Only the steps whose main coordinate, plus the thickness, touches the canvas.
+  local first, last = -(thickness - 1) - from, limit - 1 - from
+  if step < 0 then first, last = -last, -first end
+  for offset = math.max(0, first), math.min(length, last) do
+    local main = from + step * offset
+    local cross = base
+    if length > 0 then cross = base + climb * ((2 * offset * rise + length - 1) // (2 * length)) end
+    add(steep and cross or main, steep and main or cross, thickness, thickness)
+  end
+end
+
+handlers.draw_line = function(params)
+  return paintShape(params, { "x1", "y1", "x2", "y2" }, function(add, spr) shapes.line(params, add, spr) end)
+end
+
+function shapes.rectangle(params, add)
+  local left, top, width, height = params.x, params.y, params.width, params.height
+  if params.filled then return add(left, top, width, height) end
+  add(left, top, width, 1)
+  add(left, top + height - 1, width, 1)
+  add(left, top, 1, height)
+  add(left + width - 1, top, 1, height)
 end
 
 handlers.draw_rectangle = function(params)
-  local left, top, width, height = params.x, params.y, params.width, params.height
-  return paintShape(params, { "x", "y", "width", "height" }, function(add)
-    if params.filled then return add(left, top, width, height) end
-    add(left, top, width, 1)
-    add(left, top + height - 1, width, 1)
-    add(left, top, 1, height)
-    add(left + width - 1, top, 1, height)
-  end)
+  return paintShape(params, { "x", "y", "width", "height" }, function(add) shapes.rectangle(params, add) end)
+end
+
+function shapes.ellipse(params, add, spr)
+  local width, height = spr.width, spr.height
+  local rx, ry = params.width / 2, params.height / 2
+  local cx, cy = params.x + rx, params.y + ry
+  for y = math.max(0, params.y), math.min(height - 1, params.y + params.height - 1) do
+    local dy = (y + 0.5 - cy) / ry
+    -- Inside this span every point is closer to the center than the outline.
+    local hollow = params.filled and 0 or math.floor(rx * math.sqrt(math.max(0, 0.6 - dy * dy))) - 1
+    local hollowStart, hollowEnd = math.ceil(cx - hollow), math.floor(cx + hollow) - 1
+    local x = math.max(0, params.x)
+    while x <= math.min(width - 1, params.x + params.width - 1) do
+      if hollow > 0 and x >= hollowStart and x < hollowEnd then x = hollowEnd end
+      local dx = (x + 0.5 - cx) / rx
+      local distance = dx * dx + dy * dy
+      if distance <= 1.0 and (params.filled or distance >= 0.6) then add(x, y, 1, 1) end
+      x = x + 1
+    end
+  end
 end
 
 handlers.draw_ellipse = function(params)
-  return paintShape(params, { "x", "y", "width", "height" }, function(add, spr)
-    local width, height = spr.width, spr.height
-    local rx, ry = params.width / 2, params.height / 2
-    local cx, cy = params.x + rx, params.y + ry
-    for y = math.max(0, params.y), math.min(height - 1, params.y + params.height - 1) do
-      local dy = (y + 0.5 - cy) / ry
-      -- Inside this span every point is closer to the center than the outline.
-      local hollow = params.filled and 0 or math.floor(rx * math.sqrt(math.max(0, 0.6 - dy * dy))) - 1
-      local hollowStart, hollowEnd = math.ceil(cx - hollow), math.floor(cx + hollow) - 1
-      local x = math.max(0, params.x)
-      while x <= math.min(width - 1, params.x + params.width - 1) do
-        if hollow > 0 and x >= hollowStart and x < hollowEnd then x = hollowEnd end
-        local dx = (x + 0.5 - cx) / rx
-        local distance = dx * dx + dy * dy
-        if distance <= 1.0 and (params.filled or distance >= 0.6) then add(x, y, 1, 1) end
-        x = x + 1
+  return paintShape(params, { "x", "y", "width", "height" }, function(add, spr) shapes.ellipse(params, add, spr) end)
+end
+
+-- Several strokes with one intention, which are one step of the undo history.
+handlers.paint_intervention = function(params)
+  local spr = app.sprite
+  if not spr then error("No active sprite open in Aseprite.") end
+  local layer = resolvePixelLayer(spr, params)
+  local frame = resolveTargetFrame(spr, params.frameNumber)
+  local cel, pixels = layer:cel(frame), {}
+  if #params.strokes < 1 or #params.strokes > 256 then error("Give between 1 and 256 strokes.") end
+  for index, stroke in ipairs(params.strokes) do
+    local function wrong(what) fail("INVALID_PARAMS", "Stroke " .. index .. " " .. what .. ".") end
+    local function numbers(list, count)
+      if type(list) ~= "table" or #list ~= count then wrong("needs lists of " .. count .. " whole numbers") end
+      for _, value in ipairs(list) do
+        if math.type(value) ~= "integer" and (type(value) ~= "number" or value ~= math.floor(value)) or math.abs(value) > MAX_SHAPE_COORDINATE then wrong("needs lists of " .. count .. " whole numbers") end
+      end
+      return table.unpack(list)
+    end
+    local kind = nil
+    for _, name in ipairs({ "pixels", "erase", "line", "rectangle", "ellipse" }) do
+      if stroke[name] ~= nil then
+        if kind then wrong("has more than one kind") end
+        kind = name
       end
     end
-  end)
+    if not kind then wrong("needs pixels, erase, line, rectangle or ellipse") end
+    if kind ~= "erase" and type(stroke.color) ~= "string" then wrong("needs a color") end
+    local native = kind == "erase" and erasedPixel(spr, layer) or nativePixels(spr, layer, { { x = 0, y = 0, color = stroke.color } })[1].native
+    local function add(x, y, width, height)
+      local rect = Rectangle(x, y, width, height):intersect(spr.bounds)
+      if #pixels + rect.width * rect.height > MAX_PIXELS_BATCH then wrong("covers too much") end
+      for top = rect.y, rect.y + rect.height - 1 do
+        for left = rect.x, rect.x + rect.width - 1 do pixels[#pixels + 1] = { x = left, y = top, native = native } end
+      end
+    end
+    if kind == "pixels" or kind == "erase" then
+      for _, point in ipairs(stroke[kind]) do
+        local x, y = numbers(point, 2)
+        add(x, y, 1, 1)
+      end
+    elseif kind == "line" then
+      local x1, y1, x2, y2 = numbers(stroke.line, 4)
+      shapes.line({ x1 = x1, y1 = y1, x2 = x2, y2 = y2, thickness = stroke.thickness }, add, spr)
+    else
+      local x, y, width, height = numbers(stroke[kind], 4)
+      if width < 1 or height < 1 then wrong("needs a width and a height of 1 or more") end
+      shapes[kind]({ x = x, y = y, width = width, height = height }, add, spr)
+    end
+  end
+  return paintEdit(params, spr, layer, frame, cel, planPixelEdit(spr, cel, pixels))
 end
 
 -- Whether a color is close enough to another one. Each color is only compared once.
@@ -3233,6 +3346,12 @@ handlers.create_cel = function(params)
   if type(height) ~= "number" or height < 1 or height > 4096 or math.floor(height) ~= height then error("Invalid cel height.") end
   local x = params.x or 0
   local y = params.y or 0
+  local painted = nil
+  if cycle.accessOf("create_cel", params) == "fill" then
+    local shown = Rectangle(x, y, width, height):intersect(spr.bounds)
+    painted = shown.width * shown.height
+    cycle.check(painted, true)
+  end
   local cel = executeMcpMutation(function()
     local created = nil
     local image = Image(width, height, spr.colorMode)
@@ -3244,7 +3363,8 @@ handlers.create_cel = function(params)
   return finishMutation(params, {
     layer = layer.name,
     frameNumber = frame.frameNumber,
-    position = { x = x, y = y }
+    position = { x = x, y = y },
+    pixelsChanged = painted
   }, "cel", celBounds(cel), frame.frameNumber, false)
 end
 
@@ -3941,6 +4061,7 @@ handlers.set_tile_pixels = function(params)
       maxX = math.max(maxX, pixel.x); maxY = math.max(maxY, pixel.y)
     end
   end
+  cycle.check(changed)
   if changed == 0 then return { success = true, changed = false, pixelsChanged = 0, bounds = { x = 0, y = 0, width = 0, height = 0 } } end
   executeMcpMutation(function()
     tile.image = image
@@ -4055,6 +4176,8 @@ handlers.set_tiles = function(params)
       maxX = math.max(maxX, item.x); maxY = math.max(maxY, item.y)
     end
   end
+  local tileSize = layer.tileset.grid.tileSize
+  cycle.check(changed * tileSize.width * tileSize.height, true)
   if changed == 0 then return wroteTo(spr, layer, frame, { success = true, changed = false, tilesChanged = 0, bounds = { x = 0, y = 0, width = 0, height = 0 } }) end
   executeMcpMutation(function()
     if cel then
@@ -5471,6 +5594,7 @@ function documents.endPainting(ok, result)
     end)
     if not done then ok, result = false, problem end
   end
+  cycle.finish(painting.entry, ok, result)
   documents.report()
   pcall(app.refresh)
   if documents.tellPainting then documents.tellPainting() end
@@ -5716,6 +5840,159 @@ function documents.beforeUserCommand(event)
   end
 end
 
+-- What was given with the last picture to each conversation: { authorization, document, revision, layer, frame, hash }.
+local function hashOf(text)
+  local hash = -3750763034362895579
+  local whole = #text // 8 * 8
+  for at = 1, whole, 8 do hash = (hash ~ string.unpack("<i8", text, at)) * 1099511628211 end
+  for at = whole + 1, #text do hash = (hash ~ text:byte(at)) * 1099511628211 end
+  return string.format("%016x", hash)
+end
+
+-- The commands that join, erase or copy art have to say why.
+cycle.needsIntention = {
+  merge_down_layer = true, flatten_layers = true, delete_layer = true, delete_frame = true, delete_cel = true, copy_cel = true, move_cel = true
+}
+
+local function said(text, least)
+  return type(text) == "string" and #text:gsub("%s", "") >= least
+end
+
+-- A new cel full of a color is a painting like any other.
+function cycle.accessOf(command, params)
+  if command == "create_cel" and params.color and parseHexRgba(params.color).a > 0 then return "fill" end
+  return COMMAND_CONTRACT[command].access
+end
+
+-- Before a command that paints. Answers with what to note when it ends.
+function cycle.begin(command, params, access)
+  if not cycle.on or state.isExecutingMcp then return nil end
+  if command == "run_together" then
+    access = nil
+    for index, step in ipairs(params.steps) do
+      if type(step) == "table" and COMMAND_CONTRACT[step.command] then
+        local own = step.params or {}
+        local kind = cycle.accessOf(step.command, own)
+        if kind == "paint" or kind == "fill" or kind == "composite" then access = "mixed" end
+        if cycle.needsIntention[step.command] and not said(own.intention, 3) and not said(params.intention, 3) then
+          fail("INTENTION_REQUIRED", "Nothing was done: step " .. index .. ", " .. step.command .. ", needs to say in 'intention' why it changes the art that is there.")
+        end
+      end
+    end
+    if not access then return nil end
+  end
+  if access == "composite" or access == "mixed" then
+    fail("NOT_IN_STEPS", "Nothing was done: this paints whole frames in one go, and this sprite is painted in steps. Paint it with observe_painting and paint_intervention, a part at a time. "
+      .. "Only the user can turn that off, in the window of the extension in Aseprite.")
+  end
+  if cycle.needsIntention[command] and not said(params.intention, 3) then
+    fail("INTENTION_REQUIRED", "Nothing was done: say in 'intention' why this changes the art that is there.")
+  end
+  if access ~= "paint" and access ~= "fill" then return nil end
+
+  local document, given = documents.active(), cycle.given[documents.client]
+  local function again(why)
+    fail("OBSERVE_FIRST", "Nothing was done: " .. why .. " Look at the sprite with observe_painting, and decide from that picture. Its answer has the authorization for one intervention.",
+      { limits = cycle.limits })
+  end
+  if not params.authorization then again("this sprite is painted in steps, and '" .. command .. "' came without an authorization.") end
+  if not given or given.authorization ~= params.authorization then again("this authorization does not count any more: each one is for a single intervention, and only the last one given counts.") end
+  if not document or given.document ~= document.id then again("the authorization is for another sprite.") end
+  if given.revision ~= document.revision then again("the sprite changed after that picture.") end
+  if not said(params.intention, 3) then fail("INTENTION_REQUIRED", "Nothing was done: say in 'intention' what this intervention is for. The authorization still counts.") end
+
+  if command ~= "set_tile_pixels" then
+    local spr = document.sprite
+    if params.layerName == nil and params.layerIndex == nil then params.layerName = given.layer end
+    if params.frameNumber == nil then params.frameNumber = given.frame end
+    if layerId(resolveAnyLayer(spr, params)) ~= given.layer or params.frameNumber ~= given.frame then
+      again("the authorization is for layer '" .. given.layerName .. "' and frame " .. given.frame .. ".")
+    end
+  end
+  cycle.given[documents.client] = nil
+  return {
+    command = command, access = access, client = documents.client, document = document, given = given, mark = documents.mark(document),
+    intention = params.intention, pass = params.pass
+  }
+end
+
+-- After it. What changed nothing gives the authorization back, unless the user stopped it.
+function cycle.finish(entry, ok, result)
+  if not entry then return end
+  local document = entry.document
+  if ok and result.changed ~= false and (result.pixelsChanged or result.tilesChanged) ~= 0 then
+    local list = document.interventions or {}
+    document.interventions = list
+    document.interventionCount = (document.interventionCount or 0) + 1
+    local note = {
+      number = document.interventionCount, tool = entry.command, intention = entry.intention, pass = entry.pass,
+      observed = { revision = entry.given.revision, hash = entry.given.hash }, revision = document.revision,
+      layer = entry.given.layerName, frameNumber = entry.given.frame, pixelsChanged = result.pixelsChanged, tilesChanged = result.tilesChanged,
+      bounds = result.bounds, at = os.time()
+    }
+    list[#list + 1] = note
+    if #list > MAX_INTERVENTIONS then table.remove(list, 1) end
+    cycle.last[entry.client] = { document = document, note = note, mark = entry.mark }
+    -- Only who got this answer can say something about its picture.
+    note.resultId = string.format("%08x", math.random(0, 0xffffffff))
+    result.intervention = { number = note.number, resultId = note.resultId,
+      next = "Look at this picture. Then call observe_painting with this resultId, what you see in the picture and your decision, or undo_intervention." }
+    if not result.preview then addPreview(result, document.sprite, math.min(entry.given.frame, #document.sprite.frames)) end
+  elseif document.revision == entry.given.revision and (ok or result.code ~= "PAINTING_STOPPED") and not cycle.given[entry.client] then
+    cycle.given[entry.client] = entry.given
+  end
+end
+
+-- The picture that a decision is made from, and the authorization for one intervention.
+handlers.observe_painting = function(params)
+  local document = documents.active()
+  if not document then error("No active sprite open in Aseprite.") end
+  if documents.painting then fail("PAINTING", "A painting is going on. Wait for it to end, and look at the result.") end
+  local spr, last = document.sprite, cycle.last[documents.client]
+  local layer, frame = resolveTargetLayer(spr, params), resolveTargetFrame(spr, params.frameNumber)
+  if last and last.document == document and not last.note.decision then
+    if params.resultId ~= last.note.resultId or not said(params.evaluation, 10) or not params.decision then
+      fail("EVALUATION_REQUIRED", "Say first what you see in the result of intervention " .. last.note.number .. ": its 'resultId', which came with its picture, what the picture shows, in 'evaluation', "
+        .. "and what you decided, in 'decision': continue, or correct. To take it back, use undo_intervention.", { intervention = last.note.number })
+    end
+    last.note.evaluation, last.note.decision = params.evaluation, params.decision
+  end
+  local result = addPicture({}, renderFrameImage(spr, frame.frameNumber))
+  local hash = hashOf(result.rgbaBase64 or result.pngBase64)
+  local authorization = string.format("%08x%08x", math.random(0, 0xffffffff), math.random(0, 0xffffffff))
+  local given = { authorization = authorization, document = document.id, revision = document.revision, layer = layerId(layer), layerName = layer.name, frame = frame.frameNumber, hash = hash }
+  cycle.given[documents.client] = given
+  result.authorization = cycle.on and authorization or nil
+  result.layer, result.layerId, result.frameNumber, result.hash = layer.name, given.layer, given.frame, hash
+  result.steps, result.limits = cycle.on, cycle.on and cycle.limits or nil
+  local recent = document.interventions and document.interventions[#document.interventions]
+  if recent and recent.frameNumber == given.frame and recent.bounds then result.lastChange = { number = recent.number, bounds = recent.bounds } end
+  return result
+end
+
+-- Takes back the last intervention of this conversation, and shows the sprite without it.
+handlers.undo_intervention = function(params)
+  local document, last = documents.active(), cycle.last[documents.client]
+  if not document or not last or last.document ~= document then error("There is no intervention of yours to undo in this sprite.") end
+  if params.evaluation and params.resultId ~= last.note.resultId then
+    fail("EVALUATION_REQUIRED", "Nothing was undone: an evaluation needs the 'resultId' that came with the picture of intervention " .. last.note.number .. ". Send both, or none.")
+  end
+  local result = handlers.undo({ mark = last.mark })
+  last.note.undone, last.note.decision, last.note.evaluation = true, "undo", params.evaluation
+  cycle.last[documents.client] = nil
+  result.intervention = { number = last.note.number, next = "Look at the sprite with observe_painting before the next one." }
+  addPreview(result, document.sprite, math.min(last.note.frameNumber, #document.sprite.frames))
+  return result
+end
+
+handlers.get_painting_log = function(params)
+  local document = documents.active()
+  if not document then error("No active sprite open in Aseprite.") end
+  local all, list = document.interventions or {}, listOf()
+  for index = math.max(1, #all - (params.limit or 50) + 1), #all do table.insert(list, all[index]) end
+  return { success = true, steps = cycle.on, limits = cycle.limits, total = document.interventionCount or 0, interventions = list }
+end
+
 local runCommand
 
 -- The editor only gives a turn to another command while the first one waits in a window. Until
@@ -5745,17 +6022,25 @@ runCommand = function(command, params, access, wanted, client, whileWaiting)
     fail("PAINTING", "Nothing was done: a painting is going on (" .. painting.painted .. " of " .. painting.edit.count .. " pixels). Wait for it to end.",
       { painted = painting.painted, total = painting.edit.count, paused = painting.paused == true })
   end
+  local entry = cycle.begin(command, params, cycle.accessOf(command, params))
+  local working = documents.active()
+  local given, revision = cycle.given[documents.client], working and working.revision
   approximations = { reported = {}, seen = {}, count = 0 }
   state.runningCommands = state.runningCommands + 1
   documents.wanted = type(wanted) == "table" and wanted or nil
   local layer, frame = activeLayerId(), documents.activeFrame()
+  cycle.current = entry
   local ok, result = pcall(handlers[command], params)
+  cycle.current = nil
   documents.wanted = nil
   if ok and result == LATER then
     state.runningCommands = state.runningCommands - 1
-    documents.painting.layerId, documents.painting.frameNumber = layer, frame
+    documents.painting.layerId, documents.painting.frameNumber, documents.painting.entry = layer, frame, entry
     return LATER
   end
+  cycle.finish(entry, ok, result)
+  -- Selecting changes no art: what was seen is still what is there.
+  if given and working and COMMAND_CONTRACT[command].access == "context" and given.document == working.id and given.revision == revision then given.revision = working.revision end
   state.runningCommands = state.runningCommands - 1
   local document = documents.active()
   if document and document.reservation and document.reservation.client == documents.client then
@@ -6281,6 +6566,26 @@ function documents.tellPainting()
   state.dialog:modify{ id = "stop_btn", enabled = painting ~= nil }
 end
 
+-- Only here: a program cannot give itself the right to paint without looking.
+function window.showSettings()
+  local dlg = Dialog{ title = "Painting steps", parent = state.dialog }
+  dlg:check{ id = "on", text = "Look at the result before each change", selected = cycle.on, onclick = function()
+    for _, id in ipairs({ "pixels", "fill", "area" }) do dlg:modify{ id = id, enabled = dlg.data.on } end
+  end }
+  dlg:number{ id = "pixels", label = "Pixels in one change:", text = tostring(cycle.limits.pixels), decimals = 0, enabled = cycle.on }
+  dlg:number{ id = "fill", label = "Pixels in one fill:", text = tostring(cycle.limits.fill), decimals = 0, enabled = cycle.on }
+  dlg:number{ id = "area", label = "Area around loose pixels:", text = tostring(cycle.limits.area), decimals = 0, enabled = cycle.on }
+  dlg:button{ id = "ok", text = "OK", focus = true, onclick = function()
+    local data = dlg.data
+    cycle.configure(data.on and string.format("%d,%d,%d", math.max(1, data.pixels), math.max(1, data.fill), math.max(1, data.area)) or "off")
+    cycle.given = {}
+    if state.preferences then state.preferences.painting = cycle.settings() end
+    dlg:close()
+  end }
+  dlg:button{ text = "Cancel" }
+  dlg:show{ wait = false }
+end
+
 function window.show()
   if state.dialog then return end
   local dlg
@@ -6302,6 +6607,8 @@ function window.show()
   dlg:button{ id = "stop_btn", text = "Stop painting", onclick = function()
     if documents.painting then documents.painting.stop, documents.painting.paused = "The user stopped the painting.", false end
   end }
+  dlg:newrow()
+  dlg:button{ id = "settings_btn", text = "Painting steps...", onclick = function() window.showSettings() end }
   dlg:newrow()
   dlg:button{ id = "reconnect_btn", text = "Reconnect", onclick = function()
     stopBridge()
@@ -6355,6 +6662,8 @@ initBridge()
 -- intact while allowing the packaged extension to reconnect on editor startup.
 function init(plugin)
   state.installedAs = "extension"
+  state.preferences = plugin.preferences
+  if (os.getenv("ASEPRITE_PAINTING_STEPS") or "") == "" then cycle.configure(plugin.preferences.painting) end
   plugin:newCommand{ id = "AsepriteMcpBridge", title = "Aseprite MCP Bridge", group = "file_scripts", onclick = function()
     -- The script run by hand takes the place of the extension, with a window of its own.
     local current = _G.__ASEPRITE_MCP_BRIDGE

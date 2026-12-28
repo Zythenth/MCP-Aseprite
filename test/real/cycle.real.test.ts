@@ -1,0 +1,260 @@
+import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { CommandDispatcher } from "../../src/bridge/dispatcher.js";
+import { SharedBridgeClient } from "../../src/bridge/sharedClient.js";
+import { BridgeState } from "../../src/bridge/state.js";
+import { TOOL_NAMES, toolClass } from "../../src/mcp/toolClasses.js";
+import { celPixels, hasRealEditor, hasScreen, RealEditor, sleep } from "./harness/editor.js";
+
+const RED = "#FF0000FF", BLUE = "#0000FFFF";
+const row = (y: number, count = 20, color = RED) => [{ line: [0, y, count - 1, y], color }];
+/** What is said about a result, by who got it. */
+const evaluated = (json: any) => ({ resultId: json.intervention.resultId, evaluation: "A straight row, where it should be.", decision: "continue" });
+
+describe.skipIf(!hasRealEditor)("painting in steps, in the real editor", () => {
+  let editor: RealEditor;
+  let other: Client;
+  beforeAll(async () => {
+    editor = await RealEditor.start({ env: { ASEPRITE_PAINTING_STEPS: "", ASEPRITE_PAINTING_INTERVAL: "1" } });
+    other = await editor.connectClient();
+    await editor.waitConnected(other);
+  });
+  afterAll(async () => { await editor?.stop(); });
+
+  const pixels = async () => celPixels(await editor.sprite(), "Layer 1");
+  const start = () => editor.ok("new_sprite", { width: 32, height: 32 });
+  const observe = async (args: Record<string, unknown> = {}, client?: Client) => editor.ok("observe_painting", args, client);
+  const paint = (authorization: string | undefined, strokes: unknown[], more: Record<string, unknown> = {}, client?: Client) =>
+    editor.call("paint_intervention", { strokes, authorization, intention: "one row of the wall", pass: "blocks", ...more }, client);
+
+  /** A program that talks to the daemon by itself. */
+  const raw = async (command: string, params: Record<string, unknown>) => {
+    const dispatcher = new CommandDispatcher();
+    const peer = new SharedBridgeClient(dispatcher, new BridgeState(), { host: "127.0.0.1", port: editor.port, token: editor.token, access: editor.access });
+    await peer.connect();
+    try {
+      const { documentId: id, revision } = await dispatcher.send<any>("aseprite_status");
+      return await dispatcher.send(command, params, 5_000, { document: { id, revision } });
+    } finally { await peer.close(); }
+  };
+
+  it("each intervention needs a new look, an evaluation and a decision, and all of it is in the log", async () => {
+    await start();
+    let { authorization, limits } = await observe();
+    expect(limits).toEqual({ pixels: 64, fill: 4096, area: 576 });
+    for (let y = 0; y < 10; y++) {
+      const { json, isError, images } = await paint(authorization, row(y)) as any;
+      expect(isError, JSON.stringify(json)).toBe(false);
+      expect(json).toMatchObject({ pixelsModified: 20, intervention: { number: y + 1 } });
+      expect(json.authorization).toBeUndefined();
+      expect(images.length).toBeGreaterThan(0);
+      expect((await editor.call("observe_painting")).json).toMatchObject({ code: "EVALUATION_REQUIRED" });
+      expect((await editor.call("observe_painting", { ...evaluated(json), resultId: "0123abcd" })).json).toMatchObject({ code: "EVALUATION_REQUIRED" });
+      ({ authorization } = await observe(evaluated(json)));
+    }
+    expect((await editor.history()).undo).toBe(10);
+    const log = await editor.ok("get_painting_log");
+    expect(log).toMatchObject({ steps: true, total: 10 });
+    log.interventions.forEach((entry: any, index: number) => {
+      expect(entry).toMatchObject({ number: index + 1, intention: "one row of the wall", pass: "blocks", decision: "continue", pixelsChanged: 20, observed: { hash: expect.stringMatching(/^[0-9a-f]{16}$/) } });
+      expect(entry.revision).toBe(entry.observed.revision + 1);
+    });
+    expect(new Set(log.interventions.map((entry: any) => entry.observed.hash)).size, "each one was decided on another picture").toBe(10);
+  });
+
+  it("many sent at once, without reading any answer: only one paints", async () => {
+    await start();
+    const { authorization } = await observe();
+    const answers = await Promise.all([
+      ...[1, 2, 3].map((y) => paint(authorization, row(y))), ...[4, 5].map((y) => paint(authorization, row(y))),
+      editor.call("set_pixels", { pixels: [{ x: 9, y: 9, color: RED }], authorization, intention: "one more" }), paint(undefined, row(6)), paint("0123456789abcdef", row(7)),
+    ]);
+    expect(answers.filter((answer: any) => answer?.json?.pixelsModified).length).toBe(1);
+    expect(Object.keys(await pixels())).toHaveLength(20);
+    expect((await editor.history()).undo).toBe(1);
+
+    // Nor with the next look sent along, whichever comes first.
+    const known = evaluated(answers.find((answer: any) => answer?.json?.pixelsModified)!.json);
+    const next = (await observe(known)).authorization;
+    const sent = await Promise.all([paint(next, row(8)), editor.call("observe_painting"), paint(next, row(9)), editor.call("observe_painting", known), paint(next, row(10))]);
+    expect(sent.filter((answer: any) => answer.json?.pixelsModified).length).toBeLessThanOrEqual(1);
+    const { interventions } = await editor.ok("get_painting_log");
+    expect((await editor.history()).undo).toBe(interventions.length);
+    expect(interventions.length).toBeLessThanOrEqual(2);
+    expect(interventions[1]?.decision, "nobody evaluated what they had not seen").toBeUndefined();
+  });
+
+  it("every way of painting is closed, also for a program that talks to the daemon by itself", async () => {
+    await start();
+    // Something to paint over, made by the user.
+    await editor.lua(`app.useTool{tool="rectangle",color=Color(0,0,255),brush=Brush(1),points={Point(5,25),Point(12,30)}} app.sprite:newFrame(1)
+      app.useTool{tool="pencil",color=Color(0,0,255),brush=Brush(1),frame=2,points={Point(25,5)}} app.frame = 1 return ''`);
+    const kept = await pixels(), history = await editor.history();
+    const pose = { action: "walk", directions: 4, frames: 6, fps: 10, stridePx: 4, style: "retro", tagPrefix: "hero" };
+    const area = { x: 0, y: 0, width: 5, height: 5 };
+    const ways: Array<[string, Record<string, unknown>]> = [
+      ["set_pixel", { x: 1, y: 1, color: RED }], ["set_pixels", { pixels: [{ x: 1, y: 1, color: RED }] }], ["erase_pixels", { pixels: [{ x: 1, y: 1 }] }],
+      ["draw_line", { x1: 0, y1: 0, x2: 5, y2: 5, color: RED }], ["draw_rectangle", { ...area, color: RED, filled: true }], ["draw_ellipse", { ...area, color: RED }],
+      ["flood_fill", { x: 0, y: 0, color: RED }], ["replace_color", { fromColor: "#00000000", toColor: RED }],
+      ["paint_intervention", { strokes: row(1) }], ["apply_ordered_dither", { region: area, colorA: RED, colorB: BLUE }],
+      ["set_tile_pixels", { tilesetIndex: 1, tileIndex: 1, pixels: [{ x: 1, y: 1, color: RED }] }], ["set_tiles", { tiles: [{ x: 0, y: 0, tileIndex: 1 }] }],
+      ["batch_animation_edits", { operations: [{ op: "set_pixels", pixels: [{ x: 1, y: 1, color: RED }] }] }],
+      ["create_pixel_art_tween", { fromFrame: 1, toFrame: 2, inBetweenFrames: 2 }], ["create_smear_frame", { fromFrame: 1, toFrame: 2 }],
+      ["generate_directional_animation_from_key_poses", { ...pose, keyPoses: ["N", "E", "S", "W"].map((direction) => ({ direction, frameNumbers: [1, 2] })) }],
+    ];
+    const painting = TOOL_NAMES.filter((name) => ["paint", "fill", "composite"].includes(toolClass(name)));
+    // Mirroring copies frames that are already done.
+    expect(ways.map(([tool]) => tool).sort()).toEqual(painting.filter((name) => name !== "mirror_directional_animation").sort());
+    await editor.ok("aseprite_status");
+    for (const [tool, args] of ways) {
+      const { json, images, text } = await editor.call(tool, args);
+      expect([tool, json?.code], text).toEqual([tool, toolClass(tool) === "composite" ? "NOT_IN_STEPS" : "OBSERVE_FIRST"]);
+      expect(images.length, `${tool} shows what it would do`).toBe(json.proposal ? 1 : 0);
+      if (tool !== "batch_animation_edits" && toolClass(tool) === "composite") expect(json.proposal.length).toBeGreaterThan(0);
+    }
+    const pixel = { x: 1, y: 1, color: RED };
+    await expect(raw("set_pixel", pixel)).rejects.toMatchObject({ code: "OBSERVE_FIRST" });
+    await expect(raw("run_together", { label: "x", steps: [{ command: "set_pixel", params: pixel }] })).rejects.toMatchObject({ code: "NOT_IN_STEPS" });
+    expect(await pixels()).toEqual(kept);
+    expect(await editor.history()).toEqual(history);
+    expect(await editor.lua("return #app.sprite.frames")).toBe("2");
+  });
+
+  it("the authorization is of one conversation, one state of the sprite, one layer and one frame", async () => {
+    await start();
+    const { authorization } = await observe();
+    await editor.ok("aseprite_status", {}, other);
+    expect((await paint(authorization, row(1), {}, other)).json.code).toBe("OBSERVE_FIRST");
+
+    await editor.lua(`app.useTool{tool="pencil",color=Color(0,0,255),brush=Brush(1),points={Point(5,25),Point(12,25)}} return ''`);
+    expect((await paint(authorization, row(2))).json.code).toMatch(/REVISION_CHANGED|OBSERVE_FIRST/);
+    const second = await observe();
+    await editor.lua("_G.first = app.sprite Sprite(8, 8) return ''");
+    expect((await paint(second.authorization, row(2))).json.code, "in the other sprite").toBe("OBSERVE_FIRST");
+    await editor.lua("app.sprite:close() app.sprite = first return ''");
+
+    await editor.ok("aseprite_status");
+    await editor.ok("create_layer", { name: "Top" });
+    const third = await observe({ layerName: "Layer 1" });
+    expect((await paint(third.authorization, row(3), { layerName: "Top" })).json).toMatchObject({ code: "OBSERVE_FIRST", error: expect.stringContaining("Layer 1") });
+    expect((await paint(third.authorization, row(3))).json, "it goes to the layer that was observed").toMatchObject({ layer: "Layer 1", pixelsModified: 20 });
+    expect((await editor.sprite()).layers.map(({ name }) => name)).toEqual(["Layer 1", "Top"]);
+  });
+
+  it("a new cel full of a color is a painting, and an empty one is not", async () => {
+    await start();
+    await editor.ok("create_layer", { name: "Base" });
+    const cel = { layerName: "Base", frameNumber: 1, color: RED };
+    expect((await editor.call("create_cel", cel)).json.code).toBe("OBSERVE_FIRST");
+    await expect(raw("run_together", { label: "x", steps: [{ command: "create_cel", params: { ...cel, width: 1, height: 1 } }] })).rejects.toMatchObject({ code: "NOT_IN_STEPS" });
+    const { authorization } = await observe({ layerName: "Base" });
+    expect((await editor.call("create_cel", { ...cel, authorization })).json.code).toBe("INTENTION_REQUIRED");
+    const permit = { authorization, intention: "the ground" };
+    const { json, images } = await editor.call("create_cel", { ...cel, x: 0, y: 24, height: 16, ...permit });
+    expect(json).toMatchObject({ pixelsChanged: 256, intervention: { number: 1, resultId: expect.any(String) } });
+    expect(images.length).toBeGreaterThan(0);
+    expect((await editor.call("observe_painting")).json.code).toBe("EVALUATION_REQUIRED");
+    await editor.ok("create_layer", { name: "Empty" });
+    await editor.ok("create_cel", { layerName: "Empty", frameNumber: 1 });
+
+    await editor.ok("new_sprite", { width: 128, height: 128 });
+    await editor.ok("create_layer", { name: "Base" });
+    const large = await observe({ layerName: "Base" });
+    expect((await editor.call("create_cel", { ...cel, authorization: large.authorization, intention: "the ground" })).json).toMatchObject({ code: "INTERVENTION_TOO_LARGE", details: { limit: 4096 } });
+  });
+
+  it("an evaluation sent while it is still being painted does not count", async () => {
+    await start();
+    const { authorization } = await observe();
+    const painting = editor.call("draw_rectangle", { x: 0, y: 0, width: 32, height: 32, color: RED, filled: true, authorization, intention: "the wall" });
+    await sleep(300);
+    expect(Object.keys(await pixels()).length, "it is going on").toBeLessThan(1024);
+    const early = editor.call("observe_painting", { evaluation: "A straight row, where it should be.", decision: "continue" });
+    const { json } = await painting;
+    expect((await early).json.code).toMatch(/PAINTING|EVALUATION_REQUIRED/);
+    expect((await editor.call("observe_painting", { evaluation: "A straight row, where it should be.", decision: "continue" })).json.code).toBe("EVALUATION_REQUIRED");
+    expect((await editor.ok("get_painting_log")).interventions[0].evaluation).toBeUndefined();
+    await observe(evaluated(json));
+  });
+
+  it("too much is refused, says the limit, and does not use the authorization up", async () => {
+    await start();
+    const { authorization } = await observe();
+    const large = await paint(authorization, [{ rectangle: [0, 0, 20, 20], color: RED }]);
+    expect(large.json).toMatchObject({ code: "INTERVENTION_TOO_LARGE", details: { pixels: 76, limit: 64 } });
+    const spread = await paint(authorization, [{ pixels: [[0, 0], [31, 31]], color: RED }]);
+    expect(spread.json).toMatchObject({ code: "INTERVENTION_TOO_LARGE", details: { area: 1024, limit: 576 } });
+    const permit = { authorization, intention: "the body" };
+    expect((await editor.call("set_pixels", { pixels: Array.from({ length: 65 }, (_, x) => ({ x: x % 32, y: x >> 5, color: RED })), ...permit })).json.code).toBe("INTERVENTION_TOO_LARGE");
+    expect((await editor.call("draw_line", { x1: 0, y1: 0, x2: 31, y2: 0, color: RED, authorization })).json.code).toBe("INTENTION_REQUIRED");
+    expect((await paint(authorization, [{ pixels: [[1, 1]] }])).json.code).toBe("INVALID_PARAMS");
+    expect(await editor.history()).toEqual({ undo: 0, redo: 0 });
+    expect(await editor.ok("draw_rectangle", { x: 0, y: 0, width: 32, height: 32, color: RED, filled: true, ...permit }), "a mass is one decision").toMatchObject({ pixelsModified: 1024, intervention: { number: 1 } });
+  });
+
+  it("what changes nothing gives the authorization back, and undoing takes only the last one", async () => {
+    await start();
+    let { authorization } = await observe();
+    expect((await paint(authorization, [{ erase: [[1, 1]] }])).json).toMatchObject({ pixelsModified: 0 });
+    expect((await paint(authorization, row(1))).json.pixelsModified).toBe(20);
+    const evaluation = "The row is too low.";
+    expect((await editor.call("undo_intervention", { evaluation })).json).toMatchObject({ code: "EVALUATION_REQUIRED" });
+    const { resultId } = (await editor.ok("get_painting_log")).interventions[0];
+    expect((await editor.call("undo_intervention", { resultId, evaluation })).json).toMatchObject({ changed: true, intervention: { number: 1 } });
+    expect(await pixels()).toEqual({});
+    ({ authorization } = await observe());
+    expect((await paint(authorization, row(0, 20, BLUE))).json.pixelsModified).toBe(20);
+    await editor.lua(`app.useTool{tool="pencil",color=Color(0,255,0),brush=Brush(1),points={Point(5,25)}} return ''`);
+    await editor.ok("aseprite_status");
+    expect((await editor.call("undo_intervention")).json.code).toBe("STEP_OF_OTHERS");
+    const { interventions } = await editor.ok("get_painting_log");
+    expect(interventions.map(({ decision, undone, evaluation }: any) => [decision, undone, evaluation])).toEqual([["undo", true, "The row is too low."], [undefined, undefined, undefined]]);
+  });
+
+  it("changes that are not painting go on, end the authorization, and say why when they touch art", async () => {
+    await start();
+    const { authorization } = await observe();
+    await editor.ok("create_layer", { name: "Shadow" });
+    expect((await paint(authorization, row(1))).json.code).toBe("OBSERVE_FIRST");
+    await expect(raw("run_together", { label: "x", steps: [{ command: "create_layer", params: { name: "Empty" } }, { command: "delete_layer", params: { layerName: "Layer 1", confirm: true } }] }))
+      .rejects.toMatchObject({ code: "INTENTION_REQUIRED", message: expect.stringContaining("step 2") });
+    expect((await editor.sprite()).layers.map(({ name }) => name)).toEqual(["Layer 1", "Shadow"]);
+    expect((await editor.call("delete_layer", { layerName: "Shadow", confirm: true })).json.code).toBe("INTENTION_REQUIRED");
+    await editor.ok("delete_layer", { layerName: "Shadow", confirm: true, intention: "the shadow will be in the base" });
+    const again = await observe();
+    await editor.ok("select_frame", { frameNumber: 1 });
+    await editor.ok("export_png", { outputPath: "look.png" });
+    await editor.ok("set_selection", { x: 0, y: 0, width: 32, height: 4 });
+    await editor.ok("invert_selection");
+    await editor.ok("clear_selection");
+    expect((await paint(again.authorization, row(1))).json.pixelsModified, "saving and selecting do not end it").toBe(20);
+  });
+});
+
+describe.skipIf(!hasRealEditor)("the choice of the user about painting in steps", () => {
+  it.runIf(hasScreen)("is made in the window of the extension, and lasts", async () => {
+    const editor = await RealEditor.start({ packaged: true, env: { ASEPRITE_PAINTING_STEPS: "", ASEPRITE_PAINTING_INTERVAL: "0" } });
+    try {
+      const painting = async () => (await editor.ok("aseprite_status")).painting;
+      const settings = async (...commands: string[]) => {
+        editor.input("move 975 298", "click");
+        await sleep(300);
+        editor.input(...commands, "move 658 482", "click");
+        await sleep(300);
+      };
+      expect(await painting()).toEqual({ steps: true, limits: { pixels: 64, fill: 4096, area: 576 } });
+      await settings("move 750 369", "click", "key BackSpace");
+      expect(await painting()).toMatchObject({ steps: true, limits: { pixels: 6 } });
+      await settings("move 582 334", "click");
+      expect(await painting()).toEqual({ steps: false });
+      await editor.ok("new_sprite", { width: 8, height: 8 });
+      await editor.ok("set_pixel", { x: 1, y: 1, color: RED });
+      const ended = new Promise((resolve) => editor.aseprite.once("exit", resolve));
+      await editor.lua("while #app.sprites > 0 do app.sprites[1]:close() end local timer timer = Timer{ interval = 0.1, ontick = function() timer:stop() app.exit() end } timer:start() return ''");
+      await ended;
+      editor.startAseprite();
+      await editor.waitConnected();
+      expect(await painting()).toEqual({ steps: false });
+    } finally { await editor.stop(); }
+  }, 60_000);
+});

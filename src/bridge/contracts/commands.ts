@@ -44,7 +44,13 @@ const frame = { frameNumber: "int" } as const;
 const preview = { returnPreview: "bool" } as const;
 const target = { ...layer, ...frame, ...preview } as const;
 /** With `intervalMs`, the pixels appear one after the other in the editor, and the answer comes in the end. */
-const brush = { ...target, intervalMs: "int" } as const;
+/**
+ * What painting in steps needs, unless the user turned it off in Aseprite: the authorization that came with the last
+ * picture, and what the change is for. `intervention` has its number, and comes with a picture of the result.
+ */
+const permit = { authorization: "string", intention: "string", pass: "string" } as const;
+const why = { intention: "string" } as const;
+const brush = { ...target, ...permit, intervalMs: "int" } as const;
 
 /** Present when the color mode of the sprite could not hold a color as asked: [{ requested, used, index }]. */
 const approximated = { approximatedColors: "array", approximatedColorCount: "int" } as const;
@@ -53,7 +59,7 @@ const approximated = { approximatedColors: "array", approximatedColorCount: "int
 const edited = { success: "bool!", changed: "bool!", bounds: "rect!", preview: "object", previewError: "string", ...approximated } as const;
 /** Where a command wrote. `layerId` when the name is not enough, `alsoChangedFrames` when the cel is linked to others. */
 const written = { layer: "string!", frameNumber: "int!", layerId: "string", alsoChangedFrames: "array" } as const;
-const painted = { pixelsModified: "int!", pixelsChanged: "int!", bounds: "rect!", preview: "object", previewError: "string", undoSteps: "int", warnings: "array", ...written, ...approximated } as const;
+const painted = { pixelsModified: "int!", pixelsChanged: "int!", bounds: "rect!", preview: "object", previewError: "string", undoSteps: "int", warnings: "array", intervention: "object", ...written, ...approximated } as const;
 /** `warnings` when another layer has the same name. */
 const newLayer = { ...edited, layerId: "string!", warnings: "array" } as const;
 
@@ -73,6 +79,8 @@ export const COMMAND_CONTRACTS = {
     layersCount: "int!", framesCount: "int!", activeLayer: "string!", activeLayerId: "string!", activeFrame: "int!",
     openDocuments: "array!", bridgeTarget: "string", remoteMode: "bool", healthCheckCount: "int",
     waitingFor: "string",
+    // `steps`: each intervention needs observe_painting before it, and has the limits of the user.
+    painting: "object!",
   }),
   get_sprite_info: command("read", {}, {
     width: "int!", height: "int!", colorMode: "enum:rgb,grayscale,indexed!", layers: "array!", frames: "array!",
@@ -116,6 +124,17 @@ export const COMMAND_CONTRACTS = {
   draw_ellipse: command("paint", { x: "int!", y: "int!", width: "int!", height: "int!", color: "color!", filled: "bool", ...brush }, painted),
   flood_fill: command("fill", { x: "int!", y: "int!", color: "color!", tolerance: "int", contiguous: "bool", ...brush }, painted),
   replace_color: command("fill", { fromColor: "color!", toColor: "color!", tolerance: "int", ...brush }, painted),
+  // Each stroke has one of pixels and erase (lists of [x, y]), line [x1, y1, x2, y2], rectangle and ellipse [x, y, width, height].
+  paint_intervention: command("paint", { strokes: "array!", ...brush }, painted),
+  // `resultId`, `evaluation` and `decision` are about the last intervention, and needed once after each one. Without `steps`, painting needs no authorization.
+  observe_painting: command("read", { ...layer, ...frame, resultId: "string", evaluation: "string", decision: "enum:continue,correct" }, {
+    width: "int!", height: "int!", rgbaBase64: "string", pngBase64: "string", layer: "string!", layerId: "string!", frameNumber: "int!", hash: "string!",
+    steps: "bool!", authorization: "string", limits: "object", lastChange: "object",
+  }),
+  undo_intervention: command("history", { resultId: "string", evaluation: "string" }, {
+    success: "bool!", changed: "bool!", steps: "array!", undoLeft: "int!", redoLeft: "int!", bounds: "rect!", preview: "object", previewError: "string", intervention: "object!",
+  }),
+  get_painting_log: command("read", { limit: "int" }, { success: "bool!", steps: "bool!", limits: "object!", total: "int!", interventions: "array!" }),
   batch_animation_edits: command("composite", { operations: "array!", ...preview }, {
     ...edited, operationsApplied: "int!", framesTouched: "int!", pixelsChanged: "int!", alsoChangedFrames: "array",
   }),
@@ -143,7 +162,7 @@ export const COMMAND_CONTRACTS = {
   create_layer: command("structure", { name: "string", parentGroup: "string", ...preview }, { ...newLayer, name: "string!", parentGroup: "string|null!" }),
   create_group: command("structure", { name: "string", parentGroup: "string", ...preview }, { ...newLayer, group: "string!", parentGroup: "string|null!" }),
   rename_layer: command("structure", { oldName: "string!", newName: "string!", ...preview }, { ...newLayer, oldName: "string!", newName: "string!" }),
-  delete_layer: command("structure", { name: "string!", confirm: "bool", ...preview }, { ...edited, deleted: "string!" }),
+  delete_layer: command("structure", { name: "string!", confirm: "bool", ...why, ...preview }, { ...edited, deleted: "string!" }),
   select_layer: command("context", { name: "string!" }, { success: "bool!", activeLayer: "string!" }),
   set_layer_visibility: command("structure", { name: "string!", visible: "bool!", ...preview }, { ...edited, name: "string!", visible: "bool!" }),
   set_layer_opacity: command("structure", { name: "string!", opacity: "int!", ...preview }, { ...edited, name: "string!", opacity: "int!" }),
@@ -153,23 +172,23 @@ export const COMMAND_CONTRACTS = {
   }),
   ungroup_layer: command("structure", { name: "string!", ...preview }, { ...edited, group: "string!", children: "array!" }),
   set_layer_blend_mode: command("structure", { ...layer, blendMode: "string!", ...preview }, { ...edited, name: "string!", blendMode: "string!" }),
-  merge_down_layer: command("structure", { ...layer, confirm: "bool!", ...preview }, { ...edited, mergedLayer: "string!", resultLayer: "string!" }),
-  flatten_layers: command("structure", { confirm: "bool!", ...preview }, { ...edited, layerCount: "int!", layer: "string" }),
+  merge_down_layer: command("structure", { ...layer, confirm: "bool!", ...why, ...preview }, { ...edited, mergedLayer: "string!", resultLayer: "string!" }),
+  flatten_layers: command("structure", { confirm: "bool!", ...why, ...preview }, { ...edited, layerCount: "int!", layer: "string" }),
 
   // --- Cels
   get_cel: command("read", { ...layer, ...frame }, { success: "bool!", hasCel: "bool!", layer: "string!", frameNumber: "int!", cel: "object" }),
-  create_cel: command("structure", { ...target, x: "int", y: "int", width: "int", height: "int", color: "color" }, {
-    ...edited, layer: "string!", frameNumber: "int!", position: "point!",
+  create_cel: command("structure", { ...target, ...permit, x: "int", y: "int", width: "int", height: "int", color: "color" }, {
+    ...edited, layer: "string!", frameNumber: "int!", position: "point!", pixelsChanged: "int",
   }),
-  delete_cel: command("structure", { ...target, confirm: "bool!" }, { ...edited, layer: "string!", frameNumber: "int!" }),
+  delete_cel: command("structure", { ...target, ...why, confirm: "bool!" }, { ...edited, layer: "string!", frameNumber: "int!" }),
   set_cel_position: command("structure", { ...target, x: "int", y: "int", dx: "int", dy: "int" }, {
     ...edited, ...written, position: "point!",
   }),
   set_cel_opacity: command("structure", { ...target, opacity: "int!" }, { ...edited, ...written, opacity: "int!" }),
   link_cel: command("structure", cels, { ...celTransfer, linked: "bool!" }),
   unlink_cel: command("structure", target, { ...edited, ...written, linked: "bool!" }),
-  copy_cel: command("structure", cels, { ...celTransfer, copied: "bool!" }),
-  move_cel: command("structure", cels, { ...celTransfer, moved: "bool!" }),
+  copy_cel: command("structure", { ...cels, ...why }, { ...celTransfer, copied: "bool!" }),
+  move_cel: command("structure", { ...cels, ...why }, { ...celTransfer, moved: "bool!" }),
 
   // --- Slices and selection
   list_slices: command("read", {}, { success: "bool!", slices: "array!" }),
@@ -195,8 +214,8 @@ export const COMMAND_CONTRACTS = {
   get_tile: command("read", { tilesetIndex: "int!", tileIndex: "int!" }, {
     success: "bool!", tilesetIndex: "int!", tileIndex: "int!", width: "int!", height: "int!", color: "string|null!", data: "string!", pngBase64: "string!",
   }),
-  set_tile_pixels: command("paint", { tilesetIndex: "int!", tileIndex: "int!", pixels: "array!", ...preview }, {
-    ...edited, pixelsChanged: "int!", tilesetIndex: "int", tileIndex: "int", pngBase64: "string",
+  set_tile_pixels: command("paint", { tilesetIndex: "int!", tileIndex: "int!", pixels: "array!", ...preview, ...permit }, {
+    ...edited, pixelsChanged: "int!", tilesetIndex: "int", tileIndex: "int", pngBase64: "string", intervention: "object",
   }),
   create_tilemap_layer: command("structure", { name: "string!", tilesetIndex: "int!", frameNumber: "int", parentGroup: "string", ...preview }, {
     ...newLayer, name: "string!", tilesetIndex: "int!", frameNumber: "int!",
@@ -205,7 +224,7 @@ export const COMMAND_CONTRACTS = {
     success: "bool!", hasCel: "bool!", layer: "string!", frameNumber: "int!", width: "int", height: "int", tileWidth: "int", tileHeight: "int",
     origin: "point", tiles: "array",
   }),
-  set_tiles: command("paint", { ...target, tiles: "array!" }, { ...edited, ...written, tilesChanged: "int!" }),
+  set_tiles: command("paint", { ...target, ...permit, tiles: "array!" }, { ...edited, ...written, tilesChanged: "int!", intervention: "object" }),
 
   // --- Frames and tags
   inspect_animation: command("read", {}, {
@@ -219,7 +238,7 @@ export const COMMAND_CONTRACTS = {
     ...edited, frameNumber: "int!", createdFrameNumber: "int!", totalFrames: "int!", durationMs: "int!",
   }),
   duplicate_frame: command("structure", { frameNumber: "int!", ...preview }, { ...edited, copiedFrom: "int!", newFrameNumber: "int!", totalFrames: "int!" }),
-  delete_frame: command("structure", { frameNumber: "int!", confirm: "bool", ...preview }, { ...edited, deletedFrame: "int!" }),
+  delete_frame: command("structure", { frameNumber: "int!", confirm: "bool", ...why, ...preview }, { ...edited, deletedFrame: "int!" }),
   set_frame_duration: command("structure", { frameNumber: "int!", durationMs: "int!", ...preview }, { ...edited, frameNumber: "int!", durationMs: "int!" }),
   set_frame_durations: command("structure", { durations: "array", fromFrame: "int", toFrame: "int", durationMs: "int", ...preview }, {
     ...edited, updatedFrames: "int!", durations: "array!",
@@ -239,7 +258,7 @@ export const COMMAND_CONTRACTS = {
 
   // --- Several commands as one, and one writer at a time
   // Every step is done, or none is. It counts as one change and as one step of undo.
-  run_together: command("composite", { label: "string!", steps: "array!" }, { ...edited, results: "array!" }),
+  run_together: command("composite", { label: "string!", steps: "array!", ...why }, { ...edited, results: "array!" }),
   // While it lasts, the changes of other clients to the sprite are refused. Each change of the owner renews it.
   reserve_document: command("context", { seconds: "int!", reason: "string!" }, { success: "bool!", reason: "string!", seconds: "int!", mark: "string!" }),
   release_document: command("context", {}, { success: "bool!", released: "bool!" }),

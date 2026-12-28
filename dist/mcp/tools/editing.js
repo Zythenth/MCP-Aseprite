@@ -16,7 +16,7 @@ function whereAndHow({ layer, layerId, frameNumber, alsoChangedFrames, approxima
 }
 export function registerEditingTools(server, dispatcher) {
     // 1. set_pixels (PRIMARY DRAWING TOOL)
-    server.tool("set_pixels", "PRIMARY DRAWING TOOL: Paints tens to thousands of pixels in a single batch operation and single atomic undo step. Returns modified count, affected bounding box, and optional updated preview.", {
+    server.tool("set_pixels", "Paints a list of pixels, each with its own color, as one undo step. For a small set with one intention, paint_intervention is shorter.", {
         pixels: z.array(z.object({
             x: z.number().int().describe("X coordinate in canvas space (0-indexed)"),
             y: z.number().int().describe("Y coordinate in canvas space (0-indexed)"),

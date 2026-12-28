@@ -1,8 +1,11 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import type { BridgeDocumentRef } from "../bridge/protocol.js";
+import { contractOf } from "../bridge/contracts/commands.js";
+import { paintingView } from "../image/paintingView.js";
+import { LIVE_PAINTING_STAGES } from "./livePaintingState.js";
 import type { Toolset } from "../config.js";
-import type { DocumentSession } from "./documentSession.js";
+import type { DocumentSession, Painted } from "./documentSession.js";
 import type { DocumentWork } from "./documentWork.js";
 import { toolParameters } from "./parameters.js";
 import { isReadOnlyTool, toolClass, toolNeedsDocument } from "./toolClasses.js";
@@ -21,8 +24,8 @@ function failure(code: string | undefined, error: unknown, details?: unknown): a
 
 /** Adds fields to the JSON text of a result, where the client already looks. */
 function withFields(result: any, document: BridgeDocumentRef | null, warnings: string[], active: object | null = null): any {
-  if ((!document && warnings.length === 0) || !Array.isArray(result?.content)) return result;
-  const about = document ? { documentId: document.id, revision: document.revision, ...active } : {};
+  if ((!document && !active && warnings.length === 0) || !Array.isArray(result?.content)) return result;
+  const about = document ? { documentId: document.id, revision: document.revision, ...active } : { ...active };
   const content = [...result.content];
   for (let index = content.length - 1; index >= 0; index--) {
     if (content[index].type !== "text") continue;
@@ -36,6 +39,14 @@ function withFields(result: any, document: BridgeDocumentRef | null, warnings: s
     } catch { /* Not JSON: the fields go in a text of their own. */ }
   }
   return { ...result, content: [...content, { type: "text" as const, text: JSON.stringify({ ...about, ...(warnings.length > 0 ? { warnings } : {}) }) }] };
+}
+
+/** The picture that the next decision is made from goes with every intervention. */
+function withPainting(result: any, { intervention, bounds, preview }: Painted): any {
+  if (result?.isError || !Array.isArray(result?.content)) return result;
+  const { images, view } = preview ? paintingView(preview, bounds) : { images: [], view: undefined };
+  const others = result.content.filter((item: any) => item.type !== "image");
+  return withFields({ ...result, content: [...images, ...others] }, null, [], { intervention, view });
 }
 
 /** The MCP library closes the connection of a client that gets more than 10 MB in one answer. */
@@ -57,6 +68,23 @@ const DOCUMENT_PARAMETERS = {
   expectedRevision: z.number().int().positive().optional().describe("Revision this was decided on. Default: the last one read or left by your own change"),
 };
 
+const intention = z.string().max(500).optional();
+/** Painting in steps is imposed by the bridge, and these are what it asks for. */
+const PERMIT_PARAMETERS = {
+  authorization: z.string().max(64).optional().describe("From the last observe_painting. Each one is for a single call"),
+  intention: intention.describe("What this is for, in the drawing"),
+  pass: z.enum(LIVE_PAINTING_STAGES).optional(),
+};
+const WHY_PARAMETERS = { intention: intention.describe("Why this changes the art that is there") };
+
+function permitParameters(name: string): z.ZodRawShape {
+  if (toolClass(name) === "paint" || toolClass(name) === "fill") return PERMIT_PARAMETERS;
+  const { access, params } = contractOf(name) ?? {};
+  // A new cel is painting when it comes with a color.
+  if (access !== "structure" || !params?.intention) return {};
+  return params.authorization ? PERMIT_PARAMETERS : WHY_PARAMETERS;
+}
+
 /**
  * The single place where tools are registered. Every tool needs a class, and gets a strict
  * schema, the former parameter names, the read-only filter, the live painting guard and the
@@ -70,7 +98,7 @@ export function createPolicyToolRegistrar(server: McpServer, readOnly: boolean, 
     const description = typeof rest[0] === "string" ? rest.shift() as string : undefined;
     const needsDocument = toolNeedsDocument(name);
     const ownDocument = rest[0]?.documentId?.isOptional() === true;
-    const { schema, check } = toolParameters({ ...(rest[0] ?? {}), ...(needsDocument ? DOCUMENT_PARAMETERS : {}) });
+    const { schema, check } = toolParameters({ ...(rest[0] ?? {}), ...(needsDocument ? DOCUMENT_PARAMETERS : {}), ...permitParameters(name) });
     // Only what can be seen in the art belongs to a stage. Saving, exporting and selecting do not.
     const guarded = changesWork && !["control", "document", "file", "context"].includes(toolClass(name)) ? work.livePainting : undefined;
     // The SDK gets the schema to publish it, and leaves the arguments to the check below.
@@ -86,18 +114,20 @@ export function createPolicyToolRegistrar(server: McpServer, readOnly: boolean, 
       } catch (error) {
         return failure(undefined, error);
       }
-      let args: Record<string, unknown> = checked;
+      const { authorization, intention, pass, ...rest } = checked as Record<string, any>;
+      const permit = Object.keys(permitParameters(name)).length > 0 ? { authorization, intention, pass } : undefined;
+      let args: Record<string, unknown> = permit ? rest : checked;
       let target: BridgeDocumentRef | null = null;
       if (needsDocument) {
-        const { documentId, expectedRevision, ...others } = checked as { documentId?: string; expectedRevision?: number };
+        const { documentId, expectedRevision, ...others } = args as { documentId?: string; expectedRevision?: number };
         args = others;
         target = documents.target(documentId, expectedRevision);
         if (!target) return failure("DOCUMENT_REQUIRED", `Nothing was done: read the active sprite first, for example with aseprite_status or get_canvas, so that '${name}' is for the sprite you saw.`);
       }
       if (ownDocument && args.documentId === undefined) args = { ...args, documentId: documents.lastDocumentId ?? undefined };
       const previous = documents.lastDocumentId;
-      const { result: answered, document, userDrawing } = await documents.run(target, () => handler(args, extra), extra?.signal);
-      const result = withinAnswer(answered, changesWork);
+      const { result: answered, document, userDrawing, painted } = await documents.run(target, () => handler(args, extra), extra?.signal, permit);
+      const result = withinAnswer(painted && permit ? withPainting(answered, painted) : answered, changesWork);
       if (!result?.isError) guarded?.recordSpriteMutation(name);
       work.save();
       if (result?.isError) return withFields(result, null, warnings);

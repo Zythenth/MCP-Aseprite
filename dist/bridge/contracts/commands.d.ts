@@ -44,6 +44,10 @@ export declare const COMMAND_CONTRACTS: {
     draw_ellipse: CommandContract;
     flood_fill: CommandContract;
     replace_color: CommandContract;
+    paint_intervention: CommandContract;
+    observe_painting: CommandContract;
+    undo_intervention: CommandContract;
+    get_painting_log: CommandContract;
     batch_animation_edits: CommandContract;
     undo: CommandContract;
     redo: CommandContract;

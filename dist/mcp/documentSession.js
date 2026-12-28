@@ -20,9 +20,11 @@ export class DocumentSession {
     /** `paintingInterval` is for the commands that the user can see being painted. */
     constructor(dispatcher, paintingInterval = () => 0) {
         const send = async (command, asked, timeoutMs, extras) => {
-            const intervalMs = contractOf(command)?.params.intervalMs ? paintingInterval() : 0;
-            const params = intervalMs > 0 ? { intervalMs, ...asked } : asked;
             const call = this.calls.getStore();
+            const known = contractOf(command)?.params ?? {};
+            const permit = Object.fromEntries(Object.entries(call?.permit ?? {}).filter(([name, value]) => name in known && value !== undefined));
+            const intervalMs = known.intervalMs ? paintingInterval() : 0;
+            const params = { ...asked, ...permit, ...(intervalMs > 0 ? { intervalMs } : {}) };
             if (!call)
                 return runOperation(dispatcher, command, params ?? {}, timeoutMs, extras);
             const choosesDocument = ["new_sprite", "open_sprite", "select_document"].includes(command);
@@ -37,6 +39,8 @@ export class DocumentSession {
             const { active, ...result } = answer;
             if (active?.userDrawing)
                 call.userDrawing = true;
+            if (answer.intervention)
+                call.painted = { intervention: answer.intervention, bounds: answer.bounds, preview: answer.preview };
             const { documentId, revision } = result;
             if (documentId === null)
                 call.document = null;
@@ -73,10 +77,10 @@ export class DocumentSession {
         return this.last;
     }
     /** Runs a tool. `document` is null for tools that only read: they are about the active sprite. */
-    async run(document, action, signal) {
-        const call = { document, changes: document !== null, signal };
+    async run(document, action, signal, permit) {
+        const call = { document, changes: document !== null, signal, permit };
         const result = await this.calls.run(call, action);
-        return { result, document: call.document, userDrawing: call.userDrawing };
+        return { result, document: call.document, userDrawing: call.userDrawing, painted: call.painted };
     }
     /**
      * Called with what an answer is about, once the client is going to get it. Answers with the

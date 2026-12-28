@@ -28,6 +28,7 @@ import { registerLivePaintingTools } from "./tools/livePainting.js";
 import { registerDirectionalActionTools } from "./tools/directionalActions.js";
 import { DocumentWork, workFolder } from "./documentWork.js";
 import { ApprovalState } from "./approvalState.js";
+import { registerPaintCycleTools } from "./tools/paintCycle.js";
 import { DocumentSession } from "./documentSession.js";
 import { createPolicyToolRegistrar } from "./toolPolicy.js";
 import { registerMcpResources } from "./resources/index.js";
@@ -60,6 +61,7 @@ export function createMcpServer(dispatcher, stateTracker, options = {}) {
     if (enabledToolsets.has("visual"))
         registerVisualTools(toolRegistrar, activeDispatcher);
     if (enabledToolsets.has("editing")) {
+        registerPaintCycleTools(toolRegistrar, activeDispatcher);
         registerEditingTools(toolRegistrar, activeDispatcher);
         registerLivePaintingTools(toolRegistrar, activeDispatcher, activeStateTracker, livePaintingState, others);
     }

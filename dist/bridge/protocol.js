@@ -33,6 +33,14 @@ export var BridgeErrorCode;
     BridgeErrorCode["DOCUMENT_RESERVED"] = "DOCUMENT_RESERVED";
     BridgeErrorCode["EDITOR_WAITING"] = "EDITOR_WAITING";
     BridgeErrorCode["USER_DRAWING"] = "USER_DRAWING";
+    /** Painting in steps: there is no authorization, or it does not count any more. */
+    BridgeErrorCode["OBSERVE_FIRST"] = "OBSERVE_FIRST";
+    /** The result of the last intervention was not evaluated yet. */
+    BridgeErrorCode["EVALUATION_REQUIRED"] = "EVALUATION_REQUIRED";
+    BridgeErrorCode["INTENTION_REQUIRED"] = "INTENTION_REQUIRED";
+    BridgeErrorCode["INTERVENTION_TOO_LARGE"] = "INTERVENTION_TOO_LARGE";
+    /** It paints whole frames at once. */
+    BridgeErrorCode["NOT_IN_STEPS"] = "NOT_IN_STEPS";
     /** Another painting is being shown to the user. */
     BridgeErrorCode["PAINTING"] = "PAINTING";
     /** The user, or the client, stopped it. */

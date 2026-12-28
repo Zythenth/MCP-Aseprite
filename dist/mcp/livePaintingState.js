@@ -64,9 +64,6 @@ export class LivePaintingState {
         return [...this.snapshots.values()].at(-1);
     }
     start(input) {
-        if (new Set(input.stageOrder).size !== input.stageOrder.length) {
-            throw new Error("Live painting stages must not repeat.");
-        }
         this.clear();
         this.run = {
             id: randomUUID(),
@@ -98,10 +95,15 @@ export class LivePaintingState {
             stageOrder: [...run.stageOrder],
             completedStages: completed,
             activeStage: run.activeStage ? cloneStage(run.activeStage) : null,
-            nextStage: run.status === "active" && !run.activeStage ? run.stageOrder[run.stages.length] ?? null : null,
+            nextStage: run.status === "active" && !run.activeStage ? run.stageOrder[this.doneInPlan()] ?? null : null,
             snapshotCount: this.snapshots.size,
             spriteIdentifier: run.spriteIdentifier,
         };
+    }
+    /** How many stages of the plan are done, in its order. The others were repeated. */
+    doneInPlan() {
+        const { stages, stageOrder } = this.getRunOrThrow();
+        return stages.reduce((done, { name }) => name === stageOrder[done] ? done + 1 : done, 0);
     }
     getRunOrThrow() {
         if (!this.run)
@@ -114,11 +116,11 @@ export class LivePaintingState {
             throw new Error(`Live painting is ${run.status}; continue or start a new process before painting.`);
         if (run.activeStage)
             throw new Error(`Live painting stage '${run.activeStage.name}' is already in progress.`);
-        const expected = run.stageOrder[run.stages.length];
-        if (!expected)
-            throw new Error("All planned live painting stages are complete. Finish the process or start a new one.");
-        if (input.name !== expected)
-            throw new Error(`Expected live painting stage '${expected}', received '${input.name}'.`);
+        // Going back to a stage is how something is corrected.
+        const expected = run.stageOrder[this.doneInPlan()];
+        if (expected && input.name !== expected && !run.stages.some(({ name }) => name === input.name)) {
+            throw new Error(`Expected live painting stage '${expected}', or one that was already done, and received '${input.name}'.`);
+        }
         if (run.commentaryMode && !input.comment)
             throw new Error("comment is required while live painting commentary mode is enabled.");
         run.activeStage = {
@@ -144,9 +146,6 @@ export class LivePaintingState {
             throw new Error(`Live painting is ${run.status}; no sprite mutations are allowed.`);
         if (!run.activeStage)
             throw new Error("Begin the next live painting stage before modifying the sprite.");
-        if (run.activeStage.mutationTool) {
-            throw new Error("Each live painting stage permits one atomic Aseprite mutation so undo_last_stage is reliable. Complete this stage, then begin the next one.");
-        }
     }
     recordSpriteMutation(toolName) {
         const stage = this.run?.activeStage;
@@ -225,7 +224,7 @@ export class LivePaintingState {
             throw new Error(`Live painting is ${run.status}; it cannot be completed.`);
         if (run.activeStage)
             throw new Error("Complete the current live painting stage before finishing the process.");
-        if (run.stages.length !== run.stageOrder.length)
+        if (this.doneInPlan() !== run.stageOrder.length)
             throw new Error("Complete every planned live painting stage before finishing the process.");
         run.status = "completed";
         run.completedAt = new Date().toISOString();
@@ -266,12 +265,13 @@ export class LivePaintingState {
         return [...this.snapshots.values()].map((snapshot) => ({ ...snapshot, image: cloneImage(snapshot.image) }));
     }
     addSnapshot(snapshot) {
-        if (this.snapshots.size >= MAX_SNAPSHOTS)
-            throw new Error(`Live painting snapshots are limited to ${MAX_SNAPSHOTS}.`);
-        const usedBytes = [...this.snapshots.values()].reduce((total, item) => total + item.image.data.byteLength, 0);
-        if (usedBytes + snapshot.image.data.byteLength > MAX_SNAPSHOT_BYTES) {
-            throw new Error(`Live painting snapshots are limited to ${MAX_SNAPSHOT_BYTES} bytes per server process.`);
-        }
+        const size = snapshot.image.data.byteLength;
+        if (2 * size > MAX_SNAPSHOT_BYTES)
+            throw new Error(`Pictures of this size are too large for a live painting: they may have up to ${MAX_SNAPSHOT_BYTES / 2} bytes.`);
+        // The first picture and the last ones stay.
+        const usedBytes = () => [...this.snapshots.values()].reduce((total, item) => total + item.image.data.byteLength, 0);
+        while (this.snapshots.size >= MAX_SNAPSHOTS || usedBytes() + size > MAX_SNAPSHOT_BYTES)
+            this.snapshots.delete([...this.snapshots.keys()][1]);
         const stored = {
             ...snapshot,
             id: randomUUID(),

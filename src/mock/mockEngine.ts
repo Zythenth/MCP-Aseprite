@@ -2,7 +2,7 @@
 import fs from "node:fs";
 import { PNG } from "pngjs";
 import { canBeStep, contractOf, needsDocument } from "../bridge/contracts/commands.js";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import type { AsepriteStatusResult, BridgeDocumentRef } from "../bridge/protocol.js";
 import {
@@ -261,6 +261,8 @@ export class MockAsepriteEngine {
   private runningCommand = "";
   private serial = 0;
   private paintingArea = false;
+  /** Where the pixels of the strokes of an intervention go, instead of the sprite. */
+  private collecting: Array<{ x: number; y: number; color: string }> | null = null;
   private reservation: { client: string; reason: string; until: number } | null = null;
   private savedDocuments = new Map<string, MockDocumentSnapshot>();
 
@@ -908,6 +910,7 @@ export class MockAsepriteEngine {
       activeLayerId: this.hasActiveSprite && activeLayer ? this.idOf(activeLayer) : "",
       activeFrame: this.hasActiveSprite ? this.activeFrameNumber : 1,
       revision: this.hasActiveSprite ? this.revision : 0,
+      painting: { steps: false },
     };
   }
 
@@ -1136,6 +1139,7 @@ export class MockAsepriteEngine {
       case "set_pixels": {
         if (!this.hasActiveSprite) throw new Error("No active sprite open in Aseprite.");
         const pixels: Array<{ x: number; y: number; color: string }> = params.pixels;
+        if (this.collecting) return void this.collecting.push(...pixels);
         if (!pixels || pixels.length === 0) throw new Error("No pixels provided.");
         if (pixels.length > MAX_PIXELS_BATCH && !this.paintingArea) {
           throw new Error(`Pixel batch size exceeds maximum allowed (${MAX_PIXELS_BATCH})`);
@@ -1176,6 +1180,51 @@ export class MockAsepriteEngine {
         }
         return out;
       }
+
+      // The simulated editor lets paint without an authorization, as the user can choose in the real one.
+      case "paint_intervention": {
+        const strokes: Array<Record<string, any>> = params.strokes;
+        const [layer, frame] = [this.resolvePixelLayer(params), this.resolveTargetFrame(params.frameNumber)];
+        if (strokes.length < 1 || strokes.length > 256) throw new Error("Give between 1 and 256 strokes.");
+        const pixels: Array<{ x: number; y: number; color: string }> = [];
+        strokes.forEach((stroke, index) => {
+          const wrong = (what: string) => this.refusal("INVALID_PARAMS", `Stroke ${index + 1} ${what}.`);
+          const kinds = ["pixels", "erase", "line", "rectangle", "ellipse"].filter((name) => stroke[name] !== undefined);
+          if (kinds.length > 1) throw wrong("has more than one kind");
+          const [kind] = kinds;
+          if (!kind) throw wrong("needs pixels, erase, line, rectangle or ellipse");
+          if (kind !== "erase" && typeof stroke.color !== "string") throw wrong("needs a color");
+          if (kind === "pixels" || kind === "erase") {
+            for (const [x, y] of stroke[kind]) pixels.push({ x, y, color: kind === "erase" ? "#00000000" : stroke.color });
+            return;
+          }
+          const [a, b, c, d] = stroke[kind];
+          if (kind !== "line" && (c < 1 || d < 1)) throw wrong("needs a width and a height of 1 or more");
+          this.collecting = pixels;
+          try {
+            this.executeCommand(`draw_${kind}`, kind === "line"
+              ? { x1: a, y1: b, x2: c, y2: d, color: stroke.color, thickness: stroke.thickness } : { x: a, y: b, width: c, height: d, color: stroke.color });
+          } finally { this.collecting = null; }
+        });
+        return this.paintArea({ pixels, layerName: this.idOf(layer), frameNumber: frame.frameNumber, returnPreview: params.returnPreview });
+      }
+
+      case "observe_painting": {
+        if (!this.hasActiveSprite) throw new Error("No active sprite open in Aseprite.");
+        const [layer, frame] = [this.resolvePixelLayer(params), this.resolveTargetFrame(params.frameNumber)];
+        const rgbaBase64 = this.frameRgbaBase64(frame.frameNumber);
+        return {
+          width: this.width, height: this.height, rgbaBase64, layer: layer.name, layerId: this.idOf(layer), frameNumber: frame.frameNumber,
+          hash: createHash("md5").update(rgbaBase64).digest("hex").slice(0, 16), steps: false,
+        };
+      }
+
+      case "undo_intervention":
+        throw new Error("There is no intervention of yours to undo in this sprite.");
+
+      case "get_painting_log":
+        if (!this.hasActiveSprite) throw new Error("No active sprite open in Aseprite.");
+        return { success: true, steps: false, limits: { pixels: 64, fill: 4096, area: 576 }, total: 0, interventions: [] };
 
       case "set_pixel":
         return this.executeCommand("set_pixels", {
@@ -2053,10 +2102,12 @@ export class MockAsepriteEngine {
           imageId: randomUUID(),
         };
         this.cels.set(key, cel);
+        const seen = this.clip(cel.bounds);
         return this.finishMutation(params, {
           layer: layer.name,
           frameNumber: frame.frameNumber,
           position: { x: cel.bounds.x, y: cel.bounds.y },
+          ...(unpackRgba(color).a > 0 ? { pixelsChanged: Math.max(0, seen.width) * Math.max(0, seen.height) } : {}),
         }, cel.bounds, "cel", frame.frameNumber);
       }
 

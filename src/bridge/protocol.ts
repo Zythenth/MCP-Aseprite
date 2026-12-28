@@ -34,6 +34,14 @@ export enum BridgeErrorCode {
   DOCUMENT_RESERVED = "DOCUMENT_RESERVED",
   EDITOR_WAITING = "EDITOR_WAITING",
   USER_DRAWING = "USER_DRAWING",
+  /** Painting in steps: there is no authorization, or it does not count any more. */
+  OBSERVE_FIRST = "OBSERVE_FIRST",
+  /** The result of the last intervention was not evaluated yet. */
+  EVALUATION_REQUIRED = "EVALUATION_REQUIRED",
+  INTENTION_REQUIRED = "INTENTION_REQUIRED",
+  INTERVENTION_TOO_LARGE = "INTERVENTION_TOO_LARGE",
+  /** It paints whole frames at once. */
+  NOT_IN_STEPS = "NOT_IN_STEPS",
   /** Another painting is being shown to the user. */
   PAINTING = "PAINTING",
   /** The user, or the client, stopped it. */
@@ -332,6 +340,8 @@ export interface BridgeStatusResult {
     resyncRequired: boolean;
     gap: boolean;
   };
+  /** Whether each change needs a look at the sprite before it, and how large one may be. The user decides it in Aseprite. */
+  painting?: { steps: boolean; limits?: { pixels: number; fill: number; area: number } };
 }
 
 export type AsepriteStatusResult = BridgeStatusResult;

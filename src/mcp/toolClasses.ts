@@ -11,7 +11,7 @@ const TOOLS_BY_CLASS: Record<ToolClass, readonly string[]> = {
   /** Changes some pixels. */
   paint: [
     "set_pixel", "set_pixels", "erase_pixels", "draw_line", "draw_rectangle", "draw_ellipse",
-    "apply_ordered_dither", "set_tile_pixels", "set_tiles",
+    "apply_ordered_dither", "set_tile_pixels", "set_tiles", "paint_intervention",
   ],
   /** Changes every pixel of an area or color. */
   fill: [
@@ -34,7 +34,7 @@ const TOOLS_BY_CLASS: Record<ToolClass, readonly string[]> = {
   ],
   /** Undo and redo. */
   history: [
-    "undo", "redo",
+    "undo", "redo", "undo_intervention",
   ],
   /** Changes which document is active. */
   document: [
@@ -56,7 +56,7 @@ const TOOLS_BY_CLASS: Record<ToolClass, readonly string[]> = {
   ],
   /** Never changes the document or the disk. Some record notes in the memory of the server. */
   read: [
-    "aseprite_status", "get_operation", "get_sprite_info", "get_canvas", "get_pixel_grid", "inspect_sprite",
+    "aseprite_status", "get_operation", "observe_painting", "get_painting_log", "get_sprite_info", "get_canvas", "get_pixel_grid", "inspect_sprite",
     "get_pixel_grid_preview", "get_live_painting_status", "list_live_painting_snapshots",
     "get_live_painting_snapshot", "render_live_painting_replay", "find_reference_images", "load_reference_image",
     "get_changes_since", "list_layers", "list_layer_tree", "list_frames", "list_tags", "get_palette",

@@ -1,9 +1,11 @@
 import { z } from "zod";
 import { layerName, layerIndex } from "../parameters.js";
 import { buildClusterTween, buildSmearFrame } from "../../image/pixelMotion.js";
-import { bridgeToolError, changedPixels, runTogether } from "./common.js";
+import { changedPixels, runTogether } from "./common.js";
+import { proposalOr } from "./proposal.js";
 const MAX_GENERATED_FRAMES = 16;
 const MAX_GENERATED_PIXELS = 100_000;
+const INSTEAD = "Make each frame with duplicate_frame from the key pose before it, and then change it a part at a time, with observe_painting and paint_intervention.";
 function selectors(params) {
     if (params.layerName !== undefined && params.layerIndex !== undefined) {
         throw new Error("Provide either layerName or layerIndex, not both.");
@@ -52,6 +54,7 @@ export function registerPixelMotionTools(server, dispatcher, state) {
         easing: z.enum(["linear", "ease_in_out"]).optional().default("ease_in_out"),
         ...layerSchema,
     }, async (params) => {
+        const proposed = [];
         try {
             if (params.fromFrame >= params.toFrame)
                 throw new Error("fromFrame must precede toFrame.");
@@ -64,6 +67,7 @@ export function registerPixelMotionTools(server, dispatcher, state) {
                 const frameNumber = params.fromFrame + index;
                 const tween = buildClusterTween(source, target, index / (params.inBetweenFrames + 1), params.easing);
                 steps.push(...insertFrame(source, params.fromFrame, frameNumber, params.durationMs, layer, tween.grid));
+                proposed.push({ frameNumber, layers: [tween.grid] });
                 generated.push({ frameNumber, movedClusters: tween.movedClusters, unmatchedClusters: tween.unmatchedClusters });
             }
             await runTogether(dispatcher, "tween", steps);
@@ -78,7 +82,7 @@ export function registerPixelMotionTools(server, dispatcher, state) {
                         }, null, 2) }] };
         }
         catch (error) {
-            return bridgeToolError(error);
+            return proposalOr(error, proposed, INSTEAD);
         }
     });
     server.tool("create_smear_frame", "Inserts one deliberately stretched smear frame between two normal key poses. It derives movement from occupied bounds, draws crisp raster trails along that direction, and leaves both original key poses unchanged.", {
@@ -88,6 +92,7 @@ export function registerPixelMotionTools(server, dispatcher, state) {
         durationMs: z.number().int().min(1).max(60_000).optional().default(50),
         ...layerSchema,
     }, async (params) => {
+        const proposed = [];
         try {
             if (params.fromFrame >= params.toFrame)
                 throw new Error("fromFrame must precede toFrame.");
@@ -96,6 +101,7 @@ export function registerPixelMotionTools(server, dispatcher, state) {
             const target = await loadKeyGrid(dispatcher, params.toFrame, layer);
             const smear = buildSmearFrame(source, target, params.stretch);
             const frameNumber = params.fromFrame + 1;
+            proposed.push({ frameNumber, layers: [smear.grid] });
             await runTogether(dispatcher, "smear frame", insertFrame(source, params.fromFrame, frameNumber, params.durationMs, layer, smear.grid));
             return { content: [{ type: "text", text: JSON.stringify({
                             success: true,
@@ -110,7 +116,7 @@ export function registerPixelMotionTools(server, dispatcher, state) {
                         }, null, 2) }] };
         }
         catch (error) {
-            return bridgeToolError(error);
+            return proposalOr(error, proposed, INSTEAD);
         }
     });
 }

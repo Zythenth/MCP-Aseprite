@@ -150,7 +150,9 @@ describe("command contract", () => {
       }
       expect([...new Set(refused)]).toEqual([]);
       expect([...forbidden]).toEqual([]);
-      const tools = (await harness.client.listTools()).tools.map((tool) => tool.name);
+      const listed = (await harness.client.listTools()).tools;
+      expect(listed.filter((tool) => JSON.stringify(tool.inputSchema).includes("$ref")).map(({ name }) => name), "schemas with references").toEqual([]);
+      const tools = listed.map((tool) => tool.name);
       expect(tools.filter((name) => !reaching.has(name)).sort(), "tools that never reached the editor").toEqual(WITHOUT_EDITOR);
     } finally { await harness.teardown(); }
   }, 60_000);

@@ -6,6 +6,22 @@
  */
 import type { CommandDispatcher } from "../bridge/dispatcher.js";
 import type { BridgeDocumentRef } from "../bridge/protocol.js";
+import type { BridgeCanvasPayload } from "../image/bridgeCanvas.js";
+export interface Permit {
+    authorization?: string;
+    intention?: string;
+    pass?: string;
+}
+export interface Painted {
+    intervention: object;
+    bounds?: {
+        x: number;
+        y: number;
+        width: number;
+        height: number;
+    };
+    preview?: BridgeCanvasPayload;
+}
 export declare class DocumentSession {
     /** The dispatcher that the tools use: it says the document of the call in every command. */
     readonly dispatcher: CommandDispatcher;
@@ -22,10 +38,11 @@ export declare class DocumentSession {
     get documentOfCall(): string | null;
     get lastDocumentId(): string | null;
     /** Runs a tool. `document` is null for tools that only read: they are about the active sprite. */
-    run<T>(document: BridgeDocumentRef | null, action: () => Promise<T>, signal?: AbortSignal): Promise<{
+    run<T>(document: BridgeDocumentRef | null, action: () => Promise<T>, signal?: AbortSignal, permit?: Permit): Promise<{
         result: T;
         document: BridgeDocumentRef | null;
         userDrawing?: boolean;
+        painted?: Painted;
     }>;
     /**
      * Called with what an answer is about, once the client is going to get it. Answers with the

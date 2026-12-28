@@ -87,6 +87,8 @@ export declare class LivePaintingState {
         initialSnapshot: Omit<LivePaintingSnapshot, "id" | "kind" | "capturedAt">;
     }): LivePaintingRun;
     getSummary(): LivePaintingSummary | null;
+    /** How many stages of the plan are done, in its order. The others were repeated. */
+    private doneInPlan;
     getRunOrThrow(): LivePaintingRun;
     beginStage(input: {
         name: LivePaintingStageName;

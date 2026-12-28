@@ -8,6 +8,7 @@ import { analyzeAnimationTemporalPure, type ContactPointInput } from "../../imag
 import { resolveAnimationPlayback, type AnimationInspection, type AnimationLayerInspection } from "../animationSelection.js";
 import { buildDirectionalActionPlan, directionsFor, evaluateMirrorability, type DirectionalActionInput, type FacingDirection } from "../directionalActions.js";
 import { bridgeToolError, changedPixels, runTogether, type Step } from "./common.js";
+import { proposalOr, type ProposedFrame } from "./proposal.js";
 
 const MAX_TIMELINE_FRAMES = 128;
 const MAX_POSE_PIXELS_PER_LAYER = 100_000;
@@ -244,6 +245,7 @@ export function registerDirectionalActionTools(server: McpServer, dispatcher: Co
     "Generates an editable 4- or 8-direction action cycle from two or more artist-drawn key poses per direction. It creates independent output frames, uses crisp same-color cluster interpolation only between supplied poses, applies timing and tags, and returns engine events. It never claims that interpolation replaces visual pose review.",
     { ...actionInputSchema, keyPoses: z.array(keyPoseSchema).min(4).max(8) },
     async (args) => {
+      const proposed: ProposedFrame[] = [];
       try {
         const plan = planFromArgs(args);
         const totalFrames = plan.tags.length * plan.framesPerDirection;
@@ -310,6 +312,7 @@ export function registerDirectionalActionTools(server: McpServer, dispatcher: Co
             const leftKeyIndex = exactKeyIndex >= 0 ? exactKeyIndex : keyPositions.findIndex((position) => position > outputIndex) - 1;
             const rightKeyIndex = exactKeyIndex >= 0 ? exactKeyIndex : leftKeyIndex + 1;
             const progress = exactKeyIndex >= 0 ? 0 : (outputIndex - keyPositions[leftKeyIndex]) / (keyPositions[rightKeyIndex] - keyPositions[leftKeyIndex]);
+            const layers: PixelGrid[] = [];
             let movedClusters = 0;
             let unmatchedClusters = 0;
             steps.push(newFrame(frames[outputIndex], plan.frameDurationMs, suppliedKeyPoses.get(tag.direction)![leftKeyIndex]));
@@ -319,7 +322,9 @@ export function registerDirectionalActionTools(server: McpServer, dispatcher: Co
               movedClusters += tween.movedClusters;
               unmatchedClusters += tween.unmatchedClusters;
               steps.push(...paintFrame(frames[outputIndex], layerId, left, tween.grid));
+              layers.push(tween.grid);
             }
+            if (layers.length > 0) proposed.push({ frameNumber: frames[outputIndex], layers });
             if (exactKeyIndex < 0) {
               generatedInBetweens.push({
                 direction: tag.direction,
@@ -357,7 +362,7 @@ export function registerDirectionalActionTools(server: McpServer, dispatcher: Co
           revision: after.revision ?? state.getRevision(),
         }, null, 2) }] };
       } catch (error) {
-        return bridgeToolError(error);
+        return proposalOr(error, proposed, "Make the frames and tags with create_directional_animation_timeline, and then paint each pose a part at a time, with observe_painting and paint_intervention.");
       }
     }
   );

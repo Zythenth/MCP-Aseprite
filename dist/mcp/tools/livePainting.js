@@ -37,11 +37,11 @@ const STAGE_SECONDS = 120;
 export function registerLivePaintingTools(server, dispatcher, state, livePainting, others = () => ({ suspended: [] })) {
     /** The reservation also ends by itself, so a failure here changes nothing for this tool. */
     const release = async () => { await dispatcher.send("release_document", {}).catch(() => undefined); };
-    server.tool("start_live_painting", "Starts an observable live pixel-art process. It captures the initial canvas, then only one atomic Aseprite mutation is allowed per declared stage so each completed stage can be safely undone and reviewed.", {
+    server.tool("start_live_painting", "Starts an observable live pixel-art process. It captures the initial canvas, and then the sprite changes only inside of stages, so that each one can be seen, undone and reviewed.", {
         title: z.string().min(1).max(120),
         speed: speedSchema.optional().default("normal").describe("How fast the user sees the pixels appear in Aseprite"),
         commentaryMode: z.boolean().optional().default(false).describe("Require a short explanation for every stage"),
-        stages: z.array(stageSchema).min(1).max(LIVE_PAINTING_STAGES.length).optional().default([...LIVE_PAINTING_STAGES]),
+        stages: z.array(stageSchema).min(1).max(64).optional().default([...LIVE_PAINTING_STAGES]),
         frameNumber: z.number().int().positive().optional().describe("Frame captured as the initial visual state"),
         layerName: layerName().optional(),
     }, async (params) => {
@@ -73,7 +73,7 @@ export function registerLivePaintingTools(server, dispatcher, state, livePaintin
         }
     });
     server.tool("get_live_painting_status", "Returns live painting controls, current stage and next stage.", {}, async () => textResult({ active: Boolean(livePainting.getSummary()), livePainting: livePainting.getSummary(), ...others() }));
-    server.tool("begin_live_painting_stage", "Opens the next planned live painting stage. Paint exactly one atomic Aseprite operation, inspect it in the editor, then complete the stage to capture its PNG snapshot.", {
+    server.tool("begin_live_painting_stage", "Opens the next planned stage, or one that was already done, to correct it. Paint in it with as many interventions as it needs, looking at the result of each one, and then complete it.", {
         stage: stageSchema,
         description: z.string().min(1).max(1000),
         comment: z.string().min(1).max(500).optional(),
