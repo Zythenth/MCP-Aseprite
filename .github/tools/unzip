@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# The Windows runner no longer has unzip, which the Aseprite build script needs to unpack
+# Skia. The tar that comes with Windows reads zip files, so this only translates the call.
+set -euo pipefail
+destination=.
+archive=
+while (($#)); do
+  case "$1" in
+    -d) destination="$2"; shift ;;
+    -[noq]*) ;;
+    -*) echo "unzip: option $1 is not supported here" >&2; exit 10 ;;
+    *)
+      if [[ -n "$archive" ]]; then echo "unzip: extracting selected files is not supported here" >&2; exit 10; fi
+      archive="$1"
+      ;;
+  esac
+  shift
+done
+mkdir -p "$destination"
+"$SYSTEMROOT/System32/tar.exe" -xf "$(cygpath -w "$archive")" -C "$(cygpath -w "$destination")"
