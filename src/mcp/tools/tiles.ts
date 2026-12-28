@@ -13,7 +13,7 @@ const tilemapSelector = {
 
 export function registerTileTools(server: McpServer, dispatcher: CommandDispatcher): void {
   server.tool("list_tilesets", "Lists tilesets, tile dimensions, base index, and tile count.", {}, async () => {
-    try { return bridgeToolResult(await dispatcher.send("list_tilesets", {}, 5000)); }
+    try { return bridgeToolResult(await dispatcher.send("list_tilesets", {})); }
     catch (error) { return bridgeToolError(error); }
   });
 
@@ -28,7 +28,7 @@ export function registerTileTools(server: McpServer, dispatcher: CommandDispatch
       if (params.tileWidth * params.tileHeight * (params.tileCount ?? 1) > MAX_TILESET_PIXELS) {
         throw new Error(`Tileset exceeds the ${MAX_TILESET_PIXELS.toLocaleString()} pixel safety limit.`);
       }
-      return bridgeToolResult(await dispatcher.send("create_tileset", params, 10000), params.returnPreview);
+      return bridgeToolResult(await dispatcher.send("create_tileset", params), params.returnPreview);
     }
     catch (error) { return bridgeToolError(error); }
   });
@@ -37,14 +37,14 @@ export function registerTileTools(server: McpServer, dispatcher: CommandDispatch
     tilesetIndex: z.number().int().min(0), confirm: z.boolean(), returnPreview: z.boolean().optional().default(false),
   }, async (params) => {
     if (!params.confirm) return confirmationError("delete_tileset");
-    try { return bridgeToolResult(await dispatcher.send("delete_tileset", params, 10000), params.returnPreview); }
+    try { return bridgeToolResult(await dispatcher.send("delete_tileset", params), params.returnPreview); }
     catch (error) { return bridgeToolError(error); }
   });
 
   server.tool("get_tile", "Gets one tile's metadata and PNG preview.", {
     tilesetIndex: z.number().int().min(0), tileIndex: z.number().int().min(0),
   }, async (params) => {
-    try { return bridgeToolResult(await dispatcher.send("get_tile", params, 10000), true); }
+    try { return bridgeToolResult(await dispatcher.send("get_tile", params), true); }
     catch (error) { return bridgeToolError(error); }
   });
 
@@ -56,7 +56,7 @@ export function registerTileTools(server: McpServer, dispatcher: CommandDispatch
     })).min(1).max(MAX_PIXELS_BATCH),
     returnPreview: z.boolean().optional().default(false),
   }, async (params) => {
-    try { return bridgeToolResult(await dispatcher.send("set_tile_pixels", params, 15000), params.returnPreview); }
+    try { return bridgeToolResult(await dispatcher.send("set_tile_pixels", params), params.returnPreview); }
     catch (error) { return bridgeToolError(error); }
   });
 
@@ -65,14 +65,14 @@ export function registerTileTools(server: McpServer, dispatcher: CommandDispatch
     parentGroup: layerName("Parent group").optional(), frameNumber: z.number().int().positive().optional(),
     returnPreview: z.boolean().optional().default(false),
   }, async (params) => {
-    try { return bridgeToolResult(await dispatcher.send("create_tilemap_layer", params, 15000), params.returnPreview); }
+    try { return bridgeToolResult(await dispatcher.send("create_tilemap_layer", params), params.returnPreview); }
     catch (error) { return bridgeToolError(error); }
   });
 
   server.tool("get_tilemap", "Reads a tilemap cel as tile indexes and flip flags without expanding it to pixels.", {
     ...tilemapSelector,
   }, async (params) => {
-    try { return bridgeToolResult(await dispatcher.send("get_tilemap", params, 10000)); }
+    try { return bridgeToolResult(await dispatcher.send("get_tilemap", params)); }
     catch (error) { return bridgeToolError(error); }
   });
 
@@ -85,7 +85,7 @@ export function registerTileTools(server: McpServer, dispatcher: CommandDispatch
     })).min(1).max(MAX_PIXELS_BATCH),
     returnPreview: z.boolean().optional().default(false),
   }, async (params) => {
-    try { return bridgeToolResult(await dispatcher.send("set_tiles", params, 15000), params.returnPreview); }
+    try { return bridgeToolResult(await dispatcher.send("set_tiles", params), params.returnPreview); }
     catch (error) { return bridgeToolError(error); }
   });
 }

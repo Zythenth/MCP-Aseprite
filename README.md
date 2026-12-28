@@ -20,7 +20,7 @@ Observar -> analisar -> editar -> inspecionar novamente -> corrigir
 - **Inspeção visual rica**: previews em PNG com escala nearest-neighbor, réguas de coordenadas e grades customizáveis.
 - **Leitura precisa de pixels**: formatos hexadecimal (`#RRGGBBAA`), RGBA, indexado e compacto otimizado para economia de tokens.
 - **Edição em lote e Undo atômico**: operações em lote agrupadas em uma única entrada de histórico de Undo.
-- **139 ferramentas MCP tipadas**: pixels, formas, referências locais, arquivos, camadas/grupos, frames/tags, cels, slices, seleções, tilesets/tilemaps, preview animado, revisão visual, análise de pixel art, tween, smear, aprovação humana, pintura ao vivo, ações direcionais e exportação para engines.
+- **140 ferramentas MCP tipadas**: pixels, formas, referências locais, arquivos, camadas/grupos, frames/tags, cels, slices, seleções, tilesets/tilemaps, preview animado, revisão visual, análise de pixel art, tween, smear, aprovação humana, pintura ao vivo, ações direcionais e exportação para engines.
 - **Estrutura nativa do Aseprite**: cels vinculados, grupos aninhados, pivôs/nine-patch, blend modes, merge/flatten e exportação avançada por tag, intervalo e camada.
 - **Cada mudança no sprite certo**: toda resposta diz de qual sprite aberto ela fala (`documentId`) e em qual versão (`revision`). Se você troca de aba, fecha o arquivo ou pinta algo no meio do caminho, a ferramenta seguinte é recusada sem alterar nada, até o agente olhar de novo. Clicar em outra camada ou em outro frame não atrapalha: a pintura continua onde o agente viu, e a resposta diz a camada e o frame.
 - **Ciclo visual incremental**: preview opcional após mutações, filmstrip, onion skin, comparação exata entre frames, checkpoints e histórico de alterações por revisão.
@@ -194,6 +194,7 @@ Se uma das partes ainda for antiga, a conexão é recusada, e `aseprite_status` 
 
 ### 3. Modo somente leitura e toolsets
 
+- `ASEPRITE_COMMAND_TIMEOUT` (padrão `8000`, em milissegundos) é o tempo de um comando pequeno. Os que preenchem, exportam ou alteram muitos pixels ganham mais tempo a partir dele.
 - `ASEPRITE_READ_ONLY=1` não registra ferramentas que alteram o sprite ou gravam arquivos. Inspeção, análise, abertura de documento e escolha de camada e frame permanecem disponíveis. O daemon também recusa os comandos que alteram ou gravam.
 - `ASEPRITE_TOOLSETS` recebe uma lista separada por vírgulas. Valores aceitos: `core`, `visual`, `editing`, `files`, `shapes`, `layers`, `frames`, `palette`, `cels`, `slices`, `selection`, `tiles`, `animation`, `pixel-art` e `review`.
 - `ASEPRITE_MCP_WORK_DIR` muda a pasta do trabalho em andamento, que é `~/.aseprite-mcp/work`. Vazia, nada é guardado em disco. A pasta tem imagens do sprite, só o seu usuário a lê, e o que fica 30 dias sem uso é apagado. Se algo não puder ser guardado, `get_live_painting_status` e `get_animation_workflow` dizem em `notKept`.
@@ -315,7 +316,7 @@ No Windows via PowerShell:
 
 ## Resumo das Ferramentas MCP
 
-O conjunto completo contém **139 ferramentas únicas**. Para reduzir o contexto enviado ao modelo, exponha somente os toolsets necessários.
+O conjunto completo contém **140 ferramentas únicas**. Para reduzir o contexto enviado ao modelo, exponha somente os toolsets necessários.
 
 ### Convenções dos parâmetros
 
@@ -330,6 +331,7 @@ O conjunto completo contém **139 ferramentas únicas**. Para reduzir o contexto
 ### Inspeção Visual e Leitura
 - `select_document`: volta para outro sprite aberto, pelo `documentId`. `aseprite_status` lista os abertos em `openDocuments`.
 - `aseprite_status`: Estado da conexão, arquivo ativo, tamanho do canvas, camada e frame selecionados e revisão atual.
+- `get_operation`: diz o que aconteceu com uma alteração que respondeu `OPERATION_UNKNOWN`, isto é, que foi enviada e ficou sem resposta porque o Aseprite estava ocupado ou a conexão caiu. O MCP pergunta sozinho por 20 segundos antes disso, e o Aseprite nunca aplica a mesma alteração duas vezes.
 - `get_sprite_info`: Estrutura hierárquica de camadas, frames, opacidades e blend modes.
 - `inspect_sprite`: Preview PNG combinado com matriz de dados de pixels.
 - `get_canvas`: Renderiza o canvas completo ou uma camada isolada como PNG.

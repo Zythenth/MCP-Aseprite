@@ -108,6 +108,8 @@ export declare const COMMAND_CONTRACTS: {
     run_together: CommandContract;
     reserve_document: CommandContract;
     release_document: CommandContract;
+    get_operation: CommandContract;
+    cancel_operation: CommandContract;
     save_sprite_copy: CommandContract;
     mark_sprite_saved: CommandContract;
     export_png: CommandContract;

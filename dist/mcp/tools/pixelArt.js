@@ -8,7 +8,7 @@ async function fetchCanvas(dispatcher, params) {
     const result = await dispatcher.send("get_canvas", {
         frameNumber: params.frameNumber,
         layerName: params.layerName,
-    }, 10_000);
+    });
     return { image: decodeBridgeCanvas(result), revision: result.revision, frameNumber: result.frameNumber, layer: result.layer };
 }
 export function registerPixelArtTools(server, dispatcher, reviews) {
@@ -77,7 +77,7 @@ export function registerPixelArtTools(server, dispatcher, reviews) {
         try {
             const target = parseHexColor(params.color);
             const targetLab = rgbToLab(target);
-            const response = await dispatcher.send("get_palette", {}, 5_000);
+            const response = await dispatcher.send("get_palette", {});
             const colors = Array.isArray(response.colors) ? response.colors : [];
             const candidates = colors
                 .map((entry) => ({ ...entry, parsed: parseHexColor(String(entry.hex)) }))
@@ -148,7 +148,7 @@ export function registerPixelArtTools(server, dispatcher, reviews) {
                 layerIndex: params.layerIndex,
                 frameNumber: params.frameNumber,
                 returnPreview: params.returnPreview,
-            }, 15_000);
+            });
             return bridgeToolResult({
                 ...result,
                 dither: { matrixSize: params.matrixSize ?? 4, amount: params.amount ?? 0.5, region: params.region },

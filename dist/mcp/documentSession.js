@@ -5,6 +5,7 @@
  * call, and the editor refuses it when another sprite is active or when somebody changed it.
  */
 import { AsyncLocalStorage } from "node:async_hooks";
+import { runOperation } from "../bridge/operations.js";
 /** Documents remembered; more than that were surely closed. */
 const MAX_REMEMBERED = 100;
 export class DocumentSession {
@@ -19,14 +20,14 @@ export class DocumentSession {
         const send = async (command, params, timeoutMs, extras) => {
             const call = this.calls.getStore();
             if (!call)
-                return dispatcher.send(command, params, timeoutMs, extras);
+                return runOperation(dispatcher, command, params ?? {}, timeoutMs, extras);
             const choosesDocument = ["new_sprite", "open_sprite", "select_document"].includes(command);
             let document;
             if (call.document && !choosesDocument && command !== "mark_sprite_saved") {
                 const { id, revision, layer, frame } = call.document;
                 document = call.changes ? { id, revision, layer, frame } : { id, revision };
             }
-            const answer = await dispatcher.send(command, params, timeoutMs, { ...extras, document });
+            const answer = await runOperation(dispatcher, command, params ?? {}, timeoutMs, { ...extras, document }, { signal: call.signal });
             if (!answer || typeof answer !== "object" || Array.isArray(answer))
                 return answer;
             const { active, ...result } = answer;
@@ -68,8 +69,8 @@ export class DocumentSession {
         return this.last;
     }
     /** Runs a tool. `document` is null for tools that only read: they are about the active sprite. */
-    async run(document, action) {
-        const call = { document, changes: document !== null };
+    async run(document, action, signal) {
+        const call = { document, changes: document !== null, signal };
         const result = await this.calls.run(call, action);
         return { result, document: call.document, userDrawing: call.userDrawing };
     }

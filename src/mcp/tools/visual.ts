@@ -96,7 +96,7 @@ export function registerVisualTools(
     {},
     async () => {
       try {
-        const result = await dispatcher.send<any>("get_sprite_info", {}, 5000);
+        const result = await dispatcher.send<any>("get_sprite_info", {});
         return {
           content: [
             {
@@ -126,7 +126,7 @@ export function registerVisualTools(
         const res = await dispatcher.send<any>("get_canvas", {
           frameNumber: params.frameNumber,
           layerName: params.layerName,
-        }, 10000);
+        });
 
         let pngBase64 = bridgeCanvasPngBase64(res);
         const scale = params.scale ?? 1;
@@ -191,7 +191,7 @@ export function registerVisualTools(
     },
     async (params) => {
       try {
-        const res = await dispatcher.send<any>("get_pixel_grid", params, 10000);
+        const res = await dispatcher.send<any>("get_pixel_grid", params);
 
         // Apply region filter fallback only for older bridges that do not return region/origin natively
         if (params.region && !res.region && !res.origin && Array.isArray(res.grid)) {
@@ -225,7 +225,7 @@ export function registerVisualTools(
     async (params) => {
       try {
         const { scale: imageScale, includePixels, ...command } = params;
-        const res = await dispatcher.send<any>("inspect_sprite", command, 10000);
+        const res = await dispatcher.send<any>("inspect_sprite", command);
 
         let pngBase64 = bridgeCanvasPngBase64(res);
         const scale = imageScale ?? 4;
@@ -289,7 +289,7 @@ export function registerVisualTools(
     },
     async (params) => {
       try {
-        const canvasRes = await dispatcher.send<any>("get_canvas", { frameNumber: params.frameNumber }, 10000);
+        const canvasRes = await dispatcher.send<any>("get_canvas", { frameNumber: params.frameNumber });
 
         const img = decodeBridgeCanvas(canvasRes);
         const preview = generatePixelGridPreview(img.data, img.width, img.height, {

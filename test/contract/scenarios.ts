@@ -321,5 +321,7 @@ export const SCENARIOS: Scenario[] = [
 
 /** Commands with a reason not to run in the shared scenarios. */
 export const OUTSIDE_SCENARIOS: Record<string, string> = {
+  get_operation: "the connection answers it; see the operations of the real editor",
+  cancel_operation: "the connection answers it; see the operations of the real editor",
   show_human_approval: "waits for a person; only the simulated editor covers it so far",
 };

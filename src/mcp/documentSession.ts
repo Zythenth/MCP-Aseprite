@@ -7,6 +7,7 @@
 
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { CommandDispatcher } from "../bridge/dispatcher.js";
+import { runOperation } from "../bridge/operations.js";
 import type { BridgeDocumentRef } from "../bridge/protocol.js";
 
 /** Documents remembered; more than that were surely closed. */
@@ -21,6 +22,8 @@ interface Call {
   document: Seen | null;
   /** A tool that changes something keeps the layer and the frame that the client knows. */
   readonly changes: boolean;
+  /** Ends when the client gives up on the request. */
+  readonly signal?: AbortSignal;
   /** The user was drawing while it ran. */
   userDrawing?: boolean;
 }
@@ -37,14 +40,14 @@ export class DocumentSession {
   constructor(dispatcher: CommandDispatcher) {
     const send: CommandDispatcher["send"] = async <T>(command: string, params?: Record<string, unknown>, timeoutMs?: number, extras?: Parameters<CommandDispatcher["send"]>[3]): Promise<T> => {
       const call = this.calls.getStore();
-      if (!call) return dispatcher.send<T>(command, params, timeoutMs, extras);
+      if (!call) return runOperation<T>(dispatcher, command, params ?? {}, timeoutMs, extras);
       const choosesDocument = ["new_sprite", "open_sprite", "select_document"].includes(command);
       let document: BridgeDocumentRef | undefined;
       if (call.document && !choosesDocument && command !== "mark_sprite_saved") {
         const { id, revision, layer, frame } = call.document;
         document = call.changes ? { id, revision, layer, frame } : { id, revision };
       }
-      const answer = await dispatcher.send<any>(command, params, timeoutMs, { ...extras, document });
+      const answer = await runOperation<any>(dispatcher, command, params ?? {}, timeoutMs, { ...extras, document }, { signal: call.signal });
       if (!answer || typeof answer !== "object" || Array.isArray(answer)) return answer;
       const { active, ...result } = answer as { documentId?: string | null; revision?: number; active?: { layer: string; layerName: string; frame: number; moved: boolean; userDrawing?: boolean } };
       if (active?.userDrawing) call.userDrawing = true;
@@ -85,8 +88,8 @@ export class DocumentSession {
   }
 
   /** Runs a tool. `document` is null for tools that only read: they are about the active sprite. */
-  public async run<T>(document: BridgeDocumentRef | null, action: () => Promise<T>): Promise<{ result: T; document: BridgeDocumentRef | null; userDrawing?: boolean }> {
-    const call: Call = { document, changes: document !== null };
+  public async run<T>(document: BridgeDocumentRef | null, action: () => Promise<T>, signal?: AbortSignal): Promise<{ result: T; document: BridgeDocumentRef | null; userDrawing?: boolean }> {
+    const call: Call = { document, changes: document !== null, signal };
     const result = await this.calls.run(call, action);
     return { result, document: call.document, userDrawing: call.userDrawing };
   }

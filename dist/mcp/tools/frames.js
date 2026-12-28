@@ -5,7 +5,7 @@ export function registerFrameTools(server, dispatcher, stateTracker) {
     // list_frames
     server.tool("list_frames", "Lists all animation frames with their frame numbers and durations in milliseconds.", {}, async () => {
         try {
-            const res = await dispatcher.send("list_frames", {}, 5000);
+            const res = await dispatcher.send("list_frames", {});
             return { content: [{ type: "text", text: JSON.stringify(res, null, 2) }] };
         }
         catch (err) {
@@ -17,7 +17,7 @@ export function registerFrameTools(server, dispatcher, stateTracker) {
         frameNumber: z.number().int().positive().describe("Frame number to select (1-indexed)"),
     }, async (params) => {
         try {
-            const res = await dispatcher.send("select_frame", params, 5000);
+            const res = await dispatcher.send("select_frame", params);
             return { content: [{ type: "text", text: JSON.stringify(res, null, 2) }] };
         }
         catch (err) {
@@ -31,7 +31,7 @@ export function registerFrameTools(server, dispatcher, stateTracker) {
         returnPreview: z.boolean().optional().default(false),
     }, async (params) => {
         try {
-            const res = await dispatcher.send("create_frame", params, 5000);
+            const res = await dispatcher.send("create_frame", params);
             return bridgeToolResult(res, params.returnPreview);
         }
         catch (err) {
@@ -44,7 +44,7 @@ export function registerFrameTools(server, dispatcher, stateTracker) {
         returnPreview: z.boolean().optional().default(false),
     }, async (params) => {
         try {
-            const res = await dispatcher.send("duplicate_frame", params, 5000);
+            const res = await dispatcher.send("duplicate_frame", params);
             return bridgeToolResult(res, params.returnPreview);
         }
         catch (err) {
@@ -60,7 +60,7 @@ export function registerFrameTools(server, dispatcher, stateTracker) {
         if (!params.confirm)
             return confirmationError("delete_frame");
         try {
-            const res = await dispatcher.send("delete_frame", params, 5000);
+            const res = await dispatcher.send("delete_frame", params);
             return bridgeToolResult(res, params.returnPreview);
         }
         catch (err) {
@@ -74,7 +74,7 @@ export function registerFrameTools(server, dispatcher, stateTracker) {
         returnPreview: z.boolean().optional().default(false),
     }, async (params) => {
         try {
-            const res = await dispatcher.send("set_frame_duration", params, 5000);
+            const res = await dispatcher.send("set_frame_duration", params);
             return bridgeToolResult(res, params.returnPreview);
         }
         catch (err) {
@@ -92,7 +92,7 @@ export function registerFrameTools(server, dispatcher, stateTracker) {
         returnPreview: z.boolean().optional().default(false),
     }, async (params) => {
         try {
-            const res = await dispatcher.send("create_tag", params, 5000);
+            const res = await dispatcher.send("create_tag", params);
             return bridgeToolResult(res, params.returnPreview);
         }
         catch (err) {
@@ -102,7 +102,7 @@ export function registerFrameTools(server, dispatcher, stateTracker) {
     // list_tags
     server.tool("list_tags", "Lists all animation tags defined in the sprite.", {}, async () => {
         try {
-            const res = await dispatcher.send("list_tags", {}, 5000);
+            const res = await dispatcher.send("list_tags", {});
             return { content: [{ type: "text", text: JSON.stringify(res, null, 2) }] };
         }
         catch (err) {
@@ -116,7 +116,7 @@ export function registerFrameTools(server, dispatcher, stateTracker) {
     }, async (params) => {
         try {
             requireBridgeCapability(stateTracker, "timelineEditing");
-            return bridgeToolResult(await dispatcher.send("move_frame", params, 15000), params.returnPreview);
+            return bridgeToolResult(await dispatcher.send("move_frame", params), params.returnPreview);
         }
         catch (error) {
             return bridgeToolError(error);
@@ -145,7 +145,7 @@ export function registerFrameTools(server, dispatcher, stateTracker) {
                 throw new Error("Range mode requires all of 'fromFrame', 'toFrame', and 'durationMs'.");
             }
             requireBridgeCapability(stateTracker, "timelineEditing");
-            return bridgeToolResult(await dispatcher.send("set_frame_durations", params, 10000), params.returnPreview);
+            return bridgeToolResult(await dispatcher.send("set_frame_durations", params), params.returnPreview);
         }
         catch (error) {
             return bridgeToolError(error);
@@ -163,7 +163,7 @@ export function registerFrameTools(server, dispatcher, stateTracker) {
     }, async (params) => {
         try {
             requireBridgeCapability(stateTracker, "timelineEditing");
-            return bridgeToolResult(await dispatcher.send("update_tag", params, 10000), params.returnPreview);
+            return bridgeToolResult(await dispatcher.send("update_tag", params), params.returnPreview);
         }
         catch (error) {
             return bridgeToolError(error);
@@ -178,7 +178,7 @@ export function registerFrameTools(server, dispatcher, stateTracker) {
             return confirmationError("delete_tag");
         try {
             requireBridgeCapability(stateTracker, "timelineEditing");
-            return bridgeToolResult(await dispatcher.send("delete_tag", params, 10000), params.returnPreview);
+            return bridgeToolResult(await dispatcher.send("delete_tag", params), params.returnPreview);
         }
         catch (error) {
             return bridgeToolError(error);

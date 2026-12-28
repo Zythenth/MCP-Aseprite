@@ -21,7 +21,7 @@ export declare class DocumentSession {
     get documentOfCall(): string | null;
     get lastDocumentId(): string | null;
     /** Runs a tool. `document` is null for tools that only read: they are about the active sprite. */
-    run<T>(document: BridgeDocumentRef | null, action: () => Promise<T>): Promise<{
+    run<T>(document: BridgeDocumentRef | null, action: () => Promise<T>, signal?: AbortSignal): Promise<{
         result: T;
         document: BridgeDocumentRef | null;
         userDrawing?: boolean;

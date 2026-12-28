@@ -28,7 +28,7 @@ function validateGrid(result) {
     return candidate.grid;
 }
 async function loadKeyGrid(dispatcher, frameNumber, layer) {
-    const result = await dispatcher.send("get_pixel_grid", { frameNumber: frameNumber, format: "hex", ...selectors(layer) }, 10_000);
+    const result = await dispatcher.send("get_pixel_grid", { frameNumber: frameNumber, format: "hex", ...selectors(layer) });
     return validateGrid(result);
 }
 /** Steps that make the frame `frameNumber`: a copy of `sourceFrame`, which has `source`, with the pixels of `grid`. */

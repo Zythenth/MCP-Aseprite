@@ -19,7 +19,7 @@ export function registerCelTools(server: McpServer, dispatcher: CommandDispatche
     ...layerSelector,
     ...frameSelector,
   }, async (params) => {
-    try { return bridgeToolResult(await dispatcher.send("get_cel", params, 5000)); }
+    try { return bridgeToolResult(await dispatcher.send("get_cel", params)); }
     catch (error) { return bridgeToolError(error); }
   });
 
@@ -33,7 +33,7 @@ export function registerCelTools(server: McpServer, dispatcher: CommandDispatche
     color: hexColor().optional().default("#00000000"),
     returnPreview: z.boolean().optional().default(false),
   }, async (params) => {
-    try { return bridgeToolResult(await dispatcher.send("create_cel", params, 10000), params.returnPreview); }
+    try { return bridgeToolResult(await dispatcher.send("create_cel", params), params.returnPreview); }
     catch (error) { return bridgeToolError(error); }
   });
 
@@ -44,7 +44,7 @@ export function registerCelTools(server: McpServer, dispatcher: CommandDispatche
     returnPreview: z.boolean().optional().default(false),
   }, async (params) => {
     if (!params.confirm) return confirmationError("delete_cel");
-    try { return bridgeToolResult(await dispatcher.send("delete_cel", params, 10000), params.returnPreview); }
+    try { return bridgeToolResult(await dispatcher.send("delete_cel", params), params.returnPreview); }
     catch (error) { return bridgeToolError(error); }
   });
 
@@ -57,7 +57,7 @@ export function registerCelTools(server: McpServer, dispatcher: CommandDispatche
     dy: z.number().int().optional(),
     returnPreview: z.boolean().optional().default(false),
   }, async (params) => {
-    try { return bridgeToolResult(await dispatcher.send("set_cel_position", params, 10000), params.returnPreview); }
+    try { return bridgeToolResult(await dispatcher.send("set_cel_position", params), params.returnPreview); }
     catch (error) { return bridgeToolError(error); }
   });
 
@@ -67,7 +67,7 @@ export function registerCelTools(server: McpServer, dispatcher: CommandDispatche
     opacity: z.number().int().min(0).max(255),
     returnPreview: z.boolean().optional().default(false),
   }, async (params) => {
-    try { return bridgeToolResult(await dispatcher.send("set_cel_opacity", params, 10000), params.returnPreview); }
+    try { return bridgeToolResult(await dispatcher.send("set_cel_opacity", params), params.returnPreview); }
     catch (error) { return bridgeToolError(error); }
   });
 
@@ -81,7 +81,7 @@ export function registerCelTools(server: McpServer, dispatcher: CommandDispatche
     replaceExisting: z.boolean().optional().default(false),
     returnPreview: z.boolean().optional().default(false),
   }, async (params) => {
-    try { return bridgeToolResult(await dispatcher.send("link_cel", params, 10000), params.returnPreview); }
+    try { return bridgeToolResult(await dispatcher.send("link_cel", params), params.returnPreview); }
     catch (error) { return bridgeToolError(error); }
   });
 
@@ -90,7 +90,7 @@ export function registerCelTools(server: McpServer, dispatcher: CommandDispatche
     ...frameSelector,
     returnPreview: z.boolean().optional().default(false),
   }, async (params) => {
-    try { return bridgeToolResult(await dispatcher.send("unlink_cel", params, 10000), params.returnPreview); }
+    try { return bridgeToolResult(await dispatcher.send("unlink_cel", params), params.returnPreview); }
     catch (error) { return bridgeToolError(error); }
   });
 
@@ -106,7 +106,7 @@ export function registerCelTools(server: McpServer, dispatcher: CommandDispatche
   }, async (params) => {
     try {
       requireBridgeCapability(state, "timelineEditing");
-      return bridgeToolResult(await dispatcher.send("copy_cel", params, 10000), params.returnPreview);
+      return bridgeToolResult(await dispatcher.send("copy_cel", params), params.returnPreview);
     } catch (error) { return bridgeToolError(error); }
   });
 
@@ -122,7 +122,7 @@ export function registerCelTools(server: McpServer, dispatcher: CommandDispatche
   }, async (params) => {
     try {
       requireBridgeCapability(state, "timelineEditing");
-      return bridgeToolResult(await dispatcher.send("move_cel", params, 10000), params.returnPreview);
+      return bridgeToolResult(await dispatcher.send("move_cel", params), params.returnPreview);
     } catch (error) { return bridgeToolError(error); }
   });
 }

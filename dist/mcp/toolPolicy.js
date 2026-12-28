@@ -58,6 +58,9 @@ export function createPolicyToolRegistrar(server, readOnly, work, documents) {
             if (problems.length > 0)
                 return failure("INVALID_PARAMS", `Invalid parameters for '${name}': ${problems.join("; ")}`, { problems });
             try {
+                // It may have waited for its turn for longer than the client did.
+                if (extra?.signal?.aborted)
+                    return failure("CANCELLED", "Nothing was done: the request was cancelled.");
                 guarded?.beforeSpriteMutation(name);
             }
             catch (error) {
@@ -75,7 +78,7 @@ export function createPolicyToolRegistrar(server, readOnly, work, documents) {
             if (ownDocument && args.documentId === undefined)
                 args = { ...args, documentId: documents.lastDocumentId ?? undefined };
             const previous = documents.lastDocumentId;
-            const { result, document, userDrawing } = await documents.run(target, () => handler(args, extra));
+            const { result, document, userDrawing } = await documents.run(target, () => handler(args, extra), extra?.signal);
             if (!result?.isError)
                 guarded?.recordSpriteMutation(name);
             work.save();

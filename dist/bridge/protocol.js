@@ -5,7 +5,6 @@
  */
 export const DEFAULT_BRIDGE_PORT = 32123;
 export const DEFAULT_BRIDGE_HOST = "127.0.0.1";
-export const DEFAULT_COMMAND_TIMEOUT_MS = 8000;
 export const BRIDGE_PROTOCOL_VERSION = "2.0.0";
 export const SHARED_BRIDGE_PROTOCOL_VERSION = "2.0.0";
 export function isBridgeProtocolCompatible(version) {
@@ -34,6 +33,9 @@ export var BridgeErrorCode;
     BridgeErrorCode["DOCUMENT_RESERVED"] = "DOCUMENT_RESERVED";
     BridgeErrorCode["EDITOR_WAITING"] = "EDITOR_WAITING";
     BridgeErrorCode["USER_DRAWING"] = "USER_DRAWING";
+    /** It was sent, and no answer says yet whether it was done. */
+    BridgeErrorCode["OPERATION_UNKNOWN"] = "OPERATION_UNKNOWN";
+    BridgeErrorCode["CANCELLED"] = "CANCELLED";
     BridgeErrorCode["NOTHING_TO_UNDO"] = "NOTHING_TO_UNDO";
     BridgeErrorCode["NOTHING_TO_REDO"] = "NOTHING_TO_REDO";
     BridgeErrorCode["STEP_OF_OTHERS"] = "STEP_OF_OTHERS";
@@ -75,6 +77,7 @@ export function isBridgeRequestMessage(msg) {
         !Array.isArray(request.params) &&
         (request.timeoutMs === undefined ||
             (Number.isSafeInteger(request.timeoutMs) && request.timeoutMs > 0)) &&
+        (request.operation === undefined || (typeof request.operation === "string" && /^[\w-]{8,64}$/.test(request.operation))) &&
         (request.document === undefined || isDocumentRef(request.document)));
 }
 export function isBridgeEventMessage(msg) {

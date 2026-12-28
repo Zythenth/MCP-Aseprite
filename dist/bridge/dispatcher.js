@@ -5,8 +5,9 @@
 import { WebSocket } from "ws";
 import { EventEmitter } from "node:events";
 import { logger } from "../logger.js";
-import { BridgeErrorCode, BridgeError, DEFAULT_COMMAND_TIMEOUT_MS, isBridgeResponseMessage, isBridgeEventMessage, } from "./protocol.js";
+import { BridgeErrorCode, BridgeError, isBridgeResponseMessage, isBridgeEventMessage, } from "./protocol.js";
 import { checkCommandParams, checkCommandResult } from "./contracts/validate.js";
+import { commandTimeout } from "./timeouts.js";
 import { MAX_BRIDGE_PAYLOAD_BYTES, MAX_PENDING_COMMANDS } from "../config.js";
 export class CommandDispatcher extends EventEmitter {
     activeSocket = null;
@@ -31,9 +32,9 @@ export class CommandDispatcher extends EventEmitter {
         const rnd = Math.random().toString(36).substring(2, 7);
         return `req_${ts}_${count}_${rnd}`;
     }
-    async send(command, params = {}, timeoutMs = DEFAULT_COMMAND_TIMEOUT_MS, { access, document, client } = {}) {
+    async send(command, params = {}, timeoutMs = commandTimeout(command, params), { access, document, client, operation } = {}) {
         if (!this.isConnected()) {
-            throw new BridgeError("Aseprite is not connected. aseprite_status says why, and what to do.", BridgeErrorCode.DISCONNECTED);
+            throw new BridgeError("Aseprite is not connected. aseprite_status says why, and what to do.", BridgeErrorCode.DISCONNECTED, { sent: false });
         }
         const problems = checkCommandParams(command, params);
         if (problems.length > 0) {
@@ -44,7 +45,7 @@ export class CommandDispatcher extends EventEmitter {
             throw new BridgeError(`Maximum pending bridge requests reached (${this.maxPendingCommands})`, BridgeErrorCode.INVALID_PARAMS, { pendingCount: this.pending.size, maxPending: this.maxPendingCommands });
         }
         const id = this.generateId();
-        const requestMessage = { id, command, params, timeoutMs, access, document, client };
+        const requestMessage = { id, command, params, timeoutMs, access, document, client, operation };
         const serialized = JSON.stringify(requestMessage);
         const payloadBytes = Buffer.byteLength(serialized, "utf-8");
         if (payloadBytes > this.maxPayloadBytes) {
@@ -53,7 +54,7 @@ export class CommandDispatcher extends EventEmitter {
         return new Promise((resolve, reject) => {
             const timer = setTimeout(() => {
                 this.pending.delete(id);
-                const timeoutError = new BridgeError(`Command '${command}' timed out after ${timeoutMs}ms. Aseprite may be busy, or have a window open that waits for a click. The command may still run: look at the sprite before trying again.`, BridgeErrorCode.TIMEOUT);
+                const timeoutError = new BridgeError(`Command '${command}' timed out after ${timeoutMs}ms. Aseprite may be busy, or have a window open that waits for a click.`, BridgeErrorCode.TIMEOUT);
                 logger.warn(`Command timeout`, { id, command, timeoutMs });
                 reject(timeoutError);
             }, timeoutMs);

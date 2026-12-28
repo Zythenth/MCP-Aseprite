@@ -27,7 +27,7 @@ function requireConnectedSprite(state: BridgeState): { spriteIdentifier: string 
 }
 
 async function refreshStatus(dispatcher: CommandDispatcher, state: BridgeState): Promise<void> {
-  const status = await dispatcher.send<any>("aseprite_status", {}, 5_000);
+  const status = await dispatcher.send<any>("aseprite_status", {});
   state.applyStatus(status, state.getClientAddress() ?? undefined);
 }
 
@@ -36,7 +36,7 @@ function textResult(value: unknown): any {
 }
 
 async function captureCanvas(dispatcher: CommandDispatcher, state: BridgeState, frameNumber?: number, layerName?: string) {
-  const result = await dispatcher.send<any>("get_canvas", { frameNumber: frameNumber, layerName }, 10_000);
+  const result = await dispatcher.send<any>("get_canvas", { frameNumber: frameNumber, layerName });
   return {
     frameNumber: result.frameNumber,
     layer: result.layer as KnownLayer | undefined,
@@ -56,7 +56,7 @@ export function registerLivePaintingTools(
   others: () => { suspended: SuspendedWork[]; notKept?: string } = () => ({ suspended: [] })
 ): void {
   /** The reservation also ends by itself, so a failure here changes nothing for this tool. */
-  const release = async (): Promise<void> => { await dispatcher.send("release_document", {}, 5_000).catch(() => undefined); };
+  const release = async (): Promise<void> => { await dispatcher.send("release_document", {}).catch(() => undefined); };
 
   server.tool(
     "start_live_painting",
@@ -116,7 +116,7 @@ export function registerLivePaintingTools(
     async (params) => {
       try {
         // Until the stage ends, or this server does, nobody else changes the sprite.
-        const { mark } = await dispatcher.send<any>("reserve_document", { seconds: STAGE_SECONDS, reason: `painting stage '${params.stage}'` }, 5_000);
+        const { mark } = await dispatcher.send<any>("reserve_document", { seconds: STAGE_SECONDS, reason: `painting stage '${params.stage}'` });
         const stage = livePainting.beginStage({ name: params.stage, description: params.description, comment: params.comment, mark });
         return textResult({ success: true, stage, recommendedDelayMs: livePainting.getSummary()!.recommendedDelayMs });
       } catch (error) {
@@ -136,7 +136,7 @@ export function registerLivePaintingTools(
     async (params) => {
       try {
         const mark = livePainting.activeMark();
-        const history = mark && await dispatcher.send<any>("get_history", { mark }, 5_000);
+        const history = mark && await dispatcher.send<any>("get_history", { mark });
         if (history) livePainting.recordHistory(history.steps);
         const captured = await captureCanvas(dispatcher, state, params.frameNumber, params.layerName);
         const stage = livePainting.completeStage(captured);
@@ -226,7 +226,7 @@ export function registerLivePaintingTools(
       try {
         const { mark } = livePainting.getLastUndoableStage();
         if (!mark) throw new Error("This stage cannot be undone: where it began is not known.");
-        const result = await dispatcher.send<any>("undo", { mark, includeOthers: params.includeOthers }, 10_000);
+        const result = await dispatcher.send<any>("undo", { mark, includeOthers: params.includeOthers });
         const undone = livePainting.confirmUndoLastStage();
         await release();
         return textResult({ success: true, undoneStage: undone, undoResult: result, livePainting: livePainting.getSummary() });

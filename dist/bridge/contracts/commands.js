@@ -202,6 +202,13 @@ export const COMMAND_CONTRACTS = {
     // While it lasts, the changes of other clients to the sprite are refused. Each change of the owner renews it.
     reserve_document: command("context", { seconds: "int!", reason: "string!" }, { success: "bool!", reason: "string!", seconds: "int!", mark: "string!" }),
     release_document: command("context", {}, { success: "bool!", released: "bool!" }),
+    // --- Operations
+    // The bridge remembers the last changes that it was asked for, by the identifier that came with them.
+    // `startedAt` is when it began to remember, in seconds.
+    get_operation: command("read", { operation: "string!" }, {
+        success: "bool!", status: "enum:unknown,running,done,failed,cancelled", result: "object", error: "object", startedAt: "int!",
+    }),
+    cancel_operation: command("read", { operation: "string!" }, { success: "bool!", status: "enum:cancelled,running,done,failed" }),
     // --- Files and dialogs
     // The server gives a temporary path, checks the copy, replaces the file and then marks the sprite as saved.
     save_sprite_copy: command("file", { filePath: "path:write!", expectedFilePath: "string" }, {

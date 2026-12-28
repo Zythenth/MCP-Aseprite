@@ -600,7 +600,7 @@ describe("batch_animation_edits Unit & Mock Tests", () => {
         capabilities: { animationBatch: true },
       });
 
-      // Invoking tool with capability should succeed and dispatch with 30000 timeout
+      // Invoking tool with capability should succeed
       const resultSuccess = await registeredToolHandler({
         operations: [
           {
@@ -613,7 +613,7 @@ describe("batch_animation_edits Unit & Mock Tests", () => {
 
       expect(resultSuccess.isError).toBeUndefined();
       expect(sentCommand).toBe("batch_animation_edits");
-      expect(sentTimeout).toBe(30000);
+      expect(sentTimeout, "the dispatcher knows how long it takes").toBeUndefined();
       expect(sentParams.operations.length).toBe(1);
     });
 

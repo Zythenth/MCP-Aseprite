@@ -91,7 +91,7 @@ function keyPoseOutputIndices(keyPoseCount, frameCount) {
     return positions;
 }
 async function inspect(dispatcher) {
-    const result = await dispatcher.send("inspect_animation", {}, 10_000);
+    const result = await dispatcher.send("inspect_animation", {});
     const tags = Array.isArray(result.tags)
         ? result.tags
         : result.tags && typeof result.tags === "object" && Object.keys(result.tags).length === 0
@@ -259,7 +259,7 @@ export function registerDirectionalActionTools(server, dispatcher, state) {
                 const frames = suppliedKeyPoses.get(direction);
                 const grids = await Promise.all(frames.map(async (frameNumber) => {
                     const pairs = await Promise.all([...layerNames].map(async ([layerId, name]) => {
-                        const result = await dispatcher.send("get_pixel_grid", { frameNumber, layerName: layerId, format: "hex" }, 10_000);
+                        const result = await dispatcher.send("get_pixel_grid", { frameNumber, layerName: layerId, format: "hex" });
                         return [layerId, validatePixelGrid(result, before.width, before.height, name)];
                     }));
                     return new Map(pairs);
@@ -355,7 +355,7 @@ export function registerDirectionalActionTools(server, dispatcher, state) {
             for (const tag of plan.tags) {
                 const playback = resolveAnimationPlayback(inspection, { tagName: tag.name });
                 const frames = await Promise.all(playback.frameNumbers.map(async (frameNumber) => {
-                    const canvas = await dispatcher.send("get_canvas", { frameNumber: frameNumber }, 10_000);
+                    const canvas = await dispatcher.send("get_canvas", { frameNumber: frameNumber });
                     return decodeBridgeCanvas(canvas);
                 }));
                 const contacts = contactsForTag(args.contacts, tag.name);

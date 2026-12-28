@@ -55,7 +55,7 @@ async function fetchFrame(
   dispatcher: CommandDispatcher,
   frameNumber: number
 ): Promise<ImageBuffer> {
-  const result = await dispatcher.send<any>("get_canvas", { frameNumber: frameNumber }, 10_000);
+  const result = await dispatcher.send<any>("get_canvas", { frameNumber: frameNumber });
   try {
     return decodeBridgeCanvas(result);
   } catch (error) {
@@ -69,7 +69,7 @@ async function getFrameContext(dispatcher: CommandDispatcher): Promise<{
   width: number;
   height: number;
 }> {
-  const info = await dispatcher.send<any>("get_sprite_info", {}, 5_000);
+  const info = await dispatcher.send<any>("get_sprite_info", {});
   const frameCount = Array.isArray(info.frames) ? info.frames.length : 0;
   if (frameCount < 1) throw new Error("The active sprite has no animation frames.");
   return {
@@ -99,7 +99,7 @@ async function fetchAnimationInspection(
   state: BridgeState
 ): Promise<AnimationInspection> {
   requireAnimationCapability(state, "animationInspection");
-  const inspection = await dispatcher.send<AnimationInspection>("inspect_animation", {}, 10_000);
+  const inspection = await dispatcher.send<AnimationInspection>("inspect_animation", {});
   if (
     !Number.isInteger(inspection.width) || !Number.isInteger(inspection.height)
     || inspection.width < 1 || inspection.height < 1
@@ -157,7 +157,7 @@ async function renderPlaybackGif(
     tagName: playback.tagName ?? undefined,
     scale,
     loop,
-  }, 30_000);
+  });
   if (typeof gif.gifBase64 !== "string" || gif.gifBase64.length === 0) throw new Error("Aseprite did not return a GIF preview.");
   const bytes = Buffer.from(gif.gifBase64, "base64");
   if (!["GIF87a", "GIF89a"].includes(bytes.subarray(0, 6).toString("ascii")) || bytes.length > MAX_GIF_PREVIEW_BYTES) {

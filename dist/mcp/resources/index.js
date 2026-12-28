@@ -3,7 +3,7 @@ export function registerMcpResources(server, dispatcher, _stateTracker) {
     // 1. aseprite://active-sprite/info
     server.resource("active-sprite-info", "aseprite://active-sprite/info", { mimeType: "application/json" }, async () => {
         try {
-            const info = await dispatcher.send("get_sprite_info", {}, 5000);
+            const info = await dispatcher.send("get_sprite_info", {});
             return {
                 contents: [
                     {
@@ -29,7 +29,7 @@ export function registerMcpResources(server, dispatcher, _stateTracker) {
     // 2. aseprite://active-sprite/palette
     server.resource("active-sprite-palette", "aseprite://active-sprite/palette", { mimeType: "application/json" }, async () => {
         try {
-            const pal = await dispatcher.send("get_palette", {}, 5000);
+            const pal = await dispatcher.send("get_palette", {});
             return {
                 contents: [
                     {
@@ -55,7 +55,7 @@ export function registerMcpResources(server, dispatcher, _stateTracker) {
     // 3. aseprite://active-sprite/preview
     server.resource("active-sprite-preview", "aseprite://active-sprite/preview", { mimeType: "image/png" }, async () => {
         try {
-            const canvas = await dispatcher.send("get_canvas", {}, 10000);
+            const canvas = await dispatcher.send("get_canvas", {});
             return {
                 contents: [
                     {

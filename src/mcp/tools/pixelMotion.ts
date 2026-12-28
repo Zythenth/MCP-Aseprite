@@ -36,7 +36,7 @@ function validateGrid(result: unknown): PixelGrid {
 }
 
 async function loadKeyGrid(dispatcher: CommandDispatcher, frameNumber: number, layer: LayerSelector): Promise<PixelGrid> {
-  const result = await dispatcher.send<unknown>("get_pixel_grid", { frameNumber: frameNumber, format: "hex", ...selectors(layer) }, 10_000);
+  const result = await dispatcher.send<unknown>("get_pixel_grid", { frameNumber: frameNumber, format: "hex", ...selectors(layer) });
   return validateGrid(result);
 }
 

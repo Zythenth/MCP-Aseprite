@@ -76,7 +76,7 @@ export function registerBatchExportTools(server, dispatcher) {
                     await fs.promises.mkdir(folder, { recursive: true });
                     const target = { path: validateExportPngPath(outputPath, args.overwrite, roots, true, projectRoot), overwrite: args.overwrite };
                     const [exported] = await exportFromEditor(dispatcher, [{
-                            command: "export_file", target, timeoutMs: 60_000,
+                            command: "export_file", target,
                             params: { filePath: sourcePath, format: args.format, scale, columns: args.columns, spacing: args.spacing },
                         }]);
                     outputs.push({ sourcePath, outputPath: target.path, scale, frames: exported.frames });

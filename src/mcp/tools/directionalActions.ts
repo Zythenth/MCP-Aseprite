@@ -103,7 +103,7 @@ function keyPoseOutputIndices(keyPoseCount: number, frameCount: number): number[
 }
 
 async function inspect(dispatcher: CommandDispatcher): Promise<AnimationInspection> {
-  const result = await dispatcher.send<AnimationInspection>("inspect_animation", {}, 10_000);
+  const result = await dispatcher.send<AnimationInspection>("inspect_animation", {});
   const tags = Array.isArray(result.tags)
     ? result.tags
     : result.tags && typeof result.tags === "object" && Object.keys(result.tags).length === 0
@@ -283,7 +283,7 @@ export function registerDirectionalActionTools(server: McpServer, dispatcher: Co
           const frames = suppliedKeyPoses.get(direction)!;
           const grids = await Promise.all(frames.map(async (frameNumber) => {
             const pairs = await Promise.all([...layerNames].map(async ([layerId, name]) => {
-              const result = await dispatcher.send("get_pixel_grid", { frameNumber, layerName: layerId, format: "hex" }, 10_000);
+              const result = await dispatcher.send("get_pixel_grid", { frameNumber, layerName: layerId, format: "hex" });
               return [layerId, validatePixelGrid(result, before.width, before.height, name)] as const;
             }));
             return new Map<string, PixelGrid>(pairs);
@@ -384,7 +384,7 @@ export function registerDirectionalActionTools(server: McpServer, dispatcher: Co
         for (const tag of plan.tags) {
           const playback = resolveAnimationPlayback(inspection, { tagName: tag.name });
           const frames = await Promise.all(playback.frameNumbers.map(async (frameNumber) => {
-            const canvas = await dispatcher.send<any>("get_canvas", { frameNumber: frameNumber }, 10_000);
+            const canvas = await dispatcher.send<any>("get_canvas", { frameNumber: frameNumber });
             return decodeBridgeCanvas(canvas);
           }));
           const contacts = contactsForTag(args.contacts, tag.name);

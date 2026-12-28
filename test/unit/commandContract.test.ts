@@ -34,6 +34,7 @@ async function runExamples(harness: TestHarness, call: (name: string, args?: Rec
   writeMockFile(harness.file("in/art.aseprite"), { width: 8, height: 8, frames: 1 });
   await call("new_sprite", { width: 16, height: 16 });
   await call("set_pixel", { x: 4, y: 4, color: "#FF0000FF" });
+  await call("get_operation", { operationId: "not-one-of-mine" });
   await call("create_frame");
   await call("batch_animation_edits", { operations: [{ op: "set_pixels", frameNumber: 2, pixels: [{ x: 8, y: 4, color: "#FF0000FF" }] }] });
   await call("create_smear_frame", { fromFrame: 1, toFrame: 2 });

@@ -1,0 +1,23 @@
+import { COMMAND_TIMEOUT_MS, MAX_COMMAND_TIMEOUT_MS } from "../config.js";
+import { contractOf } from "./contracts/commands.js";
+/** How many times the timeout of a small command each kind of work may take. */
+const FACTOR = {
+    read: 1, context: 1, paint: 1, structure: 1, history: 1, fill: 2, document: 2, composite: 4, file: 8,
+};
+/** They go through the pixels of every frame, or wait for a file. */
+const SLOW_READS = new Map([["render_animation_gif", 8], ["get_canvas", 2], ["load_reference_image", 2], ["inspect_animation", 2]]);
+const MS_PER_ITEM = 0.2;
+/** Pixels, points, tiles and steps, also the ones inside of steps. */
+function itemsIn(value) {
+    if (Array.isArray(value))
+        return value.length + (typeof value[0] === "object" ? value.reduce((total, item) => total + itemsIn(item), 0) : 0);
+    if (value === null || typeof value !== "object")
+        return 0;
+    return Object.values(value).reduce((total, item) => total + itemsIn(item), 0);
+}
+/** How long to wait for a command, from what it has to do. ASEPRITE_COMMAND_TIMEOUT is for the small ones. */
+export function commandTimeout(command, params = {}, base = COMMAND_TIMEOUT_MS) {
+    const factor = SLOW_READS.get(command) ?? FACTOR[contractOf(command)?.access ?? "read"];
+    return Math.min(MAX_COMMAND_TIMEOUT_MS, Math.round(base * factor + itemsIn(params) * MS_PER_ITEM));
+}
+//# sourceMappingURL=timeouts.js.map

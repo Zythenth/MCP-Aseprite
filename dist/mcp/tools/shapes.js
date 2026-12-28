@@ -16,7 +16,7 @@ export function registerShapeTools(server, dispatcher, stateTracker) {
         returnPreview: z.boolean().optional().default(false),
     }, async (params) => {
         try {
-            const res = await dispatcher.send("draw_line", params, 10000);
+            const res = await dispatcher.send("draw_line", params);
             return bridgeToolResult(res, params.returnPreview ?? false);
         }
         catch (err) {
@@ -37,7 +37,7 @@ export function registerShapeTools(server, dispatcher, stateTracker) {
         returnPreview: z.boolean().optional().default(false),
     }, async (params) => {
         try {
-            const res = await dispatcher.send("draw_rectangle", params, 10000);
+            const res = await dispatcher.send("draw_rectangle", params);
             return bridgeToolResult(res, params.returnPreview ?? false);
         }
         catch (err) {
@@ -58,7 +58,7 @@ export function registerShapeTools(server, dispatcher, stateTracker) {
         returnPreview: z.boolean().optional().default(false),
     }, async (params) => {
         try {
-            const res = await dispatcher.send("draw_ellipse", params, 10000);
+            const res = await dispatcher.send("draw_ellipse", params);
             return bridgeToolResult(res, params.returnPreview ?? false);
         }
         catch (err) {
@@ -77,7 +77,7 @@ export function registerShapeTools(server, dispatcher, stateTracker) {
         returnPreview: z.boolean().optional().default(false),
     }, async (params) => {
         try {
-            const res = await dispatcher.send("flood_fill", params, 15000);
+            const res = await dispatcher.send("flood_fill", params);
             return bridgeToolResult(res, params.returnPreview ?? false);
         }
         catch (err) {
@@ -94,7 +94,7 @@ export function registerShapeTools(server, dispatcher, stateTracker) {
         returnPreview: z.boolean().optional().default(false),
     }, async (params) => {
         try {
-            const res = await dispatcher.send("replace_color", params, 15000);
+            const res = await dispatcher.send("replace_color", params);
             return bridgeToolResult(res, params.returnPreview ?? false);
         }
         catch (err) {
@@ -107,7 +107,7 @@ export function registerShapeTools(server, dispatcher, stateTracker) {
         sinceRevision: z.number().int().nonnegative().describe("Base revision to diff against"),
     }, async (params) => {
         try {
-            const res = await dispatcher.send("get_changes_since", { ...params, sessionId: stateTracker.getSessionId() }, 10000);
+            const res = await dispatcher.send("get_changes_since", { ...params, sessionId: stateTracker.getSessionId() });
             if (res.resyncRequired === false &&
                 res.gap === false &&
                 res.fullRefreshRequired !== true &&

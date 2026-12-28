@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { expectedExtensionBuild, ownBuild, type BuildInfo } from "../../bridge/build.js";
 import { CommandDispatcher } from "../../bridge/dispatcher.js";
@@ -5,6 +6,7 @@ import { BridgeError, BridgeErrorCode, type AsepriteStatusResult } from "../../b
 import { BridgeState } from "../../bridge/state.js";
 import { config } from "../../config.js";
 import { logger } from "../../logger.js";
+import { bridgeToolError, bridgeToolResult } from "./common.js";
 
 const textResult = (value: unknown, isError = false) => ({ content: [{ type: "text" as const, text: JSON.stringify(value, null, 2) }], ...(isError ? { isError } : {}) });
 const named = (build: BuildInfo | null) => (build ? `${build.version} (${build.build})` : "unknown");
@@ -32,6 +34,18 @@ function describeParts(state: BridgeState): Record<string, unknown> {
 
 export function registerStatusTool(server: McpServer, dispatcher: CommandDispatcher, state: BridgeState): void {
   server.tool(
+    "get_operation",
+    "Tells what became of a change that answered OPERATION_UNKNOWN: done, failed, cancelled, running or unknown.",
+    { operationId: z.string().min(8).max(64) },
+    async ({ operationId }) => {
+      try {
+        const { startedAt: _startedAt, ...operation } = await dispatcher.send<any>("get_operation", { operation: operationId });
+        return bridgeToolResult(operation);
+      } catch (error) { return bridgeToolError(error); }
+    }
+  );
+
+  server.tool(
     "aseprite_status",
     "Returns connection status with Aseprite, open document details, dimensions, color mode, layers, frames, active layer/frame, and revision. Without a connection, it says why and what to do.",
     {},
@@ -45,7 +59,7 @@ export function registerStatusTool(server: McpServer, dispatcher: CommandDispatc
       }
 
       try {
-        const result = await dispatcher.send<AsepriteStatusResult>("aseprite_status", {}, 5000);
+        const result = await dispatcher.send<AsepriteStatusResult>("aseprite_status", {});
         state.applyStatus(result, state.getClientAddress() ?? undefined);
         const { waitingFor, ...status } = result as AsepriteStatusResult & { waitingFor?: string };
         return textResult({ ...status, ...(waitingFor ? notAnswering(`Aseprite has a window open that waits for a click, since '${waitingFor}'. Nothing can be changed until the user answers it.`) : {}), ...describeParts(state) });

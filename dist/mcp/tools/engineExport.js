@@ -53,14 +53,14 @@ export function registerEngineExportTools(server, dispatcher, state) {
             const projectRoot = resolveProjectRoot(undefined, roots);
             const outputDirectory = validateDirectoryPath(args.outputDirectory, roots, true, projectRoot);
             const baseName = fileStem(args.baseName);
-            const inspection = await dispatcher.send("inspect_animation", {}, 10_000);
+            const inspection = await dispatcher.send("inspect_animation", {});
             if (!inspection.frames.length)
                 throw new Error("The active sprite has no frames.");
             for (const event of args.events) {
                 if (!inspection.frames.some((frame) => frame.frameNumber === event.frameNumber))
                     throw new Error(`Event '${event.name}' targets missing frame ${event.frameNumber}.`);
             }
-            const slicesResult = await dispatcher.send("list_slices", {}, 10_000);
+            const slicesResult = await dispatcher.send("list_slices", {});
             const slices = slicesResult.slices ?? [];
             const requestedPivot = args.pivotSliceName
                 ? slices.find((slice) => slice.name === args.pivotSliceName)
@@ -93,7 +93,7 @@ export function registerEngineExportTools(server, dispatcher, state) {
                     fallbackSpritesheet: { path: pngPath, columns, frameWidth: inspection.width * args.scale, frameHeight: inspection.height * args.scale },
                 },
             };
-            const [exported] = await exportFromEditor(dispatcher, [{ command: "export_sprite_sheet", target: { path: pngPath, overwrite: args.overwrite }, timeoutMs: 60_000, params: {
+            const [exported] = await exportFromEditor(dispatcher, [{ command: "export_sprite_sheet", target: { path: pngPath, overwrite: args.overwrite }, params: {
                         frameNumbers: inspection.frames.map((frame) => frame.frameNumber),
                         layout: "grid",
                         columns,

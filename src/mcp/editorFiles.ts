@@ -9,7 +9,6 @@ export interface EditorExport {
   command: ExportCommand;
   params: Record<string, unknown>;
   target: WriteTarget;
-  timeoutMs: number;
 }
 
 /**
@@ -26,7 +25,7 @@ export async function exportFromEditor(
     async (temporaries) => {
       const results: Array<Record<string, any>> = [];
       for (const [index, item] of exports.entries()) {
-        results.push(await dispatcher.send<any>(item.command, { ...item.params, outputPath: temporaries[index] }, item.timeoutMs));
+        results.push(await dispatcher.send<any>(item.command, { ...item.params, outputPath: temporaries[index] }));
       }
       for (const [index, { text }] of texts.entries()) fs.writeFileSync(temporaries[exports.length + index], text, "utf8");
       return results;
@@ -57,7 +56,7 @@ export async function saveActiveSprite(
 ): Promise<SavedSprite> {
   const { result: copy, files } = await writeFilesSafely(
     [target],
-    ([temporary]) => dispatcher.send<any>("save_sprite_copy", { filePath: temporary, expectedFilePath: current?.filename }, 60_000),
+    ([temporary]) => dispatcher.send<any>("save_sprite_copy", { filePath: temporary, expectedFilePath: current?.filename }),
     (result) => ({ width: result.width, height: result.height, frames: isImage(target.path) ? undefined : result.frames })
   );
   const filename = current?.filename ?? target.path;
@@ -65,7 +64,7 @@ export async function saveActiveSprite(
   try {
     const marked = await dispatcher.send<any>("mark_sprite_saved", {
       filePath: filename, documentId: copy.documentId, expectedRevision: copy.revision,
-    }, 15_000);
+    });
     return {
       ...saved, isModified: marked.isModified, revision: marked.revision,
       message: `Saved sprite to ${target.path}`,

@@ -9,7 +9,6 @@ import { logger } from "../logger.js";
 import {
   BridgeErrorCode,
   BridgeError,
-  DEFAULT_COMMAND_TIMEOUT_MS,
   isBridgeResponseMessage,
   isBridgeEventMessage,
   type BridgeEventMessage,
@@ -17,6 +16,7 @@ import {
   type BridgeResponseMessage,
 } from "./protocol.js";
 import { checkCommandParams, checkCommandResult } from "./contracts/validate.js";
+import { commandTimeout } from "./timeouts.js";
 import { MAX_BRIDGE_PAYLOAD_BYTES, MAX_PENDING_COMMANDS } from "../config.js";
 
 interface DeferredRequest<T> {
@@ -65,13 +65,14 @@ export class CommandDispatcher extends EventEmitter {
   public async send<T = unknown>(
     command: string,
     params: Record<string, unknown> = {},
-    timeoutMs: number = DEFAULT_COMMAND_TIMEOUT_MS,
-    { access, document, client }: Pick<BridgeRequestMessage, "access" | "document" | "client"> = {}
+    timeoutMs: number = commandTimeout(command, params),
+    { access, document, client, operation }: Pick<BridgeRequestMessage, "access" | "document" | "client" | "operation"> = {}
   ): Promise<T> {
     if (!this.isConnected()) {
       throw new BridgeError(
         "Aseprite is not connected. aseprite_status says why, and what to do.",
-        BridgeErrorCode.DISCONNECTED
+        BridgeErrorCode.DISCONNECTED,
+        { sent: false }
       );
     }
 
@@ -90,7 +91,7 @@ export class CommandDispatcher extends EventEmitter {
     }
 
     const id = this.generateId();
-    const requestMessage: BridgeRequestMessage = { id, command, params, timeoutMs, access, document, client };
+    const requestMessage: BridgeRequestMessage = { id, command, params, timeoutMs, access, document, client, operation };
     const serialized = JSON.stringify(requestMessage);
     const payloadBytes = Buffer.byteLength(serialized, "utf-8");
 
@@ -106,7 +107,7 @@ export class CommandDispatcher extends EventEmitter {
       const timer = setTimeout(() => {
         this.pending.delete(id);
         const timeoutError = new BridgeError(
-          `Command '${command}' timed out after ${timeoutMs}ms. Aseprite may be busy, or have a window open that waits for a click. The command may still run: look at the sprite before trying again.`,
+          `Command '${command}' timed out after ${timeoutMs}ms. Aseprite may be busy, or have a window open that waits for a click.`,
           BridgeErrorCode.TIMEOUT
         );
         logger.warn(`Command timeout`, { id, command, timeoutMs });

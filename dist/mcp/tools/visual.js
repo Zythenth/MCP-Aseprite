@@ -70,7 +70,7 @@ export function registerVisualTools(server, dispatcher) {
     // 1. get_sprite_info
     server.tool("get_sprite_info", "Returns complete structural information about the active sprite, including dimensions, color mode, layers hierarchy, animation frames, active layer/frame, and revision.", {}, async () => {
         try {
-            const result = await dispatcher.send("get_sprite_info", {}, 5000);
+            const result = await dispatcher.send("get_sprite_info", {});
             return {
                 content: [
                     {
@@ -95,7 +95,7 @@ export function registerVisualTools(server, dispatcher) {
             const res = await dispatcher.send("get_canvas", {
                 frameNumber: params.frameNumber,
                 layerName: params.layerName,
-            }, 10000);
+            });
             let pngBase64 = bridgeCanvasPngBase64(res);
             const scale = params.scale ?? 1;
             const useCheckerboard = params.checkerboard ?? false;
@@ -153,7 +153,7 @@ export function registerVisualTools(server, dispatcher) {
         }).optional().describe("Optional sub-region of pixels to inspect"),
     }, async (params) => {
         try {
-            const res = await dispatcher.send("get_pixel_grid", params, 10000);
+            const res = await dispatcher.send("get_pixel_grid", params);
             // Apply region filter fallback only for older bridges that do not return region/origin natively
             if (params.region && !res.region && !res.origin && Array.isArray(res.grid)) {
                 applyLegacyRegionFallback(res, params.region);
@@ -180,7 +180,7 @@ export function registerVisualTools(server, dispatcher) {
     }, async (params) => {
         try {
             const { scale: imageScale, includePixels, ...command } = params;
-            const res = await dispatcher.send("inspect_sprite", command, 10000);
+            const res = await dispatcher.send("inspect_sprite", command);
             let pngBase64 = bridgeCanvasPngBase64(res);
             const scale = imageScale ?? 4;
             if (scale > 1) {
@@ -236,7 +236,7 @@ export function registerVisualTools(server, dispatcher) {
         })).optional().describe("List of specific pixel coordinates to highlight with cyan outline"),
     }, async (params) => {
         try {
-            const canvasRes = await dispatcher.send("get_canvas", { frameNumber: params.frameNumber }, 10000);
+            const canvasRes = await dispatcher.send("get_canvas", { frameNumber: params.frameNumber });
             const img = decodeBridgeCanvas(canvasRes);
             const preview = generatePixelGridPreview(img.data, img.width, img.height, {
                 scale: params.scale,

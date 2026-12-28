@@ -4,7 +4,6 @@ export declare const DEFAULT_PORT = 32123;
 export declare const DEFAULT_WS_PORT = 32123;
 export declare const DEFAULT_HOST = "127.0.0.1";
 export declare const DEFAULT_COMMAND_TIMEOUT_MS = 8000;
-export declare const HEAVY_COMMAND_TIMEOUT_MS = 15000;
 export declare const WS_HEARTBEAT_INTERVAL_MS = 15000;
 export declare const WS_HEARTBEAT_TIMEOUT_MS = 30000;
 export declare const DEFAULT_SCALE = 8;
@@ -80,7 +79,6 @@ export declare const config: {
     readonly port: number;
     readonly host: string;
     readonly commandTimeoutMs: number;
-    readonly heavyCommandTimeoutMs: 15000;
     readonly remoteMode: boolean;
     readonly remotePeers: string[];
     readonly readOnly: boolean;

@@ -5,7 +5,6 @@
  */
 export declare const DEFAULT_BRIDGE_PORT = 32123;
 export declare const DEFAULT_BRIDGE_HOST = "127.0.0.1";
-export declare const DEFAULT_COMMAND_TIMEOUT_MS = 8000;
 export declare const BRIDGE_PROTOCOL_VERSION = "2.0.0";
 export declare const SHARED_BRIDGE_PROTOCOL_VERSION = "2.0.0";
 export declare function isBridgeProtocolCompatible(version: unknown): version is string;
@@ -27,6 +26,9 @@ export declare enum BridgeErrorCode {
     DOCUMENT_RESERVED = "DOCUMENT_RESERVED",
     EDITOR_WAITING = "EDITOR_WAITING",
     USER_DRAWING = "USER_DRAWING",
+    /** It was sent, and no answer says yet whether it was done. */
+    OPERATION_UNKNOWN = "OPERATION_UNKNOWN",
+    CANCELLED = "CANCELLED",
     NOTHING_TO_UNDO = "NOTHING_TO_UNDO",
     NOTHING_TO_REDO = "NOTHING_TO_REDO",
     STEP_OF_OTHERS = "STEP_OF_OTHERS",
@@ -60,6 +62,8 @@ export interface BridgeRequestMessage {
     client?: string;
     /** Commands that change something are refused without it. See needsDocument. */
     document?: BridgeDocumentRef;
+    /** The same change is never made twice with the same one, and get_operation tells what became of it. */
+    operation?: string;
 }
 export interface BridgeResponseError {
     code: string;

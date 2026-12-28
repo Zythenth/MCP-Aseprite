@@ -20,6 +20,9 @@ export interface MockClientOptions {
 }
 
 export class MockClient {
+  /** What became of the changes asked for, as the bridge remembers it. */
+  private readonly operations = new Map<string, { client: string; status: "done" | "failed" | "cancelled"; result?: unknown; error?: BridgeResponseMessage["error"] }>();
+  private readonly startedAt = Math.floor(Date.now() / 1000);
   private engine: MockAsepriteEngine;
   private ws: WebSocket | null = null;
   private host: string;
@@ -219,6 +222,21 @@ export class MockClient {
     }
 
     let response: BridgeResponseMessage;
+    const { operation, client = "daemon" } = msg;
+    const known = this.operations.get(operation ?? String(msg.params?.operation));
+    if (msg.command === "get_operation" || msg.command === "cancel_operation") {
+      const mine = known?.client === client ? known : undefined;
+      if (msg.command === "cancel_operation" && !mine) this.operations.set(String(msg.params.operation), { client, status: "cancelled" });
+      const { client: _client, ...told } = mine ?? { client, status: msg.command === "get_operation" ? "unknown" as const : "cancelled" as const };
+      const result = msg.command === "get_operation" ? { ...told, startedAt: this.startedAt } : { status: told.status };
+      this.ws?.send(JSON.stringify({ id: msg.id, success: true, result: { success: true, ...result, documentId: this.engine.getStatus().documentId, revision: this.engine.getStatus().revision } }));
+      return;
+    }
+    if (operation && known) {
+      const error = known.error ?? { code: "CANCELLED", message: "Nothing was done: the request was cancelled." };
+      this.ws?.send(JSON.stringify(known.status === "done" ? { id: msg.id, success: true, result: known.result } : { id: msg.id, success: false, error }));
+      return;
+    }
     try {
       this.engine.requireDocument(msg.command, msg.params ?? {}, msg.document, msg.client);
       const result = this.engine.runFor(msg.command, msg.params ?? {}, msg.document);
@@ -238,6 +256,7 @@ export class MockClient {
       };
     }
 
+    if (operation) this.operations.set(operation, { client, status: response.success ? "done" : "failed", result: response.result, error: response.error });
     this.report();
     if (this.ws && this.ws.readyState === WebSocket.OPEN) {
       this.ws.send(JSON.stringify(response));

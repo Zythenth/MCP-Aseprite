@@ -10,7 +10,7 @@ export function isSameLayer(known, other) {
 }
 /** The layer as it is in the sprite now. */
 export async function findLayer(dispatcher, wanted) {
-    const { layers } = await dispatcher.send("list_layers", {}, 5_000);
+    const { layers } = await dispatcher.send("list_layers", {});
     const name = typeof wanted === "string" ? wanted : wanted.name;
     const identifier = typeof wanted === "string" ? wanted : wanted.layerId;
     const named = layers.filter((layer) => layer.name === name);

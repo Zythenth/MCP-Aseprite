@@ -30,7 +30,7 @@ function scaledImage(image, scale) {
     return { width: scaled.width, height: scaled.height, data: scaled.data };
 }
 async function fetchFrame(dispatcher, frameNumber) {
-    const result = await dispatcher.send("get_canvas", { frameNumber: frameNumber }, 10_000);
+    const result = await dispatcher.send("get_canvas", { frameNumber: frameNumber });
     try {
         return decodeBridgeCanvas(result);
     }
@@ -39,7 +39,7 @@ async function fetchFrame(dispatcher, frameNumber) {
     }
 }
 async function getFrameContext(dispatcher) {
-    const info = await dispatcher.send("get_sprite_info", {}, 5_000);
+    const info = await dispatcher.send("get_sprite_info", {});
     const frameCount = Array.isArray(info.frames) ? info.frames.length : 0;
     if (frameCount < 1)
         throw new Error("The active sprite has no animation frames.");
@@ -64,7 +64,7 @@ function requireAnimationCapability(state, name) {
 }
 async function fetchAnimationInspection(dispatcher, state) {
     requireAnimationCapability(state, "animationInspection");
-    const inspection = await dispatcher.send("inspect_animation", {}, 10_000);
+    const inspection = await dispatcher.send("inspect_animation", {});
     if (!Number.isInteger(inspection.width) || !Number.isInteger(inspection.height)
         || inspection.width < 1 || inspection.height < 1
         || !Array.isArray(inspection.frames) || !Array.isArray(inspection.tags) || !Array.isArray(inspection.layers)) {
@@ -109,7 +109,7 @@ async function renderPlaybackGif(dispatcher, playback, scale, loop) {
         tagName: playback.tagName ?? undefined,
         scale,
         loop,
-    }, 30_000);
+    });
     if (typeof gif.gifBase64 !== "string" || gif.gifBase64.length === 0)
         throw new Error("Aseprite did not return a GIF preview.");
     const bytes = Buffer.from(gif.gifBase64, "base64");

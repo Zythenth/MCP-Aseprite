@@ -40,7 +40,7 @@ export function requireBridgeCapability(state, capability) {
 /** All of them or none, as one step of undo, and with nobody else in between. */
 export async function runTogether(dispatcher, label, steps) {
     try {
-        return await dispatcher.send("run_together", { label, steps }, 60_000);
+        return await dispatcher.send("run_together", { label, steps });
     }
     catch (error) {
         if (error.details?.maxPayloadBytes === undefined)

@@ -26,7 +26,7 @@ export function registerEditingTools(server, dispatcher) {
     }, async (params) => {
         try {
             const { previewScale, ...command } = params;
-            const res = await dispatcher.send("set_pixels", command, 15000);
+            const res = await dispatcher.send("set_pixels", command);
             const content = [];
             // If preview was requested and returned
             const returnedPreview = params.returnPreview ? bridgePreviewPngBase64(res) : undefined;
@@ -76,7 +76,7 @@ export function registerEditingTools(server, dispatcher) {
         returnPreview: z.boolean().optional().default(false).describe("When true, returns updated preview image"),
     }, async (params) => {
         try {
-            const res = await dispatcher.send("set_pixel", params, 10000);
+            const res = await dispatcher.send("set_pixel", params);
             const content = [];
             const returnedPreview = params.returnPreview ? bridgePreviewPngBase64(res) : undefined;
             if (returnedPreview) {
@@ -119,7 +119,7 @@ export function registerEditingTools(server, dispatcher) {
         returnPreview: z.boolean().optional().default(false).describe("When true, returns updated preview image"),
     }, async (params) => {
         try {
-            const res = await dispatcher.send("erase_pixels", { ...params, pixels: undefined, points: params.pixels }, 10000);
+            const res = await dispatcher.send("erase_pixels", { ...params, pixels: undefined, points: params.pixels });
             const content = [];
             const returnedPreview = params.returnPreview ? bridgePreviewPngBase64(res) : undefined;
             if (returnedPreview) {
@@ -153,7 +153,7 @@ export function registerEditingTools(server, dispatcher) {
     // 4. undo
     server.tool("undo", "Undoes your last changes to the sprite, one step for each tool call. Refuses, and undoes nothing, when a step is of the user or of another conversation.", historyParameters("undo"), async (params) => {
         try {
-            return bridgeToolResult(await dispatcher.send("undo", params, 5000), params.returnPreview);
+            return bridgeToolResult(await dispatcher.send("undo", params), params.returnPreview);
         }
         catch (error) {
             return bridgeToolError(error);
@@ -162,7 +162,7 @@ export function registerEditingTools(server, dispatcher) {
     // 5. redo
     server.tool("redo", "Redoes the steps that you undid last. Refuses when the user undid them.", historyParameters("redo"), async (params) => {
         try {
-            return bridgeToolResult(await dispatcher.send("redo", params, 5000), params.returnPreview);
+            return bridgeToolResult(await dispatcher.send("redo", params), params.returnPreview);
         }
         catch (error) {
             return bridgeToolError(error);

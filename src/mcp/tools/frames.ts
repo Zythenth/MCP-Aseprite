@@ -18,7 +18,7 @@ export function registerFrameTools(
     {},
     async () => {
       try {
-        const res = await dispatcher.send<any>("list_frames", {}, 5000);
+        const res = await dispatcher.send<any>("list_frames", {});
         return { content: [{ type: "text" as const, text: JSON.stringify(res, null, 2) }] };
       } catch (err: any) {
         return bridgeToolError(err);
@@ -35,7 +35,7 @@ export function registerFrameTools(
     },
     async (params) => {
       try {
-        const res = await dispatcher.send<any>("select_frame", params, 5000);
+        const res = await dispatcher.send<any>("select_frame", params);
         return { content: [{ type: "text" as const, text: JSON.stringify(res, null, 2) }] };
       } catch (err: any) {
         return bridgeToolError(err);
@@ -54,7 +54,7 @@ export function registerFrameTools(
     },
     async (params) => {
       try {
-        const res = await dispatcher.send<any>("create_frame", params, 5000);
+        const res = await dispatcher.send<any>("create_frame", params);
         return bridgeToolResult(res, params.returnPreview);
       } catch (err: any) {
         return bridgeToolError(err);
@@ -72,7 +72,7 @@ export function registerFrameTools(
     },
     async (params) => {
       try {
-        const res = await dispatcher.send<any>("duplicate_frame", params, 5000);
+        const res = await dispatcher.send<any>("duplicate_frame", params);
         return bridgeToolResult(res, params.returnPreview);
       } catch (err: any) {
         return bridgeToolError(err);
@@ -92,7 +92,7 @@ export function registerFrameTools(
     async (params) => {
       if (!params.confirm) return confirmationError("delete_frame");
       try {
-        const res = await dispatcher.send<any>("delete_frame", params, 5000);
+        const res = await dispatcher.send<any>("delete_frame", params);
         return bridgeToolResult(res, params.returnPreview);
       } catch (err: any) {
         return bridgeToolError(err);
@@ -111,7 +111,7 @@ export function registerFrameTools(
     },
     async (params) => {
       try {
-        const res = await dispatcher.send<any>("set_frame_duration", params, 5000);
+        const res = await dispatcher.send<any>("set_frame_duration", params);
         return bridgeToolResult(res, params.returnPreview);
       } catch (err: any) {
         return bridgeToolError(err);
@@ -134,7 +134,7 @@ export function registerFrameTools(
     },
     async (params) => {
       try {
-        const res = await dispatcher.send<any>("create_tag", params, 5000);
+        const res = await dispatcher.send<any>("create_tag", params);
         return bridgeToolResult(res, params.returnPreview);
       } catch (err: any) {
         return bridgeToolError(err);
@@ -149,7 +149,7 @@ export function registerFrameTools(
     {},
     async () => {
       try {
-        const res = await dispatcher.send<any>("list_tags", {}, 5000);
+        const res = await dispatcher.send<any>("list_tags", {});
         return { content: [{ type: "text" as const, text: JSON.stringify(res, null, 2) }] };
       } catch (err: any) {
         return bridgeToolError(err);
@@ -168,7 +168,7 @@ export function registerFrameTools(
     async (params) => {
       try {
         requireBridgeCapability(stateTracker, "timelineEditing");
-        return bridgeToolResult(await dispatcher.send("move_frame", params, 15000), params.returnPreview);
+        return bridgeToolResult(await dispatcher.send("move_frame", params), params.returnPreview);
       } catch (error) { return bridgeToolError(error); }
     }
   );
@@ -200,7 +200,7 @@ export function registerFrameTools(
           throw new Error("Range mode requires all of 'fromFrame', 'toFrame', and 'durationMs'.");
         }
         requireBridgeCapability(stateTracker, "timelineEditing");
-        return bridgeToolResult(await dispatcher.send("set_frame_durations", params, 10000), params.returnPreview);
+        return bridgeToolResult(await dispatcher.send("set_frame_durations", params), params.returnPreview);
       } catch (error) { return bridgeToolError(error); }
     }
   );
@@ -221,7 +221,7 @@ export function registerFrameTools(
     async (params) => {
       try {
         requireBridgeCapability(stateTracker, "timelineEditing");
-        return bridgeToolResult(await dispatcher.send("update_tag", params, 10000), params.returnPreview);
+        return bridgeToolResult(await dispatcher.send("update_tag", params), params.returnPreview);
       } catch (error) { return bridgeToolError(error); }
     }
   );
@@ -238,7 +238,7 @@ export function registerFrameTools(
       if (!params.confirm) return confirmationError("delete_tag");
       try {
         requireBridgeCapability(stateTracker, "timelineEditing");
-        return bridgeToolResult(await dispatcher.send("delete_tag", params, 10000), params.returnPreview);
+        return bridgeToolResult(await dispatcher.send("delete_tag", params), params.returnPreview);
       } catch (error) { return bridgeToolError(error); }
     }
   );

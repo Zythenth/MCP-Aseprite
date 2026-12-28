@@ -93,7 +93,7 @@ export function registerBatchTools(server, dispatcher, stateTracker) {
             const res = await dispatcher.send("batch_animation_edits", {
                 ...params,
                 operations: ops.map((op) => op.op === "erase_pixels" ? { ...op, pixels: undefined, points: op.pixels } : op),
-            }, 30000);
+            });
             return bridgeToolResult(res, params.returnPreview);
         }
         catch (error) {

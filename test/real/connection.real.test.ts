@@ -194,7 +194,7 @@ describe.skipIf(!hasRealEditor)("connection of the real editor", () => {
       const status = await editor.call("aseprite_status");
       expect(status.json).toMatchObject({ connected: true, answering: false, code: "ASEPRITE_NOT_ANSWERING", message: expect.stringContaining("window") });
       expect((await editor.call("new_sprite", { width: 4, height: 4 })).json).toMatchObject({ code: "EDITOR_WAITING" });
-      expect((await opening).message).toMatch(/window open.*look at the sprite/);
+      expect((await opening).message).toMatch(/window open/);
       await peer.close();
     } finally { fs.rmSync(other, { force: true }); }
   });

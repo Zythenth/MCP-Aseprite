@@ -16,7 +16,7 @@ export function registerLayerTools(
     {},
     async () => {
       try {
-        const res = await dispatcher.send<any>("list_layers", {}, 5000);
+        const res = await dispatcher.send<any>("list_layers", {});
         return { content: [{ type: "text" as const, text: JSON.stringify(res, null, 2) }] };
       } catch (err: any) {
         return bridgeToolError(err);
@@ -35,7 +35,7 @@ export function registerLayerTools(
     },
     async (params) => {
       try {
-        const res = await dispatcher.send<any>("create_layer", params, 10000);
+        const res = await dispatcher.send<any>("create_layer", params);
         return bridgeToolResult(res, params.returnPreview);
       } catch (err: any) {
         return bridgeToolError(err);
@@ -54,7 +54,7 @@ export function registerLayerTools(
     },
     async (params) => {
       try {
-        const res = await dispatcher.send<any>("rename_layer", params, 5000);
+        const res = await dispatcher.send<any>("rename_layer", params);
         return bridgeToolResult(res, params.returnPreview);
       } catch (err: any) {
         return bridgeToolError(err);
@@ -79,7 +79,7 @@ export function registerLayerTools(
         };
       }
       try {
-        const res = await dispatcher.send<any>("delete_layer", { ...params, name: layerName }, 10000);
+        const res = await dispatcher.send<any>("delete_layer", { ...params, name: layerName });
         return bridgeToolResult(res, params.returnPreview);
       } catch (err: any) {
         return bridgeToolError(err);
@@ -96,7 +96,7 @@ export function registerLayerTools(
     },
     async ({ layerName, ...params }) => {
       try {
-        const res = await dispatcher.send<any>("select_layer", { ...params, name: layerName }, 5000);
+        const res = await dispatcher.send<any>("select_layer", { ...params, name: layerName });
         return { content: [{ type: "text" as const, text: JSON.stringify(res, null, 2) }] };
       } catch (err: any) {
         return bridgeToolError(err);
@@ -115,7 +115,7 @@ export function registerLayerTools(
     },
     async ({ layerName, ...params }) => {
       try {
-        const res = await dispatcher.send<any>("set_layer_visibility", { ...params, name: layerName }, 5000);
+        const res = await dispatcher.send<any>("set_layer_visibility", { ...params, name: layerName });
         return bridgeToolResult(res, params.returnPreview);
       } catch (err: any) {
         return bridgeToolError(err);
@@ -134,7 +134,7 @@ export function registerLayerTools(
     },
     async ({ layerName, ...params }) => {
       try {
-        const res = await dispatcher.send<any>("set_layer_opacity", { ...params, name: layerName }, 5000);
+        const res = await dispatcher.send<any>("set_layer_opacity", { ...params, name: layerName });
         return bridgeToolResult(res, params.returnPreview);
       } catch (err: any) {
         return bridgeToolError(err);
@@ -153,7 +153,7 @@ export function registerLayerTools(
     },
     async ({ layerName, ...params }) => {
       try {
-        const res = await dispatcher.send<any>("move_layer", { ...params, name: layerName }, 5000);
+        const res = await dispatcher.send<any>("move_layer", { ...params, name: layerName });
         return bridgeToolResult(res, params.returnPreview);
       } catch (err: any) {
         return bridgeToolError(err);
@@ -172,7 +172,7 @@ export function registerLayerTools(
     },
     async (params) => {
       try {
-        const res = await dispatcher.send<any>("create_group", params, 5000);
+        const res = await dispatcher.send<any>("create_group", params);
         return bridgeToolResult(res, params.returnPreview);
       } catch (err: any) {
         return bridgeToolError(err);
@@ -181,7 +181,7 @@ export function registerLayerTools(
   );
 
   server.tool("list_layer_tree", "Lists the complete recursive layer/group hierarchy with the layerId and position of each one.", {}, async () => {
-    try { return bridgeToolResult(await dispatcher.send("list_layer_tree", {}, 5000)); }
+    try { return bridgeToolResult(await dispatcher.send("list_layer_tree", {})); }
     catch (error) { return bridgeToolError(error); }
   });
 
@@ -191,7 +191,7 @@ export function registerLayerTools(
     targetIndex: z.number().int().positive().optional().describe("Position inside the new group, from 1 at the bottom. Default: the top"),
     returnPreview: z.boolean().optional().default(false),
   }, async ({ layerName, ...params }) => {
-    try { return bridgeToolResult(await dispatcher.send("move_layer_to_group", { ...params, name: layerName }, 10000), params.returnPreview); }
+    try { return bridgeToolResult(await dispatcher.send("move_layer_to_group", { ...params, name: layerName }), params.returnPreview); }
     catch (error) { return bridgeToolError(error); }
   });
 
@@ -199,7 +199,7 @@ export function registerLayerTools(
     layerName: layerName(),
     returnPreview: z.boolean().optional().default(false),
   }, async ({ layerName, ...params }) => {
-    try { return bridgeToolResult(await dispatcher.send("ungroup_layer", { ...params, name: layerName }, 10000), params.returnPreview); }
+    try { return bridgeToolResult(await dispatcher.send("ungroup_layer", { ...params, name: layerName }), params.returnPreview); }
     catch (error) { return bridgeToolError(error); }
   });
 
@@ -213,7 +213,7 @@ export function registerLayerTools(
     ]),
     returnPreview: z.boolean().optional().default(false),
   }, async (params) => {
-    try { return bridgeToolResult(await dispatcher.send("set_layer_blend_mode", params, 10000), params.returnPreview); }
+    try { return bridgeToolResult(await dispatcher.send("set_layer_blend_mode", params), params.returnPreview); }
     catch (error) { return bridgeToolError(error); }
   });
 
@@ -224,7 +224,7 @@ export function registerLayerTools(
     returnPreview: z.boolean().optional().default(false),
   }, async (params) => {
     if (!params.confirm) return confirmationError("merge_down_layer");
-    try { return bridgeToolResult(await dispatcher.send("merge_down_layer", params, 15000), params.returnPreview); }
+    try { return bridgeToolResult(await dispatcher.send("merge_down_layer", params), params.returnPreview); }
     catch (error) { return bridgeToolError(error); }
   });
 
@@ -233,7 +233,7 @@ export function registerLayerTools(
     returnPreview: z.boolean().optional().default(false),
   }, async (params) => {
     if (!params.confirm) return confirmationError("flatten_layers");
-    try { return bridgeToolResult(await dispatcher.send("flatten_layers", params, 15000), params.returnPreview); }
+    try { return bridgeToolResult(await dispatcher.send("flatten_layers", params), params.returnPreview); }
     catch (error) { return bridgeToolError(error); }
   });
 }

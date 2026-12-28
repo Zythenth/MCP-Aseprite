@@ -57,7 +57,7 @@ export interface Step {
 /** All of them or none, as one step of undo, and with nobody else in between. */
 export async function runTogether(dispatcher: CommandDispatcher, label: string, steps: Step[]): Promise<{ results: any[] }> {
   try {
-    return await dispatcher.send("run_together", { label, steps }, 60_000);
+    return await dispatcher.send("run_together", { label, steps });
   } catch (error) {
     if ((error as { details?: { maxPayloadBytes?: number } }).details?.maxPayloadBytes === undefined) throw error;
     throw new Error("Nothing was done: this changes too many pixels for a single step. Ask for fewer frames at a time, one direction or a shorter tag, and call it again for the others.");

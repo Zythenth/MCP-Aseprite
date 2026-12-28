@@ -5,7 +5,6 @@ export interface EditorExport {
     command: ExportCommand;
     params: Record<string, unknown>;
     target: WriteTarget;
-    timeoutMs: number;
 }
 /**
  * Exports files that only appear, or replace the old ones, after all of them were read back

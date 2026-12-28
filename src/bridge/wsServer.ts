@@ -612,7 +612,7 @@ export class BridgeWebSocketServer {
       return;
     }
 
-    void this.sendWhenUserIsFree(request.command, request.params, request.timeoutMs, { access, document: request.document, client: this.peerIds.get(socket) })
+    void this.sendWhenUserIsFree(request.command, request.params, request.timeoutMs, { access, document: request.document, client: this.peerIds.get(socket), operation: request.operation })
       .then((result) => {
         this.sendPeerResponse(socket, { id: request.id, success: true, result });
       })

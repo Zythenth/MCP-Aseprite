@@ -16,7 +16,7 @@ export function registerMcpResources(
     { mimeType: "application/json" },
     async () => {
       try {
-        const info = await dispatcher.send<any>("get_sprite_info", {}, 5000);
+        const info = await dispatcher.send<any>("get_sprite_info", {});
         return {
           contents: [
             {
@@ -47,7 +47,7 @@ export function registerMcpResources(
     { mimeType: "application/json" },
     async () => {
       try {
-        const pal = await dispatcher.send<any>("get_palette", {}, 5000);
+        const pal = await dispatcher.send<any>("get_palette", {});
         return {
           contents: [
             {
@@ -78,7 +78,7 @@ export function registerMcpResources(
     { mimeType: "image/png" },
     async () => {
       try {
-        const canvas = await dispatcher.send<any>("get_canvas", {}, 10000);
+        const canvas = await dispatcher.send<any>("get_canvas", {});
         return {
           contents: [
             {

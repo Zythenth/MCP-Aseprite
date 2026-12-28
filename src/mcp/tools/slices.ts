@@ -13,12 +13,12 @@ const colorSchema = hexColor();
 
 export function registerSliceTools(server: McpServer, dispatcher: CommandDispatcher): void {
   server.tool("list_slices", "Lists slices with canvas bounds, local nine-patch center, local pivot, color, and data.", {}, async () => {
-    try { return bridgeToolResult(await dispatcher.send("list_slices", {}, 5000)); }
+    try { return bridgeToolResult(await dispatcher.send("list_slices", {})); }
     catch (error) { return bridgeToolError(error); }
   });
 
   server.tool("get_slice", "Gets one slice by its exact name.", { name: z.string().min(1).max(128) }, async (params) => {
-    try { return bridgeToolResult(await dispatcher.send("get_slice", params, 5000)); }
+    try { return bridgeToolResult(await dispatcher.send("get_slice", params)); }
     catch (error) { return bridgeToolError(error); }
   });
 
@@ -27,7 +27,7 @@ export function registerSliceTools(server: McpServer, dispatcher: CommandDispatc
     center: boundsSchema.optional(), pivot: pointSchema.optional(), color: colorSchema.optional(),
     data: z.string().max(4096).optional(), returnPreview: z.boolean().optional().default(false),
   }, async (params) => {
-    try { return bridgeToolResult(await dispatcher.send("create_slice", params, 10000), params.returnPreview); }
+    try { return bridgeToolResult(await dispatcher.send("create_slice", params), params.returnPreview); }
     catch (error) { return bridgeToolError(error); }
   });
 
@@ -37,7 +37,7 @@ export function registerSliceTools(server: McpServer, dispatcher: CommandDispatc
     pivot: pointSchema.nullable().optional(), color: colorSchema.optional(), data: z.string().max(4096).optional(),
     returnPreview: z.boolean().optional().default(false),
   }, async (params) => {
-    try { return bridgeToolResult(await dispatcher.send("update_slice", params, 10000), params.returnPreview); }
+    try { return bridgeToolResult(await dispatcher.send("update_slice", params), params.returnPreview); }
     catch (error) { return bridgeToolError(error); }
   });
 
@@ -45,7 +45,7 @@ export function registerSliceTools(server: McpServer, dispatcher: CommandDispatc
     name: z.string().min(1).max(128), confirm: z.boolean(), returnPreview: z.boolean().optional().default(false),
   }, async (params) => {
     if (!params.confirm) return confirmationError("delete_slice");
-    try { return bridgeToolResult(await dispatcher.send("delete_slice", params, 10000), params.returnPreview); }
+    try { return bridgeToolResult(await dispatcher.send("delete_slice", params), params.returnPreview); }
     catch (error) { return bridgeToolError(error); }
   });
 }

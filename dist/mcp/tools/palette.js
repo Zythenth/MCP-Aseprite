@@ -5,7 +5,7 @@ export function registerPaletteTools(server, dispatcher) {
     // get_palette
     server.tool("get_palette", "Retrieves all colors in the active sprite's color palette with index, RGBA, and HEX values.", {}, async () => {
         try {
-            const res = await dispatcher.send("get_palette", {}, 5000);
+            const res = await dispatcher.send("get_palette", {});
             return { content: [{ type: "text", text: JSON.stringify(res, null, 2) }] };
         }
         catch (err) {
@@ -19,7 +19,7 @@ export function registerPaletteTools(server, dispatcher) {
         returnPreview: z.boolean().optional().default(false),
     }, async (params) => {
         try {
-            const res = await dispatcher.send("set_palette_color", params, 5000);
+            const res = await dispatcher.send("set_palette_color", params);
             return bridgeToolResult(res, params.returnPreview);
         }
         catch (error) {
@@ -32,7 +32,7 @@ export function registerPaletteTools(server, dispatcher) {
         findNearest: z.boolean().optional().default(true).describe("Whether to find nearest color if exact match not found"),
     }, async (params) => {
         try {
-            const res = await dispatcher.send("find_palette_color", params, 5000);
+            const res = await dispatcher.send("find_palette_color", params);
             return { content: [{ type: "text", text: JSON.stringify(res, null, 2) }] };
         }
         catch (err) {

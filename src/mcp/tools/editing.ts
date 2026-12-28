@@ -40,7 +40,7 @@ export function registerEditingTools(
     async (params) => {
       try {
         const { previewScale, ...command } = params;
-        const res = await dispatcher.send<any>("set_pixels", command, 15000);
+        const res = await dispatcher.send<any>("set_pixels", command);
 
         const content: any[] = [];
 
@@ -100,7 +100,7 @@ export function registerEditingTools(
     },
     async (params) => {
       try {
-        const res = await dispatcher.send<any>("set_pixel", params, 10000);
+        const res = await dispatcher.send<any>("set_pixel", params);
 
         const content: any[] = [];
         const returnedPreview = params.returnPreview ? bridgePreviewPngBase64(res) : undefined;
@@ -153,7 +153,7 @@ export function registerEditingTools(
     },
     async (params) => {
       try {
-        const res = await dispatcher.send<any>("erase_pixels", { ...params, pixels: undefined, points: params.pixels }, 10000);
+        const res = await dispatcher.send<any>("erase_pixels", { ...params, pixels: undefined, points: params.pixels });
 
         const content: any[] = [];
         const returnedPreview = params.returnPreview ? bridgePreviewPngBase64(res) : undefined;
@@ -195,7 +195,7 @@ export function registerEditingTools(
     historyParameters("undo"),
     async (params) => {
       try {
-        return bridgeToolResult(await dispatcher.send<any>("undo", params, 5000), params.returnPreview);
+        return bridgeToolResult(await dispatcher.send<any>("undo", params), params.returnPreview);
       } catch (error) { return bridgeToolError(error); }
     }
   );
@@ -207,7 +207,7 @@ export function registerEditingTools(
     historyParameters("redo"),
     async (params) => {
       try {
-        return bridgeToolResult(await dispatcher.send<any>("redo", params, 5000), params.returnPreview);
+        return bridgeToolResult(await dispatcher.send<any>("redo", params), params.returnPreview);
       } catch (error) { return bridgeToolError(error); }
     }
   );

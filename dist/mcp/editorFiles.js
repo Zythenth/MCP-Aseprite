@@ -8,7 +8,7 @@ export async function exportFromEditor(dispatcher, exports, texts = []) {
     const { result, files } = await writeFilesSafely([...exports, ...texts].map((item) => item.target), async (temporaries) => {
         const results = [];
         for (const [index, item] of exports.entries()) {
-            results.push(await dispatcher.send(item.command, { ...item.params, outputPath: temporaries[index] }, item.timeoutMs));
+            results.push(await dispatcher.send(item.command, { ...item.params, outputPath: temporaries[index] }));
         }
         for (const [index, { text }] of texts.entries())
             fs.writeFileSync(temporaries[exports.length + index], text, "utf8");
@@ -21,13 +21,13 @@ export async function exportFromEditor(dispatcher, exports, texts = []) {
  * file, and only then does the sprite take the name and stop being marked as modified.
  */
 export async function saveActiveSprite(dispatcher, target, current) {
-    const { result: copy, files } = await writeFilesSafely([target], ([temporary]) => dispatcher.send("save_sprite_copy", { filePath: temporary, expectedFilePath: current?.filename }, 60_000), (result) => ({ width: result.width, height: result.height, frames: isImage(target.path) ? undefined : result.frames }));
+    const { result: copy, files } = await writeFilesSafely([target], ([temporary]) => dispatcher.send("save_sprite_copy", { filePath: temporary, expectedFilePath: current?.filename }), (result) => ({ width: result.width, height: result.height, frames: isImage(target.path) ? undefined : result.frames }));
     const filename = current?.filename ?? target.path;
     const saved = { success: true, filename, sizeBytes: files[0].sizeBytes };
     try {
         const marked = await dispatcher.send("mark_sprite_saved", {
             filePath: filename, documentId: copy.documentId, expectedRevision: copy.revision,
-        }, 15_000);
+        });
         return {
             ...saved, isModified: marked.isModified, revision: marked.revision,
             message: `Saved sprite to ${target.path}`,

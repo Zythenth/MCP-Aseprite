@@ -1617,7 +1617,7 @@ end
 -- Command Contract
 -- ------------------------------------------------------------------------------
 -- BEGIN GENERATED CONTRACT (npm run generate:contract; do not edit by hand)
-local BRIDGE_VERSION, BRIDGE_BUILD = "0.1.0", "2113606fb111"
+local BRIDGE_VERSION, BRIDGE_BUILD = "0.1.0", "9763024b76e4"
 local COMMAND_CONTRACT = {
   aseprite_status = { access = "read", readOnly = true, params = { } },
   get_sprite_info = { access = "read", readOnly = true, params = { } },
@@ -1701,6 +1701,8 @@ local COMMAND_CONTRACT = {
   run_together = { access = "composite", needsDocument = true, params = { label = "string!", steps = "array!" } },
   reserve_document = { access = "context", needsDocument = true, params = { seconds = "int!", reason = "string!" } },
   release_document = { access = "context", needsDocument = true, params = { } },
+  get_operation = { access = "read", readOnly = true, params = { operation = "string!" } },
+  cancel_operation = { access = "read", readOnly = true, params = { operation = "string!" } },
   save_sprite_copy = { access = "file", needsDocument = true, params = { filePath = "path:write!", expectedFilePath = "string" } },
   mark_sprite_saved = { access = "file", params = { filePath = "path:read!", documentId = "string!", expectedRevision = "int!" } },
   export_png = { access = "file", needsDocument = true, params = { outputPath = "path:write!", frameNumber = "int", scale = "int", overwrite = "bool" } },
@@ -5348,6 +5350,70 @@ runCommand = function(command, params, access, wanted, client, whileWaiting)
   return result
 end
 
+-- What became of the last changes that were asked for. No answer reaches the server when the time or
+-- the connection ends in the middle, so it asks again, and gets this instead of a second change.
+documents.operations = { known = {}, order = {}, startedAt = os.time() }
+
+function documents.rememberOperation(id, operation)
+  local operations = documents.operations
+  if not operations.known[id] then
+    table.insert(operations.order, id)
+    if #operations.order > 256 then operations.known[table.remove(operations.order, 1)] = nil end
+  end
+  operations.known[id] = operation
+end
+
+-- Runs a request, and answers with `success` and the result or the error.
+function documents.answer(req)
+  local id = type(req.operation) == "string" and req.operation or nil
+  local known = id and documents.operations.known[id]
+  if known and known.status == "cancelled" then
+    return false, { code = "CANCELLED", message = "Nothing was done: the request was cancelled." }
+  elseif known and known.status == "running" then
+    return false, { code = "EDITOR_WAITING", message = "This is already being done." }
+  elseif known and known.status ~= "waiting" then
+    return known.status == "done", known.result or known.error
+  end
+  if id then documents.rememberOperation(id, { status = "running", client = req.client }) end
+  local ok, result = pcall(runCommand, req.command, req.params or {}, req.access, req.document, req.client)
+  if not ok then result = describeError(result) end
+  if not id then return ok, result end
+  if ok then
+    -- Pictures are large, and may be asked for again.
+    local kept = {}
+    for name, value in pairs(result) do kept[name] = value end
+    if kept.preview or kept.pngBase64 then
+      kept.preview, kept.pngBase64, kept.previewError = nil, nil, "The change was made. Its preview was lost: read the sprite."
+    end
+    documents.rememberOperation(id, { status = "done", client = req.client, result = kept })
+  elseif result.code == "USER_DRAWING" then
+    -- The daemon asks again with the same one.
+    documents.operations.known[id].status = "waiting"
+  else
+    documents.rememberOperation(id, { status = "failed", client = req.client, error = result })
+  end
+  return ok, result
+end
+
+handlers.get_operation = function(params)
+  local operation = documents.operations.known[params.operation]
+  if not operation or operation.client ~= documents.client then
+    return { success = true, status = "unknown", startedAt = documents.operations.startedAt }
+  end
+  return {
+    success = true, status = operation.status == "waiting" and "unknown" or operation.status,
+    result = operation.result, error = operation.error, startedAt = documents.operations.startedAt
+  }
+end
+
+handlers.cancel_operation = function(params)
+  local operation = documents.operations.known[params.operation]
+  if operation and operation.client ~= documents.client then error("This operation is not yours.") end
+  if operation and operation.status ~= "waiting" then return { success = true, status = operation.status } end
+  documents.rememberOperation(params.operation, { status = "cancelled", client = documents.client })
+  return { success = true, status = "cancelled" }
+end
+
 -- ------------------------------------------------------------------------------
 -- UI Status Indicator & WebSocket Client Initializer
 -- ------------------------------------------------------------------------------
@@ -5660,13 +5726,8 @@ initWebSocket = function()
         elseif req.event == "client_left" and type(req.data) == "table" then
           documents.clientLeft(req.data.client)
         elseif req.id and req.command and handlers[req.command] and COMMAND_CONTRACT[req.command] then
-          local success, resultOrErr = pcall(runCommand, req.command, req.params or {}, req.access, req.document, req.client)
-          local response = { id = req.id, success = success }
-          if success then
-            response.result = resultOrErr
-          else
-            response.error = describeError(resultOrErr)
-          end
+          local success, result = documents.answer(req)
+          local response = { id = req.id, success = success, [success and "result" or "error"] = result }
           pcall(function() state.ws:sendText(bridgeJson.encode(response)) end)
         elseif req.id then
           local response = {

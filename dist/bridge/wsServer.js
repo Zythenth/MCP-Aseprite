@@ -511,7 +511,7 @@ export class BridgeWebSocketServer {
             this.sendPeerResponse(socket, { id: request.id, success: false, error: { code: refusal.code, message: refusal.message } });
             return;
         }
-        void this.sendWhenUserIsFree(request.command, request.params, request.timeoutMs, { access, document: request.document, client: this.peerIds.get(socket) })
+        void this.sendWhenUserIsFree(request.command, request.params, request.timeoutMs, { access, document: request.document, client: this.peerIds.get(socket), operation: request.operation })
             .then((result) => {
             this.sendPeerResponse(socket, { id: request.id, success: true, result });
         })

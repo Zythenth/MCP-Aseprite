@@ -29,7 +29,7 @@ export function registerShapeTools(
     },
     async (params) => {
       try {
-        const res = await dispatcher.send<any>("draw_line", params, 10000);
+        const res = await dispatcher.send<any>("draw_line", params);
         return bridgeToolResult(res, params.returnPreview ?? false);
       } catch (err: unknown) {
         return bridgeToolError(err);
@@ -55,7 +55,7 @@ export function registerShapeTools(
     },
     async (params) => {
       try {
-        const res = await dispatcher.send<any>("draw_rectangle", params, 10000);
+        const res = await dispatcher.send<any>("draw_rectangle", params);
         return bridgeToolResult(res, params.returnPreview ?? false);
       } catch (err: unknown) {
         return bridgeToolError(err);
@@ -81,7 +81,7 @@ export function registerShapeTools(
     },
     async (params) => {
       try {
-        const res = await dispatcher.send<any>("draw_ellipse", params, 10000);
+        const res = await dispatcher.send<any>("draw_ellipse", params);
         return bridgeToolResult(res, params.returnPreview ?? false);
       } catch (err: unknown) {
         return bridgeToolError(err);
@@ -105,7 +105,7 @@ export function registerShapeTools(
     },
     async (params) => {
       try {
-        const res = await dispatcher.send<any>("flood_fill", params, 15000);
+        const res = await dispatcher.send<any>("flood_fill", params);
         return bridgeToolResult(res, params.returnPreview ?? false);
       } catch (err: unknown) {
         return bridgeToolError(err);
@@ -127,7 +127,7 @@ export function registerShapeTools(
     },
     async (params) => {
       try {
-        const res = await dispatcher.send<any>("replace_color", params, 15000);
+        const res = await dispatcher.send<any>("replace_color", params);
         return bridgeToolResult(res, params.returnPreview ?? false);
       } catch (err: unknown) {
         return bridgeToolError(err);
@@ -147,9 +147,7 @@ export function registerShapeTools(
       try {
         const res = await dispatcher.send<any>(
           "get_changes_since",
-          { ...params, sessionId: stateTracker.getSessionId() },
-          10000
-        );
+          { ...params, sessionId: stateTracker.getSessionId() });
         if (
           res.resyncRequired === false &&
           res.gap === false &&

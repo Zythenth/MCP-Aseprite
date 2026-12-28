@@ -17,14 +17,14 @@ function requireConnectedSprite(state) {
     return { spriteIdentifier: sprite.filename };
 }
 async function refreshStatus(dispatcher, state) {
-    const status = await dispatcher.send("aseprite_status", {}, 5_000);
+    const status = await dispatcher.send("aseprite_status", {});
     state.applyStatus(status, state.getClientAddress() ?? undefined);
 }
 function textResult(value) {
     return { content: [{ type: "text", text: JSON.stringify(value, null, 2) }] };
 }
 async function captureCanvas(dispatcher, state, frameNumber, layerName) {
-    const result = await dispatcher.send("get_canvas", { frameNumber: frameNumber, layerName }, 10_000);
+    const result = await dispatcher.send("get_canvas", { frameNumber: frameNumber, layerName });
     return {
         frameNumber: result.frameNumber,
         layer: result.layer,
@@ -36,7 +36,7 @@ async function captureCanvas(dispatcher, state, frameNumber, layerName) {
 const STAGE_SECONDS = 120;
 export function registerLivePaintingTools(server, dispatcher, state, livePainting, others = () => ({ suspended: [] })) {
     /** The reservation also ends by itself, so a failure here changes nothing for this tool. */
-    const release = async () => { await dispatcher.send("release_document", {}, 5_000).catch(() => undefined); };
+    const release = async () => { await dispatcher.send("release_document", {}).catch(() => undefined); };
     server.tool("start_live_painting", "Starts an observable live pixel-art process. It captures the initial canvas, then only one atomic Aseprite mutation is allowed per declared stage so each completed stage can be safely undone and reviewed.", {
         title: z.string().min(1).max(120),
         speed: speedSchema.optional().default("normal").describe("Display pacing hint: slow (900ms), normal (350ms), or fast (100ms) between completed stages"),
@@ -80,7 +80,7 @@ export function registerLivePaintingTools(server, dispatcher, state, livePaintin
     }, async (params) => {
         try {
             // Until the stage ends, or this server does, nobody else changes the sprite.
-            const { mark } = await dispatcher.send("reserve_document", { seconds: STAGE_SECONDS, reason: `painting stage '${params.stage}'` }, 5_000);
+            const { mark } = await dispatcher.send("reserve_document", { seconds: STAGE_SECONDS, reason: `painting stage '${params.stage}'` });
             const stage = livePainting.beginStage({ name: params.stage, description: params.description, comment: params.comment, mark });
             return textResult({ success: true, stage, recommendedDelayMs: livePainting.getSummary().recommendedDelayMs });
         }
@@ -96,7 +96,7 @@ export function registerLivePaintingTools(server, dispatcher, state, livePaintin
     }, async (params) => {
         try {
             const mark = livePainting.activeMark();
-            const history = mark && await dispatcher.send("get_history", { mark }, 5_000);
+            const history = mark && await dispatcher.send("get_history", { mark });
             if (history)
                 livePainting.recordHistory(history.steps);
             const captured = await captureCanvas(dispatcher, state, params.frameNumber, params.layerName);
@@ -173,7 +173,7 @@ export function registerLivePaintingTools(server, dispatcher, state, livePaintin
             const { mark } = livePainting.getLastUndoableStage();
             if (!mark)
                 throw new Error("This stage cannot be undone: where it began is not known.");
-            const result = await dispatcher.send("undo", { mark, includeOthers: params.includeOthers }, 10_000);
+            const result = await dispatcher.send("undo", { mark, includeOthers: params.includeOthers });
             const undone = livePainting.confirmUndoLastStage();
             await release();
             return textResult({ success: true, undoneStage: undone, undoResult: result, livePainting: livePainting.getSummary() });
