@@ -233,7 +233,7 @@ export function registerFileTools(
         checkBeforeOpening(canonicalPath);
         const res = await dispatcher.send<any>("open_sprite", { filePath: canonicalPath, asAnimation: params.asAnimation ?? false });
         return {
-          content: [{ type: "text" as const, text: JSON.stringify(res, null, 2) }],
+          content: [{ type: "text" as const, text: JSON.stringify(res) }],
         };
       } catch (err: any) {
         return bridgeToolError(err);
@@ -274,7 +274,7 @@ export function registerFileTools(
           : validateSaveAsPath(status.filename, true);
         const res = await saveActiveSprite(dispatcher, { path: canonicalPath, overwrite: true }, { filename: status.filename });
         return {
-          content: [{ type: "text" as const, text: JSON.stringify(res, null, 2) }],
+          content: [{ type: "text" as const, text: JSON.stringify(res) }],
         };
       } catch (err: any) {
         return bridgeToolError(err);
@@ -295,7 +295,7 @@ export function registerFileTools(
         const canonicalPath = validateSaveAsPath(params.filePath, params.overwrite ?? false, ALLOWED_SAVE_EXTENSIONS, undefined, true);
         const res = await saveActiveSprite(dispatcher, { path: canonicalPath, overwrite: params.overwrite ?? false });
         return {
-          content: [{ type: "text" as const, text: JSON.stringify(res, null, 2) }],
+          content: [{ type: "text" as const, text: JSON.stringify(res) }],
         };
       } catch (err: any) {
         return bridgeToolError(err);
@@ -375,7 +375,7 @@ export function registerFileTools(
           filePath: canonicalPath,
           fileName: path.basename(canonicalPath),
           generatedFileName,
-        }, null, 2) }] };
+        }) }] };
       } catch (error: any) {
         return bridgeToolError(error);
       }
@@ -398,7 +398,7 @@ export function registerFileTools(
         const { outputPath: _, overwrite = false, ...options } = params;
         const [res] = await exportFromEditor(dispatcher, [{ command: "export_png", params: options, target: { path: canonicalPath, overwrite } }]);
         return {
-          content: [{ type: "text" as const, text: JSON.stringify(res, null, 2) }],
+          content: [{ type: "text" as const, text: JSON.stringify(res) }],
         };
       } catch (err: any) {
         return bridgeToolError(err);
@@ -457,7 +457,7 @@ export function registerFileTools(
         const canonicalPath = validateExportPngPath(params.outputPath, params.overwrite ?? false, undefined, true);
         const { outputPath: _, overwrite = false, ...options } = params;
         const [result] = await exportFromEditor(dispatcher, [{ command: "export_sprite_sheet", params: options, target: { path: canonicalPath, overwrite } }]);
-        return { content: [{ type: "text" as const, text: JSON.stringify(result, null, 2) }] };
+        return { content: [{ type: "text" as const, text: JSON.stringify(result) }] };
       } catch (error: any) {
         return bridgeToolError(error);
       }
@@ -562,7 +562,7 @@ export function registerFileTools(
           images,
           skipped: skipped.slice(0, 50),
           skippedTruncated: skipped.length > 50,
-        }, null, 2) }] };
+        }) }] };
       } catch (error: any) {
         return bridgeToolError(error);
       }
@@ -660,7 +660,7 @@ export function registerFileTools(
             observedPalette,
             palette,
             recordedInWorkflow: hasActiveSession && Boolean(workflowState),
-          }, null, 2) },
+          }) },
         ] };
       } catch (error: any) {
         return bridgeToolError(error);
@@ -736,10 +736,7 @@ export function registerFileTools(
                       failedGates: [{ name: "workflowExists", message: "No active animation workflow." }],
                       failedGateNames: ["workflowExists"],
                       unresolvedCounts: { critical: 0, high: 0, medium: 0, low: 0 },
-                    },
-                    null,
-                    2
-                  ),
+                    }),
                 },
               ],
               isError: true,
@@ -764,10 +761,7 @@ export function registerFileTools(
                       failedGates,
                       failedGateNames: failedGates.map((g) => g.name),
                       unresolvedCounts: validation.unresolvedFindings,
-                    },
-                    null,
-                    2
-                  ),
+                    }),
                 },
               ],
               isError: true,
@@ -789,10 +783,7 @@ export function registerFileTools(
                       failedGates: [{ name: "completionEvidence", message: "Current completion evidence is unavailable." }],
                       failedGateNames: ["completionEvidence"],
                       unresolvedCounts: validation.unresolvedFindings,
-                    },
-                    null,
-                    2
-                  ),
+                    }),
                 },
               ],
               isError: true,
@@ -848,7 +839,7 @@ export function registerFileTools(
             overwrite,
             ...(completionEvidence ? { completionEvidence } : {}),
             ...(humanApproval ? { humanApproval } : {}),
-          }, null, 2) }] };
+          }) }] };
         }
 
         if (params.outputDirectory || params.baseName) {
@@ -875,7 +866,7 @@ export function registerFileTools(
             playback,
             ...(completionEvidence ? { completionEvidence } : {}),
             ...(humanApproval ? { humanApproval } : {}),
-          }, null, 2) }] };
+          }) }] };
         }
 
         const outputPath = validateExportPngPath(params.outputPath, overwrite, roots, true, projectRoot);
@@ -891,7 +882,7 @@ export function registerFileTools(
             sourceFrame,
             ...(completionEvidence ? { completionEvidence } : {}),
             ...(humanApproval ? { humanApproval } : {}),
-          }, null, 2) }] };
+          }) }] };
         }
 
         const [result] = await exportFromEditor(dispatcher, [{ command: "export_sprite_sheet", target: { path: outputPath, overwrite }, params: {
@@ -907,7 +898,7 @@ export function registerFileTools(
           playback,
           ...(completionEvidence ? { completionEvidence } : {}),
           ...(humanApproval ? { humanApproval } : {}),
-        }, null, 2) }] };
+        }) }] };
       } catch (error: any) {
         return bridgeToolError(error);
       }

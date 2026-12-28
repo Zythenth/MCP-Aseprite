@@ -243,18 +243,18 @@ describe("Mandatory Core E2E Acceptance Flow", () => {
     // Paint pixel at (2, 2) green
     await harness.callTool("set_pixel", { x: 2, y: 2, color: "#00FF00FF" });
 
-    let grid = extractTextContent<PixelGridResult>(await harness.callTool("get_pixel_grid"));
+    let grid = extractTextContent<PixelGridResult>(await harness.callTool("get_pixel_grid", { format: "hex" }));
     assertPixelInGrid(grid, 2, 2, "#00FF00FF");
 
     // Undo
     await harness.callTool("undo");
-    grid = extractTextContent<PixelGridResult>(await harness.callTool("get_pixel_grid"));
+    grid = extractTextContent<PixelGridResult>(await harness.callTool("get_pixel_grid", { format: "hex" }));
     assertPixelInGrid(grid, 2, 2, "#00000000");
 
     // Redo
     const redoRes = await harness.callTool("redo");
     assertToolSuccess(redoRes);
-    grid = extractTextContent<PixelGridResult>(await harness.callTool("get_pixel_grid"));
+    grid = extractTextContent<PixelGridResult>(await harness.callTool("get_pixel_grid", { format: "hex" }));
     assertPixelInGrid(grid, 2, 2, "#00FF00FF");
   });
 });

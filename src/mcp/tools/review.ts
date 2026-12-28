@@ -45,7 +45,7 @@ export function registerReviewTools(
           image: decodeBridgeCanvas(result),
         });
         const { image, ...metadata } = checkpoint;
-        return { content: [{ type: "text" as const, text: JSON.stringify({ ...metadata, width: image.width, height: image.height }, null, 2) }] };
+        return { content: [{ type: "text" as const, text: JSON.stringify({ ...metadata, width: image.width, height: image.height }) }] };
       } catch (error) {
         return bridgeToolError(error);
       }
@@ -59,7 +59,7 @@ export function registerReviewTools(
     async () => {
       try {
         requireSprite(state);
-        return { content: [{ type: "text" as const, text: JSON.stringify({ checkpoints: reviews.listCheckpoints() }, null, 2) }] };
+        return { content: [{ type: "text" as const, text: JSON.stringify({ checkpoints: reviews.listCheckpoints() }) }] };
       } catch (error) {
         return bridgeToolError(error);
       }
@@ -97,7 +97,7 @@ export function registerReviewTools(
             changeRatio: diff.changeRatio,
             bounds: diff.bounds,
             threshold: params.threshold ?? 0,
-          }, null, 2) },
+          }) },
         ] };
       } catch (error) {
         return bridgeToolError(error);
@@ -113,7 +113,7 @@ export function registerReviewTools(
       if (!params.confirm) return confirmationError("delete_review_checkpoint");
       const checkpoint = reviews.getCheckpoint(params.checkpointId);
       if (!checkpoint) return bridgeToolError(new Error("Review checkpoint not found."));
-      return { content: [{ type: "text" as const, text: JSON.stringify({ success: reviews.deleteCheckpoint(params.checkpointId), checkpointId: params.checkpointId }, null, 2) }] };
+      return { content: [{ type: "text" as const, text: JSON.stringify({ success: reviews.deleteCheckpoint(params.checkpointId), checkpointId: params.checkpointId }) }] };
     }
   );
 
@@ -133,7 +133,7 @@ export function registerReviewTools(
         requireSprite(state);
         const { layerName: wanted, ...waived } = params;
         const waiver = reviews.addWaiver({ ...waived, layer: wanted === undefined ? undefined : await findLayer(dispatcher, wanted) });
-        return { content: [{ type: "text" as const, text: JSON.stringify(waiver, null, 2) }] };
+        return { content: [{ type: "text" as const, text: JSON.stringify(waiver) }] };
       } catch (error) {
         return bridgeToolError(error);
       }
@@ -147,7 +147,7 @@ export function registerReviewTools(
     async () => {
       try {
         requireSprite(state);
-        return { content: [{ type: "text" as const, text: JSON.stringify({ waivers: reviews.listWaivers() }, null, 2) }] };
+        return { content: [{ type: "text" as const, text: JSON.stringify({ waivers: reviews.listWaivers() }) }] };
       } catch (error) {
         return bridgeToolError(error);
       }
@@ -162,7 +162,7 @@ export function registerReviewTools(
       if (!params.confirm) return confirmationError("delete_lint_waiver");
       const waiver = reviews.listWaivers().find((item) => item.id === params.waiverId);
       if (!waiver) return bridgeToolError(new Error("Lint waiver not found."));
-      return { content: [{ type: "text" as const, text: JSON.stringify({ success: reviews.deleteWaiver(params.waiverId), waiverId: params.waiverId }, null, 2) }] };
+      return { content: [{ type: "text" as const, text: JSON.stringify({ success: reviews.deleteWaiver(params.waiverId), waiverId: params.waiverId }) }] };
     }
   );
 }

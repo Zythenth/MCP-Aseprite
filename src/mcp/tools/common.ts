@@ -16,7 +16,7 @@ export function bridgeToolResult(
   const textResult = result && typeof result === "object"
     ? { ...result, pngBase64: undefined, rgbaBase64: undefined, preview: undefined }
     : result;
-  content.push({ type: "text" as const, text: JSON.stringify(textResult, null, 2) });
+  content.push({ type: "text" as const, text: JSON.stringify(textResult) });
   return { content };
 }
 
@@ -26,7 +26,7 @@ export function bridgeToolError(error: unknown): any {
     ? error.code : undefined;
   const details = error instanceof BridgeError ? error.details : undefined;
   return {
-    content: [{ type: "text" as const, text: JSON.stringify({ success: false, code, error: message, details }, null, 2) }],
+    content: [{ type: "text" as const, text: JSON.stringify({ success: false, code, error: message, details }) }],
     isError: true,
   };
 }
@@ -35,7 +35,7 @@ export function confirmationError(operation: string): any {
   return {
     content: [{
       type: "text" as const,
-      text: JSON.stringify({ success: false, error: `${operation} requires confirm: true` }, null, 2),
+      text: JSON.stringify({ success: false, error: `${operation} requires confirm: true` }),
     }],
     isError: true,
   };

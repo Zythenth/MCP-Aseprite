@@ -24,6 +24,8 @@ export interface PixelJournalEntry {
   scope?: string;
   fullRefreshRequired?: boolean;
   reason?: string;
+  layerId?: string;
+  frameNumber?: number;
 }
 
 export interface MockCelBounds {
@@ -1206,6 +1208,8 @@ export class MockAsepriteEngine {
             scope: "pixels",
             fullRefreshRequired: false,
             reason: "mcp_mutation",
+            layerId: this.idOf(targetLayer),
+            frameNumber: frameNum,
           });
         }
 

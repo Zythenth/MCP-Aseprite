@@ -55,7 +55,7 @@ function imageToolResult(image, metadata) {
     return {
         content: [
             { type: "image", data: encoded.base64, mimeType: "image/png" },
-            { type: "text", text: JSON.stringify({ ...metadata, width: image.width, height: image.height }, null, 2) },
+            { type: "text", text: JSON.stringify({ ...metadata, width: image.width, height: image.height }) },
         ],
     };
 }
@@ -147,7 +147,7 @@ export function registerAnimationInspectionTools(server, dispatcher, state, work
                                 firstSequenceFrame: playback.frameNumbers[0],
                             } : null,
                             revision: inspection.revision ?? state.getRevision(),
-                        }, null, 2) }] };
+                        }) }] };
         }
         catch (error) {
             return bridgeToolError(error);
@@ -220,7 +220,7 @@ export function registerAnimationInspectionTools(server, dispatcher, state, work
                             ...(gif ? { gif: gif.metadata } : {}),
                             contactSheet: { width: filmstrip.width, height: filmstrip.height, columns, rows, gap, scale: filmstripScale },
                             revision: effectiveRevision,
-                        }, null, 2) },
+                        }) },
                 ] };
         }
         catch (error) {
@@ -360,7 +360,7 @@ export function registerAnimationInspectionTools(server, dispatcher, state, work
                                 reason: workflowCheck.reason,
                             },
                             revision: effectiveRevision,
-                        }, null, 2),
+                        }),
                     },
                 ],
             };

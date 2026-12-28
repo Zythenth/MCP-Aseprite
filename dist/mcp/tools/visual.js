@@ -4,6 +4,7 @@ import { applyCheckerboardBackdrop } from "../../image/checkerboard.js";
 import { colorName, neutralBackground, onBackground, silhouetteOf } from "../../image/looks.js";
 import { generatePixelGridPreview } from "../../image/preview.js";
 import { decodeBridgeCanvas, showImage } from "../../image/bridgeCanvas.js";
+import { pixelText } from "../../image/pixelRows.js";
 import { bridgeToolError } from "./common.js";
 export function applyLegacyRegionFallback(res, region) {
     if (!res || !Array.isArray(res.grid)) {
@@ -65,6 +66,9 @@ export function applyLegacyRegionFallback(res, region) {
     res.region = { x: rx, y: ry, width: croppedWidth, height: croppedHeight };
     return res;
 }
+/** The bridge gives the shortest format that it has, and here it becomes shorter. */
+const asked = (format) => (format === "rows" ? "compact" : format);
+const FORMAT = "rows lists where each color is, and set_pixels accepts it back; transparent pixels are left out. When a letter for each pixel is shorter, it answers with a legend and a grid";
 const regionSchema = z.object({
     x: z.number().int().min(0), y: z.number().int().min(0), width: z.number().int().positive(), height: z.number().int().positive(),
 });
@@ -77,7 +81,7 @@ export function registerVisualTools(server, dispatcher) {
                 content: [
                     {
                         type: "text",
-                        text: JSON.stringify(result, null, 2),
+                        text: JSON.stringify(result),
                     },
                 ],
             };
@@ -127,7 +131,7 @@ export function registerVisualTools(server, dispatcher) {
                             ...(warning ? { warnings: [warning] } : {}),
                             frameNumber: res.frameNumber,
                             revision: res.revision,
-                        }, null, 2),
+                        }),
                     },
                 ],
             };
@@ -137,11 +141,11 @@ export function registerVisualTools(server, dispatcher) {
         }
     });
     // 3. get_pixel_grid
-    server.tool("get_pixel_grid", "Returns exact pixel values from the canvas or cel in absolute canvas coordinates (0,0 is top-left). Supports hex, rgba, indexed, or token-saving compact format.", {
+    server.tool("get_pixel_grid", "Returns the exact pixels of a cel, or of a part of it, in canvas coordinates (0,0 is top-left).", {
         frameNumber: z.number().int().positive().optional().describe("Frame number (1-indexed)"),
         layerName: layerName().optional(),
         layerIndex: layerIndex().optional(),
-        format: z.enum(["hex", "rgba", "indexed", "compact"]).optional().default("hex").describe("Pixel output format"),
+        format: z.enum(["rows", "hex", "rgba", "indexed", "compact"]).optional().default("rows").describe(FORMAT),
         region: z.object({
             x: z.number().int().min(0),
             y: z.number().int().min(0),
@@ -150,16 +154,20 @@ export function registerVisualTools(server, dispatcher) {
         }).optional().describe("Optional sub-region of pixels to inspect"),
     }, async (params) => {
         try {
-            const res = await dispatcher.send("get_pixel_grid", params);
+            const res = await dispatcher.send("get_pixel_grid", { ...params, format: asked(params.format) });
             // Apply region filter fallback only for older bridges that do not return region/origin natively
             if (params.region && !res.region && !res.origin && Array.isArray(res.grid)) {
                 applyLegacyRegionFallback(res, params.region);
+            }
+            if (params.format === "rows") {
+                const { grid: _grid, palette: _palette, format: _format, origin: _origin, ...about } = res;
+                return { content: [{ type: "text", text: JSON.stringify({ ...about, ...pixelText(res) }) }] };
             }
             return {
                 content: [
                     {
                         type: "text",
-                        text: JSON.stringify(res, null, 2),
+                        text: JSON.stringify(res),
                     },
                 ],
             };
@@ -169,15 +177,15 @@ export function registerVisualTools(server, dispatcher) {
         }
     });
     // 4. inspect_sprite (Primary Vision Tool)
-    server.tool("inspect_sprite", "PRIMARY VISION TOOL: Inspects the active sprite. In a single call returns: crisp PNG image content, sprite dimensions, active layer and frame, revision, and compact pixel matrix.", {
+    server.tool("inspect_sprite", "PRIMARY VISION TOOL: Inspects the active sprite. In a single call returns: crisp PNG image content, sprite dimensions, active layer and frame, revision, and the pixels of the active layer.", {
         frameNumber: z.number().int().positive().optional().describe("Frame number (1-indexed)"),
         scale: z.number().int().min(1).max(32).optional().default(4).describe("Nearest-neighbor scale multiplier for PNG preview (default 4x)"),
-        format: z.enum(["compact", "hex", "rgba"]).optional().default("compact").describe("Pixel grid format (defaults to compact for token efficiency)"),
+        format: z.enum(["rows", "compact", "hex", "rgba"]).optional().default("rows").describe(FORMAT),
         includePixels: z.boolean().optional().default(true).describe("Whether to include the structured pixel grid in text response"),
     }, async (params) => {
         try {
             const { scale: imageScale, ...command } = params;
-            const res = await dispatcher.send("inspect_sprite", command);
+            const res = await dispatcher.send("inspect_sprite", { ...command, format: asked(command.format) });
             const { pngBase64, scale, warning } = showImage(decodeBridgeCanvas(res), imageScale ?? 4);
             const metadata = {
                 width: res.width,
@@ -189,7 +197,7 @@ export function registerVisualTools(server, dispatcher) {
             };
             const warnings = warning ? [warning] : [];
             if (res.pixelGrid)
-                metadata.pixels = res.pixelGrid;
+                metadata.pixels = params.format === "rows" ? pixelText(res.pixelGrid) : res.pixelGrid;
             else if (params.includePixels)
                 warnings.push("The pixels are too many to list. Use get_pixel_grid with a region.");
             if (warnings.length > 0)
@@ -203,7 +211,7 @@ export function registerVisualTools(server, dispatcher) {
                     },
                     {
                         type: "text",
-                        text: JSON.stringify(metadata, null, 2),
+                        text: JSON.stringify(metadata),
                     },
                 ],
             };
@@ -259,7 +267,7 @@ export function registerVisualTools(server, dispatcher) {
                             revision: canvasRes.revision,
                             grid: params.showGrid ?? true,
                             coordinates: params.showCoordinates ?? true,
-                        }, null, 2),
+                        }),
                     },
                 ],
             };

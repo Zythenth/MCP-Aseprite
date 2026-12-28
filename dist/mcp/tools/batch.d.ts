@@ -7,7 +7,7 @@ export declare const batchOperationSchema: z.ZodDiscriminatedUnion<"op", [z.ZodO
     layerName: z.ZodOptional<z.ZodString>;
     layerIndex: z.ZodOptional<z.ZodNumber>;
     op: z.ZodLiteral<"set_pixels">;
-    pixels: z.ZodArray<z.ZodObject<{
+    pixels: z.ZodOptional<z.ZodArray<z.ZodObject<{
         x: z.ZodNumber;
         y: z.ZodNumber;
         color: z.ZodString;
@@ -19,33 +19,36 @@ export declare const batchOperationSchema: z.ZodDiscriminatedUnion<"op", [z.ZodO
         x: number;
         y: number;
         color: string;
-    }>, "many">;
+    }>, "many">>;
+    rows: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodString>>;
 }, "strip", z.ZodTypeAny, {
-    pixels: {
-        x: number;
-        y: number;
-        color: string;
-    }[];
     op: "set_pixels";
     frameNumber?: number | undefined;
     layerName?: string | undefined;
     layerIndex?: number | undefined;
+    pixels?: {
+        x: number;
+        y: number;
+        color: string;
+    }[] | undefined;
+    rows?: Record<string, string> | undefined;
 }, {
-    pixels: {
-        x: number;
-        y: number;
-        color: string;
-    }[];
     op: "set_pixels";
     frameNumber?: number | undefined;
     layerName?: string | undefined;
     layerIndex?: number | undefined;
+    pixels?: {
+        x: number;
+        y: number;
+        color: string;
+    }[] | undefined;
+    rows?: Record<string, string> | undefined;
 }>, z.ZodObject<{
     frameNumber: z.ZodOptional<z.ZodNumber>;
     layerName: z.ZodOptional<z.ZodString>;
     layerIndex: z.ZodOptional<z.ZodNumber>;
     op: z.ZodLiteral<"erase_pixels">;
-    pixels: z.ZodArray<z.ZodObject<{
+    pixels: z.ZodOptional<z.ZodArray<z.ZodObject<{
         x: z.ZodNumber;
         y: z.ZodNumber;
     }, "strip", z.ZodTypeAny, {
@@ -54,25 +57,28 @@ export declare const batchOperationSchema: z.ZodDiscriminatedUnion<"op", [z.ZodO
     }, {
         x: number;
         y: number;
-    }>, "many">;
+    }>, "many">>;
+    rows: z.ZodOptional<z.ZodString>;
 }, "strip", z.ZodTypeAny, {
-    pixels: {
-        x: number;
-        y: number;
-    }[];
     op: "erase_pixels";
     frameNumber?: number | undefined;
     layerName?: string | undefined;
     layerIndex?: number | undefined;
+    pixels?: {
+        x: number;
+        y: number;
+    }[] | undefined;
+    rows?: string | undefined;
 }, {
-    pixels: {
-        x: number;
-        y: number;
-    }[];
     op: "erase_pixels";
     frameNumber?: number | undefined;
     layerName?: string | undefined;
     layerIndex?: number | undefined;
+    pixels?: {
+        x: number;
+        y: number;
+    }[] | undefined;
+    rows?: string | undefined;
 }>, z.ZodObject<{
     frameNumber: z.ZodOptional<z.ZodNumber>;
     layerName: z.ZodOptional<z.ZodString>;
@@ -131,7 +137,7 @@ export declare const batchOperationsArraySchema: z.ZodArray<z.ZodDiscriminatedUn
     layerName: z.ZodOptional<z.ZodString>;
     layerIndex: z.ZodOptional<z.ZodNumber>;
     op: z.ZodLiteral<"set_pixels">;
-    pixels: z.ZodArray<z.ZodObject<{
+    pixels: z.ZodOptional<z.ZodArray<z.ZodObject<{
         x: z.ZodNumber;
         y: z.ZodNumber;
         color: z.ZodString;
@@ -143,33 +149,36 @@ export declare const batchOperationsArraySchema: z.ZodArray<z.ZodDiscriminatedUn
         x: number;
         y: number;
         color: string;
-    }>, "many">;
+    }>, "many">>;
+    rows: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodString>>;
 }, "strip", z.ZodTypeAny, {
-    pixels: {
-        x: number;
-        y: number;
-        color: string;
-    }[];
     op: "set_pixels";
     frameNumber?: number | undefined;
     layerName?: string | undefined;
     layerIndex?: number | undefined;
+    pixels?: {
+        x: number;
+        y: number;
+        color: string;
+    }[] | undefined;
+    rows?: Record<string, string> | undefined;
 }, {
-    pixels: {
-        x: number;
-        y: number;
-        color: string;
-    }[];
     op: "set_pixels";
     frameNumber?: number | undefined;
     layerName?: string | undefined;
     layerIndex?: number | undefined;
+    pixels?: {
+        x: number;
+        y: number;
+        color: string;
+    }[] | undefined;
+    rows?: Record<string, string> | undefined;
 }>, z.ZodObject<{
     frameNumber: z.ZodOptional<z.ZodNumber>;
     layerName: z.ZodOptional<z.ZodString>;
     layerIndex: z.ZodOptional<z.ZodNumber>;
     op: z.ZodLiteral<"erase_pixels">;
-    pixels: z.ZodArray<z.ZodObject<{
+    pixels: z.ZodOptional<z.ZodArray<z.ZodObject<{
         x: z.ZodNumber;
         y: z.ZodNumber;
     }, "strip", z.ZodTypeAny, {
@@ -178,25 +187,28 @@ export declare const batchOperationsArraySchema: z.ZodArray<z.ZodDiscriminatedUn
     }, {
         x: number;
         y: number;
-    }>, "many">;
+    }>, "many">>;
+    rows: z.ZodOptional<z.ZodString>;
 }, "strip", z.ZodTypeAny, {
-    pixels: {
-        x: number;
-        y: number;
-    }[];
     op: "erase_pixels";
     frameNumber?: number | undefined;
     layerName?: string | undefined;
     layerIndex?: number | undefined;
+    pixels?: {
+        x: number;
+        y: number;
+    }[] | undefined;
+    rows?: string | undefined;
 }, {
-    pixels: {
-        x: number;
-        y: number;
-    }[];
     op: "erase_pixels";
     frameNumber?: number | undefined;
     layerName?: string | undefined;
     layerIndex?: number | undefined;
+    pixels?: {
+        x: number;
+        y: number;
+    }[] | undefined;
+    rows?: string | undefined;
 }>, z.ZodObject<{
     frameNumber: z.ZodOptional<z.ZodNumber>;
     layerName: z.ZodOptional<z.ZodString>;

@@ -17,7 +17,7 @@ export function registerPaletteTools(
     async () => {
       try {
         const res = await dispatcher.send<any>("get_palette", {});
-        return { content: [{ type: "text" as const, text: JSON.stringify(res, null, 2) }] };
+        return { content: [{ type: "text" as const, text: JSON.stringify(res) }] };
       } catch (err: any) {
         return bridgeToolError(err);
       }
@@ -52,7 +52,7 @@ export function registerPaletteTools(
     async (params) => {
       try {
         const res = await dispatcher.send<any>("find_palette_color", params);
-        return { content: [{ type: "text" as const, text: JSON.stringify(res, null, 2) }] };
+        return { content: [{ type: "text" as const, text: JSON.stringify(res) }] };
       } catch (err: any) {
         return bridgeToolError(err);
       }

@@ -10,6 +10,7 @@ import {
 } from "../../config.js";
 import { bridgeToolError, bridgeToolResult, requireBridgeCapability } from "./common.js";
 import { frameDuration, hexColor, layerName, layerIndex } from "../parameters.js";
+import { coloredPixels, plainPixels, rowsByColor, rowsText } from "./pixelInput.js";
 
 const layerSelector = () => ({
   layerName: layerName().optional(),
@@ -29,7 +30,8 @@ export const batchOperationSchema = z.discriminatedUnion("op", [
         y: z.number().int().describe("Y coordinate in canvas space (0-indexed)"),
         color: hexColor().describe("Hex color e.g. #FF0000FF, #363636FF, or #00000000"),
       })
-    ).min(1).max(MAX_PIXELS_BATCH).describe("Batch of pixel coordinates and hex colors to paint"),
+    ).min(1).max(MAX_PIXELS_BATCH).optional().describe("Each pixel to paint, one by one"),
+    rows: rowsByColor().optional(),
     ...layerSelector(),
     ...frameSelector(),
   }),
@@ -40,7 +42,8 @@ export const batchOperationSchema = z.discriminatedUnion("op", [
         x: z.number().int().describe("X coordinate in canvas space"),
         y: z.number().int().describe("Y coordinate in canvas space"),
       })
-    ).min(1).max(MAX_PIXELS_BATCH).describe("List of (x, y) pixel coordinates to erase"),
+    ).min(1).max(MAX_PIXELS_BATCH).optional().describe("Each pixel to erase, one by one"),
+    rows: rowsText().optional(),
     ...layerSelector(),
     ...frameSelector(),
   }),
@@ -93,7 +96,13 @@ export function registerBatchTools(
       try {
         requireBridgeCapability(stateTracker, "animationBatch");
 
-        const ops = params.operations;
+        let listed = 0;
+        const counted = <T>(pixels: T[]): T[] => { listed += pixels.length; return pixels; };
+        const ops = params.operations.map((op) => {
+          if (op.op === "set_pixels") return { ...op, rows: undefined, pixels: counted(coloredPixels(op, listed)) };
+          if (op.op === "erase_pixels") return { ...op, rows: undefined, pixels: undefined, points: counted(plainPixels(op, listed)) };
+          return op;
+        });
 
         // Verify payload byte size in UTF-8
         const payloadJson = JSON.stringify(params);
@@ -112,7 +121,7 @@ export function registerBatchTools(
           if (op.op === "set_pixels") {
             totalPixelsOrPoints += op.pixels.length;
           } else if (op.op === "erase_pixels") {
-            totalPixelsOrPoints += op.pixels.length;
+            totalPixelsOrPoints += op.points.length;
           }
 
           if ("frameNumber" in op && typeof op.frameNumber === "number") {
@@ -134,7 +143,7 @@ export function registerBatchTools(
 
         const res = await dispatcher.send<any>("batch_animation_edits", {
           ...params,
-          operations: ops.map((op) => op.op === "erase_pixels" ? { ...op, pixels: undefined, points: op.pixels } : op),
+          operations: ops,
         });
         return bridgeToolResult(res, params.returnPreview);
       } catch (error) {

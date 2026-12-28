@@ -8,7 +8,7 @@ import { config } from "../../config.js";
 import { logger } from "../../logger.js";
 import { bridgeToolError, bridgeToolResult } from "./common.js";
 
-const textResult = (value: unknown, isError = false) => ({ content: [{ type: "text" as const, text: JSON.stringify(value, null, 2) }], ...(isError ? { isError } : {}) });
+const textResult = (value: unknown, isError = false) => ({ content: [{ type: "text" as const, text: JSON.stringify(value) }], ...(isError ? { isError } : {}) });
 const named = (build: BuildInfo | null) => (build ? `${build.version} (${build.build})` : "unknown");
 
 const notAnswering = (message: string) => ({ answering: false, code: "ASEPRITE_NOT_ANSWERING", message });

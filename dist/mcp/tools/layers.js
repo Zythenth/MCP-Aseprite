@@ -6,7 +6,7 @@ export function registerLayerTools(server, dispatcher) {
     server.tool("list_layers", "Lists all layers in the active sprite with visibility, opacity and position. Any tool takes a layer by its name or by its layerId, which tells apart layers with the same name.", {}, async () => {
         try {
             const res = await dispatcher.send("list_layers", {});
-            return { content: [{ type: "text", text: JSON.stringify(res, null, 2) }] };
+            return { content: [{ type: "text", text: JSON.stringify(res) }] };
         }
         catch (err) {
             return bridgeToolError(err);
@@ -48,7 +48,7 @@ export function registerLayerTools(server, dispatcher) {
     }, async ({ layerName, ...params }) => {
         if (!params.confirm) {
             return {
-                content: [{ type: "text", text: JSON.stringify({ success: false, error: "Destructive operation aborted: confirm parameter must be true." }, null, 2) }],
+                content: [{ type: "text", text: JSON.stringify({ success: false, error: "Destructive operation aborted: confirm parameter must be true." }) }],
                 isError: true,
             };
         }
@@ -66,7 +66,7 @@ export function registerLayerTools(server, dispatcher) {
     }, async ({ layerName, ...params }) => {
         try {
             const res = await dispatcher.send("select_layer", { ...params, name: layerName });
-            return { content: [{ type: "text", text: JSON.stringify(res, null, 2) }] };
+            return { content: [{ type: "text", text: JSON.stringify(res) }] };
         }
         catch (err) {
             return bridgeToolError(err);

@@ -92,7 +92,7 @@ export function registerBatchExportTools(server, dispatcher) {
             return { content: [{ type: "text", text: JSON.stringify({
                             success: true, inputDirectory, outputDirectory, format: args.format, filesProcessed: sources.length, outputs,
                             ...(unsaved.size ? { warnings: [`These are open with changes that were not saved. The files have what is on the disk: ${[...unsaved].join(", ")}`] } : {}),
-                        }, null, 2) }] };
+                        }) }] };
         }
         catch (error) {
             return bridgeToolError(error);

@@ -6,6 +6,8 @@ import { paintingView } from "../../image/paintingView.js";
 import type { ImageBuffer } from "../../image/png.js";
 import { hexColor, layerIndex, layerName } from "../parameters.js";
 import { bridgeToolError, bridgeToolResult } from "./common.js";
+import { rowsText } from "./pixelInput.js";
+import { pixelsOfRows } from "../../image/pixelRows.js";
 
 /** New ones each time: the same one twice becomes a reference in the schema, which some clients do not follow. */
 const point = () => z.array(z.number().int()).length(2);
@@ -14,6 +16,7 @@ const four = () => z.array(z.number().int()).length(4);
 const stroke = z.object({
   color: hexColor().optional().describe("Needed by all but erase"),
   pixels: z.array(point()).min(1).optional().describe("[[x, y], ...]"),
+  rows: rowsText().optional(),
   erase: z.array(point()).min(1).optional().describe("[[x, y], ...] to make transparent"),
   line: four().optional().describe("[x1, y1, x2, y2]"),
   thickness: z.number().int().min(1).max(64).optional().describe("Of the line"),
@@ -55,7 +58,7 @@ export function registerPaintCycleTools(server: McpServer, dispatcher: CommandDi
         const { images, view } = paintingView(image, result.lastChange?.bounds, {
           silhouette: also.includes("silhouette"), before: also.includes("difference") ? before : undefined,
         });
-        return { content: [...images, { type: "text" as const, text: JSON.stringify({ ...result, view: also.includes("difference") && !before ? { ...view, difference: "This is your first look at it." } : view }, null, 2) }] };
+        return { content: [...images, { type: "text" as const, text: JSON.stringify({ ...result, view: also.includes("difference") && !before ? { ...view, difference: "This is your first look at it." } : view }) }] };
       } catch (error) {
         return bridgeToolError(error);
       }
@@ -66,14 +69,22 @@ export function registerPaintCycleTools(server: McpServer, dispatcher: CommandDi
     "paint_intervention",
     "Paints one small set of pixels with a single visual intention, seen by the user as it is painted, and returns the picture of the result. It is one undo step.",
     {
-      strokes: z.array(stroke).min(1).max(256).describe("Painted in this order. Each one is pixels, erase, line, rectangle or ellipse"),
+      strokes: z.array(stroke).min(1).max(256).describe("Painted in this order. Each one is pixels or rows, erase, line, rectangle or ellipse"),
       layerName: layerName().optional(),
       layerIndex: layerIndex().optional(),
       frameNumber: z.number().int().positive().optional(),
     },
     async (params) => {
       try {
-        return bridgeToolResult({ success: true, ...await dispatcher.send<any>("paint_intervention", params) });
+        let listed = 0;
+        const strokes = params.strokes.map(({ rows, ...one }) => {
+          if (rows === undefined) return one;
+          if (one.pixels) throw new Error("Give the pixels of a stroke in one way: in 'pixels' or in 'rows'.");
+          const pixels = pixelsOfRows(rows, listed);
+          listed += pixels.length;
+          return { ...one, pixels };
+        });
+        return bridgeToolResult({ success: true, ...await dispatcher.send<any>("paint_intervention", { ...params, strokes }) });
       } catch (error) {
         return bridgeToolError(error);
       }
@@ -91,7 +102,7 @@ export function registerPaintCycleTools(server: McpServer, dispatcher: CommandDi
       try {
         const { preview, ...result } = await dispatcher.send<any>("undo_intervention", params);
         const seen = preview ? paintingView(preview, result.bounds) : { images: [], view: undefined };
-        return { content: [...seen.images, { type: "text" as const, text: JSON.stringify({ ...result, view: seen.view }, null, 2) }] };
+        return { content: [...seen.images, { type: "text" as const, text: JSON.stringify({ ...result, view: seen.view }) }] };
       } catch (error) {
         return bridgeToolError(error);
       }

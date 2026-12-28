@@ -29,11 +29,11 @@ export declare const findingInputSchema: z.ZodObject<{
         from: z.ZodNumber;
         to: z.ZodNumber;
     }, "strict", z.ZodTypeAny, {
-        from: number;
         to: number;
+        from: number;
     }, {
-        from: number;
         to: number;
+        from: number;
     }>]>;
     bounds: z.ZodOptional<z.ZodObject<{
         x: z.ZodNumber;
@@ -60,8 +60,8 @@ export declare const findingInputSchema: z.ZodObject<{
     severity: "low" | "medium" | "high" | "critical";
     category: string;
     frameOrRange: string | number | {
-        from: number;
         to: number;
+        from: number;
     };
     evidence: string;
     suggestion: string;
@@ -77,8 +77,8 @@ export declare const findingInputSchema: z.ZodObject<{
     severity: "low" | "medium" | "high" | "critical";
     category: string;
     frameOrRange: string | number | {
-        from: number;
         to: number;
+        from: number;
     };
     evidence: string;
     suggestion: string;

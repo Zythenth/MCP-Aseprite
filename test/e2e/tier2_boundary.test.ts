@@ -70,7 +70,7 @@ describe("Tier 2: Boundary & Corner Cases", () => {
       const paintRes = await harness.callTool("set_pixel", { x: 0, y: 0, color: "#AABBCCFF" });
       assertToolSuccess(paintRes);
 
-      const gridRes = await harness.callTool("get_pixel_grid");
+      const gridRes = await harness.callTool("get_pixel_grid", { format: "hex" });
       assertToolSuccess(gridRes);
       const grid = extractTextContent<PixelGridResult>(gridRes);
       assertPixelInGrid(grid, 0, 0, "#AABBCCFF");
@@ -95,20 +95,20 @@ describe("Tier 2: Boundary & Corner Cases", () => {
     it("Case 1: preserves full transparent alpha #00000000 exactly without converting to black", async () => {
       // First paint solid color
       await harness.callTool("set_pixel", { x: 4, y: 4, color: "#FF0000FF" });
-      let grid = extractTextContent<PixelGridResult>(await harness.callTool("get_pixel_grid"));
+      let grid = extractTextContent<PixelGridResult>(await harness.callTool("get_pixel_grid", { format: "hex" }));
       assertPixelInGrid(grid, 4, 4, "#FF0000FF");
 
       // Now set back to #00000000
       const eraseRes = await harness.callTool("set_pixel", { x: 4, y: 4, color: "#00000000" });
       assertToolSuccess(eraseRes);
-      grid = extractTextContent<PixelGridResult>(await harness.callTool("get_pixel_grid"));
+      grid = extractTextContent<PixelGridResult>(await harness.callTool("get_pixel_grid", { format: "hex" }));
       assertPixelInGrid(grid, 4, 4, "#00000000");
     });
 
     it("Case 2: handles semi-transparent alpha #FF00007F correctly", async () => {
       const res = await harness.callTool("set_pixel", { x: 5, y: 5, color: "#FF00007F" });
       assertToolSuccess(res);
-      const grid = extractTextContent<PixelGridResult>(await harness.callTool("get_pixel_grid"));
+      const grid = extractTextContent<PixelGridResult>(await harness.callTool("get_pixel_grid", { format: "hex" }));
       assertPixelInGrid(grid, 5, 5, "#FF00007F");
     });
 
@@ -120,18 +120,18 @@ describe("Tier 2: Boundary & Corner Cases", () => {
     it("Case 4: normalizes 3-char and 4-char shorthand hex colors to #RRGGBBAA", async () => {
       // #F00 -> #FF0000FF
       await harness.callTool("set_pixel", { x: 1, y: 1, color: "#F00" });
-      let grid = extractTextContent<PixelGridResult>(await harness.callTool("get_pixel_grid"));
+      let grid = extractTextContent<PixelGridResult>(await harness.callTool("get_pixel_grid", { format: "hex" }));
       assertPixelInGrid(grid, 1, 1, "#FF0000FF");
 
       // #0F08 -> #00FF0088
       await harness.callTool("set_pixel", { x: 2, y: 2, color: "#0F08" });
-      grid = extractTextContent<PixelGridResult>(await harness.callTool("get_pixel_grid"));
+      grid = extractTextContent<PixelGridResult>(await harness.callTool("get_pixel_grid", { format: "hex" }));
       assertPixelInGrid(grid, 2, 2, "#00FF0088");
     });
 
     it("Case 5: treats lowercase and uppercase hex strings identically", async () => {
       await harness.callTool("set_pixel", { x: 3, y: 3, color: "#aabbccdd" });
-      const grid = extractTextContent<PixelGridResult>(await harness.callTool("get_pixel_grid"));
+      const grid = extractTextContent<PixelGridResult>(await harness.callTool("get_pixel_grid", { format: "hex" }));
       assertPixelInGrid(grid, 3, 3, "#AABBCCDD");
     });
   });
@@ -178,7 +178,7 @@ describe("Tier 2: Boundary & Corner Cases", () => {
       assertToolSuccess(paintRes);
 
       // Hidden layer's own cel was actually updated
-      const celGrid = extractTextContent<PixelGridResult>(await harness.callTool("get_pixel_grid", { layerName: "HiddenLayer" }));
+      const celGrid = extractTextContent<PixelGridResult>(await harness.callTool("get_pixel_grid", { format: "hex", layerName: "HiddenLayer" }));
       assertPixelInGrid(celGrid, 6, 6, "#00FF00FF");
 
       // But composite render omits it (remains transparent)
@@ -255,7 +255,7 @@ describe("Tier 2: Boundary & Corner Cases", () => {
       for (let i = 9; i >= 0; i--) {
         const undoRes = await harness.callTool("undo");
         assertToolSuccess(undoRes);
-        const grid = extractTextContent<PixelGridResult>(await harness.callTool("get_pixel_grid"));
+        const grid = extractTextContent<PixelGridResult>(await harness.callTool("get_pixel_grid", { format: "hex" }));
         assertPixelInGrid(grid, i, 0, "#00000000");
       }
 

@@ -17,7 +17,7 @@ export function registerLayerTools(
     async () => {
       try {
         const res = await dispatcher.send<any>("list_layers", {});
-        return { content: [{ type: "text" as const, text: JSON.stringify(res, null, 2) }] };
+        return { content: [{ type: "text" as const, text: JSON.stringify(res) }] };
       } catch (err: any) {
         return bridgeToolError(err);
       }
@@ -74,7 +74,7 @@ export function registerLayerTools(
     async ({ layerName, ...params }) => {
       if (!params.confirm) {
         return {
-          content: [{ type: "text" as const, text: JSON.stringify({ success: false, error: "Destructive operation aborted: confirm parameter must be true." }, null, 2) }],
+          content: [{ type: "text" as const, text: JSON.stringify({ success: false, error: "Destructive operation aborted: confirm parameter must be true." }) }],
           isError: true,
         };
       }
@@ -97,7 +97,7 @@ export function registerLayerTools(
     async ({ layerName, ...params }) => {
       try {
         const res = await dispatcher.send<any>("select_layer", { ...params, name: layerName });
-        return { content: [{ type: "text" as const, text: JSON.stringify(res, null, 2) }] };
+        return { content: [{ type: "text" as const, text: JSON.stringify(res) }] };
       } catch (err: any) {
         return bridgeToolError(err);
       }

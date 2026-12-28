@@ -1374,7 +1374,7 @@ function documents.since(document, mark)
   return math.max(0, position - start), client
 end
 
-function documents.advance(document, scope, count, bounds, fullRefreshRequired, reason)
+function documents.advance(document, scope, count, bounds, fullRefreshRequired, reason, layer, frame)
   document.revision = document.revision + 1
   table.insert(document.journal, {
     revision = document.revision,
@@ -1382,7 +1382,9 @@ function documents.advance(document, scope, count, bounds, fullRefreshRequired, 
     pixelsChanged = count or 0,
     bounds = bounds or JSON_NULL,
     fullRefreshRequired = fullRefreshRequired or false,
-    reason = reason
+    reason = reason,
+    layerId = layer and tostring(layer.uuid),
+    frameNumber = frame and frame.frameNumber
   })
   if #document.journal > MAX_CHANGE_JOURNAL_ENTRIES then table.remove(document.journal, 1) end
 end
@@ -1682,7 +1684,7 @@ end
 -- Command Contract
 -- ------------------------------------------------------------------------------
 -- BEGIN GENERATED CONTRACT (npm run generate:contract; do not edit by hand)
-local BRIDGE_VERSION, BRIDGE_BUILD = "0.1.0", "567dbe787fb6"
+local BRIDGE_VERSION, BRIDGE_BUILD = "0.1.0", "7fdcee0db9fb"
 local COMMAND_CONTRACT = {
   aseprite_status = { access = "read", readOnly = true, params = { } },
   get_sprite_info = { access = "read", readOnly = true, params = { } },
@@ -2204,7 +2206,7 @@ local function paintEdit(params, spr, layer, frame, cel, edit)
       applyPixelEdit(spr, layer, frame, cel, edit)
       app.refresh()
     end)
-    documents.advance(documents.of(spr), "pixels", edit.count, bounds, false, "mcp_mutation")
+    documents.advance(documents.of(spr), "pixels", edit.count, bounds, false, "mcp_mutation", layer, frame)
   end
   local result = wroteTo(spr, layer, frame, { pixelsModified = edit.count, pixelsChanged = edit.count, bounds = bounds })
   if params.returnPreview then addPreview(result, spr, frame.frameNumber) end
@@ -5830,7 +5832,7 @@ function documents.finishPainting()
     end)
   end
   local bounds = editBounds(edit)
-  documents.advance(documents.of(spr), "pixels", edit.count, bounds, false, "mcp_mutation")
+  documents.advance(documents.of(spr), "pixels", edit.count, bounds, false, "mcp_mutation", painting.layer, painting.frame)
   local result = wroteTo(spr, painting.layer, painting.frame, { pixelsModified = edit.count, pixelsChanged = edit.count, bounds = bounds })
   if not alone then
     result.undoSteps = stepsAfter(painting, painting.mark)

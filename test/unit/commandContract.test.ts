@@ -109,13 +109,14 @@ describe("command contract", () => {
     try {
       const sample = (schema: any, name: string): unknown => {
         if (schema.default !== undefined) return schema.default;
+        if (name === "rows") return schema.type === "object" ? { "#FF0000": "1:1" } : "1:1";
         if (schema.enum) return schema.enum[0];
         if (schema.anyOf) return sample(schema.anyOf[0], name);
         switch (schema.type) {
           case "boolean": return true;
           case "integer": case "number": return Math.max(schema.minimum ?? 1, 1);
           case "array": return Array.from({ length: schema.minItems ?? 1 }, () => sample(schema.items ?? {}, name));
-          case "object": return Object.fromEntries(Object.entries(schema.properties ?? {}).map(([key, value]) => [key, sample(value, key)]));
+          case "object": return Object.fromEntries(Object.entries(schema.properties ?? {}).filter(([key]) => key !== "rows" || !schema.properties.pixels).map(([key, value]) => [key, sample(value, key)]));
           default: return /color/i.test(name) ? "#FF0000FF" : /path/i.test(name) ? harness.file("sample.png") : /^(name|layerName|oldName)$/.test(name) ? "Layer 1" : "sample";
         }
       };

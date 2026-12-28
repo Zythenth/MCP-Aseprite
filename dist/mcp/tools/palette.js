@@ -6,7 +6,7 @@ export function registerPaletteTools(server, dispatcher) {
     server.tool("get_palette", "Retrieves all colors in the active sprite's color palette with index, RGBA, and HEX values.", {}, async () => {
         try {
             const res = await dispatcher.send("get_palette", {});
-            return { content: [{ type: "text", text: JSON.stringify(res, null, 2) }] };
+            return { content: [{ type: "text", text: JSON.stringify(res) }] };
         }
         catch (err) {
             return bridgeToolError(err);
@@ -33,7 +33,7 @@ export function registerPaletteTools(server, dispatcher) {
     }, async (params) => {
         try {
             const res = await dispatcher.send("find_palette_color", params);
-            return { content: [{ type: "text", text: JSON.stringify(res, null, 2) }] };
+            return { content: [{ type: "text", text: JSON.stringify(res) }] };
         }
         catch (err) {
             return bridgeToolError(err);

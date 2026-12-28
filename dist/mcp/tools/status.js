@@ -4,7 +4,7 @@ import { BridgeError, BridgeErrorCode } from "../../bridge/protocol.js";
 import { config } from "../../config.js";
 import { logger } from "../../logger.js";
 import { bridgeToolError, bridgeToolResult } from "./common.js";
-const textResult = (value, isError = false) => ({ content: [{ type: "text", text: JSON.stringify(value, null, 2) }], ...(isError ? { isError } : {}) });
+const textResult = (value, isError = false) => ({ content: [{ type: "text", text: JSON.stringify(value) }], ...(isError ? { isError } : {}) });
 const named = (build) => (build ? `${build.version} (${build.build})` : "unknown");
 const notAnswering = (message) => ({ answering: false, code: "ASEPRITE_NOT_ANSWERING", message });
 /** Which code each part runs, and what does not match. */

@@ -180,7 +180,7 @@ export function registerDirectionalActionTools(server: McpServer, dispatcher: Co
     actionInputSchema,
     async (args) => {
       try {
-        return { content: [{ type: "text" as const, text: JSON.stringify({ success: true, plan: planFromArgs(args) }, null, 2) }] };
+        return { content: [{ type: "text" as const, text: JSON.stringify({ success: true, plan: planFromArgs(args) }) }] };
       } catch (error) {
         return bridgeToolError(error);
       }
@@ -233,7 +233,7 @@ export function registerDirectionalActionTools(server: McpServer, dispatcher: Co
           nextRequiredStep: "Replace each copied pose slot with its planned pixel-art pose, then call analyze_directional_animation with contact coordinates.",
           qaChecks: plan.qaChecks,
           revision: after.revision ?? state.getRevision(),
-        }, null, 2) }] };
+        }) }] };
       } catch (error) {
         return bridgeToolError(error);
       }
@@ -364,7 +364,7 @@ export function registerDirectionalActionTools(server: McpServer, dispatcher: Co
           nextRequiredStep: "Inspect every generated in-between and all key poses, then call analyze_directional_animation with exact contact and hand tracks.",
           qaChecks: plan.qaChecks,
           revision: after.revision ?? state.getRevision(),
-        }, null, 2) }] };
+        }) }] };
       } catch (error) {
         return proposalOr(error, proposed, "Make the frames and tags with create_directional_animation_timeline, and then paint each pose a part at a time, with observe_painting and paint_intervention.");
       }
@@ -468,7 +468,7 @@ export function registerDirectionalActionTools(server: McpServer, dispatcher: Co
           runComparison,
           visualChecksStillRequired: plan.manualChecks,
           qaChecks: plan.qaChecks,
-        }, null, 2) }] };
+        }) }] };
       } catch (error) {
         return bridgeToolError(error);
       }
@@ -486,7 +486,7 @@ export function registerDirectionalActionTools(server: McpServer, dispatcher: Co
       hasAsymmetricEquipment: z.boolean().optional(),
       declaredNonMirrorable: z.boolean().optional(),
     },
-    async (args) => ({ content: [{ type: "text" as const, text: JSON.stringify({ success: true, decision: evaluateMirrorability(args) }, null, 2) }] })
+    async (args) => ({ content: [{ type: "text" as const, text: JSON.stringify({ success: true, decision: evaluateMirrorability(args) }) }] })
   );
 
   server.tool(
@@ -535,7 +535,7 @@ export function registerDirectionalActionTools(server: McpServer, dispatcher: Co
           mirroredLayers: [...layerNames.values()],
           mirrorability: decision,
           revision: after.revision ?? state.getRevision(),
-        }, null, 2) }] };
+        }) }] };
       } catch (error) {
         return bridgeToolError(error);
       }

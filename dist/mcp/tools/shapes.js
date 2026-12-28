@@ -1,8 +1,22 @@
 import { z } from "zod";
+import { pixelText } from "../../image/pixelRows.js";
 import { bridgeToolError, bridgeToolResult } from "./common.js";
 import { hexColor, layerName, layerIndex } from "../parameters.js";
 const TOLERANCE = "How far each channel, from 0 to 255, may be from the color. Transparent pixels are close only to transparent ones";
 const withinSelection = () => z.boolean().optional().default(false).describe("Paint only what is selected");
+/** More than this, and the picture is a better answer. */
+const MAX_CHANGED_AREA = 64 * 64;
+/** The part that changed, as it is now, when it is one part of one cel. */
+async function changedPixels(dispatcher, { changes, bounds, fullRefreshRequired, currentRevision }) {
+    const [first] = changes ?? [];
+    if (!first?.layerId || fullRefreshRequired || !bounds || bounds.width * bounds.height > MAX_CHANGED_AREA)
+        return undefined;
+    if (changes.some((change) => change.layerId !== first.layerId || change.frameNumber !== first.frameNumber))
+        return undefined;
+    const grid = await dispatcher.send("get_pixel_grid", { layerName: first.layerId, frameNumber: first.frameNumber, region: bounds, format: "compact" });
+    // Somebody may have changed it in between.
+    return grid.revision === currentRevision ? { layerId: first.layerId, frameNumber: first.frameNumber, region: grid.region, ...pixelText(grid) } : undefined;
+}
 export function registerShapeTools(server, dispatcher, stateTracker) {
     // 1. draw_line
     server.tool("draw_line", "Draws a pixel art line from (x1, y1) to (x2, y2) using Bresenham's algorithm in a single undo transaction.", {
@@ -109,7 +123,7 @@ export function registerShapeTools(server, dispatcher, stateTracker) {
         }
     });
     // 6. get_changes_since
-    server.tool("get_changes_since", "Differential inspection: returns modified regions and pixel deltas since a specified revision number, avoiding re-reading the entire canvas.", {
+    server.tool("get_changes_since", "Says what changed since a revision, without reading the sprite again. When only pixels of one cel changed, also gives them as they are now.", {
         documentId: z.string().max(64).optional().describe("Sprite that the revision is of. Default: the one of the last answer"),
         sinceRevision: z.number().int().nonnegative().describe("Base revision to diff against"),
     }, async (params) => {
@@ -123,7 +137,7 @@ export function registerShapeTools(server, dispatcher, stateTracker) {
                 stateTracker.markSynchronized(res.sessionId, res.currentRevision);
             }
             return {
-                content: [{ type: "text", text: JSON.stringify(res, null, 2) }],
+                content: [{ type: "text", text: JSON.stringify({ ...res, pixels: await changedPixels(dispatcher, res) }) }],
             };
         }
         catch (err) {

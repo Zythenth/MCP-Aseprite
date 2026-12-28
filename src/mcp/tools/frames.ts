@@ -19,7 +19,7 @@ export function registerFrameTools(
     async () => {
       try {
         const res = await dispatcher.send<any>("list_frames", {});
-        return { content: [{ type: "text" as const, text: JSON.stringify(res, null, 2) }] };
+        return { content: [{ type: "text" as const, text: JSON.stringify(res) }] };
       } catch (err: any) {
         return bridgeToolError(err);
       }
@@ -36,7 +36,7 @@ export function registerFrameTools(
     async (params) => {
       try {
         const res = await dispatcher.send<any>("select_frame", params);
-        return { content: [{ type: "text" as const, text: JSON.stringify(res, null, 2) }] };
+        return { content: [{ type: "text" as const, text: JSON.stringify(res) }] };
       } catch (err: any) {
         return bridgeToolError(err);
       }
@@ -150,7 +150,7 @@ export function registerFrameTools(
     async () => {
       try {
         const res = await dispatcher.send<any>("list_tags", {});
-        return { content: [{ type: "text" as const, text: JSON.stringify(res, null, 2) }] };
+        return { content: [{ type: "text" as const, text: JSON.stringify(res) }] };
       } catch (err: any) {
         return bridgeToolError(err);
       }

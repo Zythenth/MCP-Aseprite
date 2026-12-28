@@ -42,7 +42,7 @@ describe("Tier 1: Feature Coverage", () => {
         x1: 2, y1: 2, x2: 8, y2: 2, color: "#FFFF00FF",
       });
       assertToolSuccess(res);
-      const grid = extractTextContent<PixelGridResult>(await harness.callTool("get_pixel_grid"));
+      const grid = extractTextContent<PixelGridResult>(await harness.callTool("get_pixel_grid", { format: "hex" }));
       for (let x = 2; x <= 8; x++) {
         assertPixelInGrid(grid, x, 2, "#FFFF00FF");
       }
@@ -55,7 +55,7 @@ describe("Tier 1: Feature Coverage", () => {
         x1: 4, y1: 1, x2: 4, y2: 10, color: "#00FFFFFF",
       });
       assertToolSuccess(res);
-      const grid = extractTextContent<PixelGridResult>(await harness.callTool("get_pixel_grid"));
+      const grid = extractTextContent<PixelGridResult>(await harness.callTool("get_pixel_grid", { format: "hex" }));
       for (let y = 1; y <= 10; y++) {
         assertPixelInGrid(grid, 4, y, "#00FFFFFF");
       }
@@ -68,7 +68,7 @@ describe("Tier 1: Feature Coverage", () => {
         x1: 0, y1: 0, x2: 7, y2: 7, color: "#FF00FFFF",
       });
       assertToolSuccess(res);
-      const grid = extractTextContent<PixelGridResult>(await harness.callTool("get_pixel_grid"));
+      const grid = extractTextContent<PixelGridResult>(await harness.callTool("get_pixel_grid", { format: "hex" }));
       for (let i = 0; i <= 7; i++) {
         assertPixelInGrid(grid, i, i, "#FF00FFFF");
       }
@@ -79,7 +79,7 @@ describe("Tier 1: Feature Coverage", () => {
         x1: 1, y1: 2, x2: 12, y2: 7, color: "#FFAA00FF",
       });
       assertToolSuccess(res);
-      const grid = extractTextContent<PixelGridResult>(await harness.callTool("get_pixel_grid"));
+      const grid = extractTextContent<PixelGridResult>(await harness.callTool("get_pixel_grid", { format: "hex" }));
       assertPixelInGrid(grid, 1, 2, "#FFAA00FF");
       assertPixelInGrid(grid, 12, 7, "#FFAA00FF");
     });
@@ -100,7 +100,7 @@ describe("Tier 1: Feature Coverage", () => {
         x: 2, y: 2, width: 6, height: 5, color: "#FF0000FF", filled: false,
       });
       assertToolSuccess(res);
-      const grid = extractTextContent<PixelGridResult>(await harness.callTool("get_pixel_grid"));
+      const grid = extractTextContent<PixelGridResult>(await harness.callTool("get_pixel_grid", { format: "hex" }));
       // Perimeter
       assertPixelInGrid(grid, 2, 2, "#FF0000FF");
       assertPixelInGrid(grid, 7, 2, "#FF0000FF");
@@ -116,14 +116,14 @@ describe("Tier 1: Feature Coverage", () => {
         x: 3, y: 3, width: 4, height: 4, color: "#00FF00FF", filled: true,
       });
       assertToolSuccess(res);
-      const grid = extractTextContent<PixelGridResult>(await harness.callTool("get_pixel_grid"));
+      const grid = extractTextContent<PixelGridResult>(await harness.callTool("get_pixel_grid", { format: "hex" }));
       assertRectInGrid(grid, { x: 3, y: 3, width: 4, height: 4 }, "#00FF00FF");
     });
 
     it("Case 3: draws an outline over a filled area", async () => {
       assertToolSuccess(await harness.callTool("draw_rectangle", { x: 1, y: 1, width: 5, height: 5, color: "#0000FFFF", filled: true }));
       assertToolSuccess(await harness.callTool("draw_rectangle", { x: 1, y: 1, width: 5, height: 5, color: "#FF0000FF" }));
-      const grid = extractTextContent<PixelGridResult>(await harness.callTool("get_pixel_grid"));
+      const grid = extractTextContent<PixelGridResult>(await harness.callTool("get_pixel_grid", { format: "hex" }));
       assertPixelInGrid(grid, 1, 1, "#FF0000FF");
       assertPixelInGrid(grid, 5, 5, "#FF0000FF");
       assertRectInGrid(grid, { x: 2, y: 2, width: 3, height: 3 }, "#0000FFFF");
@@ -134,7 +134,7 @@ describe("Tier 1: Feature Coverage", () => {
         x: 5, y: 5, width: 1, height: 1, color: "#AABBCCFF", filled: true,
       });
       assertToolSuccess(res);
-      const grid = extractTextContent<PixelGridResult>(await harness.callTool("get_pixel_grid"));
+      const grid = extractTextContent<PixelGridResult>(await harness.callTool("get_pixel_grid", { format: "hex" }));
       assertPixelInGrid(grid, 5, 5, "#AABBCCFF");
     });
 
@@ -143,7 +143,7 @@ describe("Tier 1: Feature Coverage", () => {
         x: 0, y: 0, width: 16, height: 16, color: "#112233FF", filled: true,
       });
       assertToolSuccess(res);
-      const grid = extractTextContent<PixelGridResult>(await harness.callTool("get_pixel_grid"));
+      const grid = extractTextContent<PixelGridResult>(await harness.callTool("get_pixel_grid", { format: "hex" }));
       assertRectInGrid(grid, { x: 0, y: 0, width: 16, height: 16 }, "#112233FF");
     });
   });
@@ -157,7 +157,7 @@ describe("Tier 1: Feature Coverage", () => {
         x: 2, y: 2, width: 9, height: 9, color: "#FFFFFFFF", filled: false,
       });
       assertToolSuccess(res);
-      const grid = extractTextContent<PixelGridResult>(await harness.callTool("get_pixel_grid"));
+      const grid = extractTextContent<PixelGridResult>(await harness.callTool("get_pixel_grid", { format: "hex" }));
       // Top, bottom, left, right cardinal extrema
       assertPixelInGrid(grid, 6, 2, "#FFFFFFFF"); // top
       assertPixelInGrid(grid, 6, 10, "#FFFFFFFF"); // bottom
@@ -170,7 +170,7 @@ describe("Tier 1: Feature Coverage", () => {
         x: 1, y: 1, width: 8, height: 8, color: "#00FF00FF", filled: false,
       });
       assertToolSuccess(res);
-      const grid = extractTextContent<PixelGridResult>(await harness.callTool("get_pixel_grid"));
+      const grid = extractTextContent<PixelGridResult>(await harness.callTool("get_pixel_grid", { format: "hex" }));
       assertPixelInGrid(grid, 1, 4, "#00FF00FF");
       assertPixelInGrid(grid, 8, 4, "#00FF00FF");
     });
@@ -180,7 +180,7 @@ describe("Tier 1: Feature Coverage", () => {
         x: 2, y: 2, width: 7, height: 7, color: "#FF0000FF", filled: true,
       });
       assertToolSuccess(res);
-      const grid = extractTextContent<PixelGridResult>(await harness.callTool("get_pixel_grid"));
+      const grid = extractTextContent<PixelGridResult>(await harness.callTool("get_pixel_grid", { format: "hex" }));
       // Center is filled
       assertPixelInGrid(grid, 5, 5, "#FF0000FF");
     });
@@ -190,7 +190,7 @@ describe("Tier 1: Feature Coverage", () => {
         x: 1, y: 4, width: 12, height: 6, color: "#0000FFFF", filled: false,
       });
       assertToolSuccess(res);
-      const grid = extractTextContent<PixelGridResult>(await harness.callTool("get_pixel_grid"));
+      const grid = extractTextContent<PixelGridResult>(await harness.callTool("get_pixel_grid", { format: "hex" }));
       assertPixelInGrid(grid, 1, 6, "#0000FFFF");
       assertPixelInGrid(grid, 12, 6, "#0000FFFF");
     });
@@ -200,7 +200,7 @@ describe("Tier 1: Feature Coverage", () => {
         x: 4, y: 1, width: 6, height: 12, color: "#FF8800FF", filled: false,
       });
       assertToolSuccess(res);
-      const grid = extractTextContent<PixelGridResult>(await harness.callTool("get_pixel_grid"));
+      const grid = extractTextContent<PixelGridResult>(await harness.callTool("get_pixel_grid", { format: "hex" }));
       assertPixelInGrid(grid, 6, 1, "#FF8800FF");
       assertPixelInGrid(grid, 6, 12, "#FF8800FF");
     });
@@ -218,7 +218,7 @@ describe("Tier 1: Feature Coverage", () => {
         x: 4, y: 4, color: "#FF0000FF",
       });
       assertToolSuccess(res);
-      const grid = extractTextContent<PixelGridResult>(await harness.callTool("get_pixel_grid"));
+      const grid = extractTextContent<PixelGridResult>(await harness.callTool("get_pixel_grid", { format: "hex" }));
       // Interior filled
       assertPixelInGrid(grid, 3, 3, "#FF0000FF");
       assertPixelInGrid(grid, 4, 4, "#FF0000FF");
@@ -232,7 +232,7 @@ describe("Tier 1: Feature Coverage", () => {
         x: 0, y: 0, color: "#0000FFFF",
       });
       assertToolSuccess(res);
-      const grid = extractTextContent<PixelGridResult>(await harness.callTool("get_pixel_grid"));
+      const grid = extractTextContent<PixelGridResult>(await harness.callTool("get_pixel_grid", { format: "hex" }));
       assertRectInGrid(grid, { x: 0, y: 0, width: 16, height: 16 }, "#0000FFFF");
     });
 
@@ -242,7 +242,7 @@ describe("Tier 1: Feature Coverage", () => {
         x: 2, y: 2, color: "#123456FF", tolerance: 10,
       });
       assertToolSuccess(res);
-      const grid = extractTextContent<PixelGridResult>(await harness.callTool("get_pixel_grid"));
+      const grid = extractTextContent<PixelGridResult>(await harness.callTool("get_pixel_grid", { format: "hex" }));
       assertPixelInGrid(grid, 2, 2, "#123456FF");
     });
 
@@ -251,7 +251,7 @@ describe("Tier 1: Feature Coverage", () => {
       await harness.callTool("set_pixel", { x: 10, y: 10, color: "#FF0000FF" });
       const res = await harness.callTool("flood_fill", { x: 1, y: 1, color: "#00FF00FF" });
       assertToolSuccess(res);
-      const grid = extractTextContent<PixelGridResult>(await harness.callTool("get_pixel_grid"));
+      const grid = extractTextContent<PixelGridResult>(await harness.callTool("get_pixel_grid", { format: "hex" }));
       assertPixelInGrid(grid, 1, 1, "#00FF00FF");
       assertPixelInGrid(grid, 10, 10, "#FF0000FF");
     });
@@ -278,7 +278,7 @@ describe("Tier 1: Feature Coverage", () => {
         fromColor: "#FF0000FF", toColor: "#0000FFFF",
       });
       assertToolSuccess(res);
-      const grid = extractTextContent<PixelGridResult>(await harness.callTool("get_pixel_grid"));
+      const grid = extractTextContent<PixelGridResult>(await harness.callTool("get_pixel_grid", { format: "hex" }));
       assertPixelInGrid(grid, 2, 2, "#0000FFFF");
       assertPixelInGrid(grid, 3, 3, "#0000FFFF");
     });
@@ -291,7 +291,7 @@ describe("Tier 1: Feature Coverage", () => {
         fromColor: "#222222FF", toColor: "#333333FF",
       });
       assertToolSuccess(res);
-      const grid = extractTextContent<PixelGridResult>(await harness.callTool("get_pixel_grid"));
+      const grid = extractTextContent<PixelGridResult>(await harness.callTool("get_pixel_grid", { format: "hex" }));
       assertPixelInGrid(grid, 5, 5, "#333333FF");
     });
 
@@ -301,7 +301,7 @@ describe("Tier 1: Feature Coverage", () => {
         fromColor: "#FF0000FF", toColor: "#FFFF00FF", tolerance: 5,
       });
       assertToolSuccess(res);
-      const grid = extractTextContent<PixelGridResult>(await harness.callTool("get_pixel_grid"));
+      const grid = extractTextContent<PixelGridResult>(await harness.callTool("get_pixel_grid", { format: "hex" }));
       assertPixelInGrid(grid, 4, 4, "#FFFF00FF");
     });
 
@@ -311,7 +311,7 @@ describe("Tier 1: Feature Coverage", () => {
         fromColor: "#00000000", toColor: "#111111FF",
       });
       assertToolSuccess(res);
-      const grid = extractTextContent<PixelGridResult>(await harness.callTool("get_pixel_grid"));
+      const grid = extractTextContent<PixelGridResult>(await harness.callTool("get_pixel_grid", { format: "hex" }));
       assertPixelInGrid(grid, 1, 1, "#111111FF");
     });
 
@@ -505,7 +505,7 @@ describe("Tier 1: Feature Coverage", () => {
 
       // Verify duplicated frame contains the cloned pixel
       for (const frameNumber of [1, 2]) {
-        const grid = extractTextContent<PixelGridResult>(await harness.callTool("get_pixel_grid", { frameNumber }));
+        const grid = extractTextContent<PixelGridResult>(await harness.callTool("get_pixel_grid", { format: "hex", frameNumber }));
         assertPixelInGrid(grid, 2, 2, "#AABBCCFF");
       }
     });
@@ -631,13 +631,13 @@ describe("Tier 1: Feature Coverage", () => {
       assertToolSuccess(resIndex);
 
       const baseGrid = extractTextContent<PixelGridResult>(
-        await harness.callTool("get_pixel_grid", { layerName: "Layer 1" })
+        await harness.callTool("get_pixel_grid", { format: "hex", layerName: "Layer 1" })
       );
       assertPixelInGrid(baseGrid, 2, 2, "#123456FF");
       assertPixelInGrid(baseGrid, 3, 3, "#654321FF");
 
       const overlayGrid = extractTextContent<PixelGridResult>(
-        await harness.callTool("get_pixel_grid", { layerIndex: 2 })
+        await harness.callTool("get_pixel_grid", { format: "hex", layerIndex: 2 })
       );
       assertPixelInGrid(overlayGrid, 2, 2, "#00000000");
     });
@@ -659,12 +659,12 @@ describe("Tier 1: Feature Coverage", () => {
       expect(statusAfter.activeFrame).toBe(2); // active frame unchanged!
 
       const f1Grid = extractTextContent<PixelGridResult>(
-        await harness.callTool("get_pixel_grid", { frameNumber: 1 })
+        await harness.callTool("get_pixel_grid", { format: "hex", frameNumber: 1 })
       );
       assertPixelInGrid(f1Grid, 5, 5, "#00FF00FF");
 
       const f2Grid = extractTextContent<PixelGridResult>(
-        await harness.callTool("get_pixel_grid", { frameNumber: 2 })
+        await harness.callTool("get_pixel_grid", { format: "hex", frameNumber: 2 })
       );
       assertPixelInGrid(f2Grid, 5, 5, "#00000000");
     });
@@ -716,7 +716,7 @@ describe("Tier 1: Feature Coverage", () => {
         tolerance: 0,
       });
       assertToolSuccess(rep0);
-      let g = extractTextContent<PixelGridResult>(await harness.callTool("get_pixel_grid"));
+      let g = extractTextContent<PixelGridResult>(await harness.callTool("get_pixel_grid", { format: "hex" }));
       assertPixelInGrid(g, 0, 0, "#FF0000FF");
       assertPixelInGrid(g, 1, 0, "#818080FF");
 
@@ -730,7 +730,7 @@ describe("Tier 1: Feature Coverage", () => {
         tolerance: 1,
       });
       assertToolSuccess(rep1);
-      g = extractTextContent<PixelGridResult>(await harness.callTool("get_pixel_grid"));
+      g = extractTextContent<PixelGridResult>(await harness.callTool("get_pixel_grid", { format: "hex" }));
       assertPixelInGrid(g, 0, 0, "#0000FFFF");
       assertPixelInGrid(g, 1, 0, "#0000FFFF");
 
@@ -741,7 +741,7 @@ describe("Tier 1: Feature Coverage", () => {
       // Flood fill at (10,10) with tolerance 0 does not cross to (11,10)
       const fill0 = await harness.callTool("flood_fill", { x: 10, y: 10, color: "#AABBCCFF", tolerance: 0 });
       assertToolSuccess(fill0);
-      g = extractTextContent<PixelGridResult>(await harness.callTool("get_pixel_grid"));
+      g = extractTextContent<PixelGridResult>(await harness.callTool("get_pixel_grid", { format: "hex" }));
       assertPixelInGrid(g, 10, 10, "#AABBCCFF");
       assertPixelInGrid(g, 11, 10, "#111111FF");
 
@@ -752,7 +752,7 @@ describe("Tier 1: Feature Coverage", () => {
       // Flood fill with tolerance 1 (3 <= 1*4) crosses and fills
       const fill1 = await harness.callTool("flood_fill", { x: 10, y: 10, color: "#FFFFFF00", tolerance: 1 });
       assertToolSuccess(fill1);
-      g = extractTextContent<PixelGridResult>(await harness.callTool("get_pixel_grid"));
+      g = extractTextContent<PixelGridResult>(await harness.callTool("get_pixel_grid", { format: "hex" }));
       assertPixelInGrid(g, 10, 10, "#FFFFFF00");
       assertPixelInGrid(g, 11, 10, "#FFFFFF00");
     });
@@ -784,7 +784,7 @@ describe("Tier 1: Feature Coverage", () => {
       expect(data.anchor).toBe("center");
       expect(data.contentOffset).toEqual({ x: 4, y: 4 }); // (24-16)/2 = 4
 
-      const grid = extractTextContent<PixelGridResult>(await harness.callTool("get_pixel_grid"));
+      const grid = extractTextContent<PixelGridResult>(await harness.callTool("get_pixel_grid", { format: "hex" }));
       expect(grid.width).toBe(24);
       expect(grid.height).toBe(24);
       // Pixel (2,2) shifted by +4,+4 to (6,6)
@@ -805,7 +805,7 @@ describe("Tier 1: Feature Coverage", () => {
       expect(data.height).toBe(8);
       expect(data.contentOffset).toEqual({ x: 0, y: 0 });
 
-      const grid = extractTextContent<PixelGridResult>(await harness.callTool("get_pixel_grid"));
+      const grid = extractTextContent<PixelGridResult>(await harness.callTool("get_pixel_grid", { format: "hex" }));
       expect(grid.width).toBe(8);
       expect(grid.height).toBe(8);
       assertPixelInGrid(grid, 2, 2, "#00FF00FF");

@@ -85,7 +85,7 @@ function imageToolResult(image: ImageBuffer, metadata: Record<string, unknown>):
   return {
     content: [
       { type: "image" as const, data: encoded.base64, mimeType: "image/png" },
-      { type: "text" as const, text: JSON.stringify({ ...metadata, width: image.width, height: image.height }, null, 2) },
+      { type: "text" as const, text: JSON.stringify({ ...metadata, width: image.width, height: image.height }) },
     ],
   };
 }
@@ -204,7 +204,7 @@ export function registerAnimationInspectionTools(
             firstSequenceFrame: playback.frameNumbers[0],
           } : null,
           revision: inspection.revision ?? state.getRevision(),
-        }, null, 2) }] };
+        }) }] };
       } catch (error) {
         return bridgeToolError(error);
       }
@@ -299,7 +299,7 @@ export function registerAnimationInspectionTools(
             ...(gif ? { gif: gif.metadata } : {}),
             contactSheet: { width: filmstrip.width, height: filmstrip.height, columns, rows, gap, scale: filmstripScale },
             revision: effectiveRevision,
-          }, null, 2) },
+          }) },
         ] };
       } catch (error) {
         return bridgeToolError(error);
@@ -472,7 +472,7 @@ export function registerAnimationInspectionTools(
                   reason: workflowCheck.reason,
                 },
                 revision: effectiveRevision,
-              }, null, 2),
+              }),
             },
           ],
         };

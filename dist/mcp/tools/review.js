@@ -30,7 +30,7 @@ export function registerReviewTools(server, dispatcher, state, reviews) {
                 image: decodeBridgeCanvas(result),
             });
             const { image, ...metadata } = checkpoint;
-            return { content: [{ type: "text", text: JSON.stringify({ ...metadata, width: image.width, height: image.height }, null, 2) }] };
+            return { content: [{ type: "text", text: JSON.stringify({ ...metadata, width: image.width, height: image.height }) }] };
         }
         catch (error) {
             return bridgeToolError(error);
@@ -39,7 +39,7 @@ export function registerReviewTools(server, dispatcher, state, reviews) {
     server.tool("list_review_checkpoints", "Lists the visual checkpoints of the active sprite.", {}, async () => {
         try {
             requireSprite(state);
-            return { content: [{ type: "text", text: JSON.stringify({ checkpoints: reviews.listCheckpoints() }, null, 2) }] };
+            return { content: [{ type: "text", text: JSON.stringify({ checkpoints: reviews.listCheckpoints() }) }] };
         }
         catch (error) {
             return bridgeToolError(error);
@@ -73,7 +73,7 @@ export function registerReviewTools(server, dispatcher, state, reviews) {
                             changeRatio: diff.changeRatio,
                             bounds: diff.bounds,
                             threshold: params.threshold ?? 0,
-                        }, null, 2) },
+                        }) },
                 ] };
         }
         catch (error) {
@@ -86,7 +86,7 @@ export function registerReviewTools(server, dispatcher, state, reviews) {
         const checkpoint = reviews.getCheckpoint(params.checkpointId);
         if (!checkpoint)
             return bridgeToolError(new Error("Review checkpoint not found."));
-        return { content: [{ type: "text", text: JSON.stringify({ success: reviews.deleteCheckpoint(params.checkpointId), checkpointId: params.checkpointId }, null, 2) }] };
+        return { content: [{ type: "text", text: JSON.stringify({ success: reviews.deleteCheckpoint(params.checkpointId), checkpointId: params.checkpointId }) }] };
     });
     server.tool("add_lint_waiver", "Records an explicit, reasoned waiver for a pixel-art lint finding in the active sprite.", {
         rule: lintRule,
@@ -100,7 +100,7 @@ export function registerReviewTools(server, dispatcher, state, reviews) {
             requireSprite(state);
             const { layerName: wanted, ...waived } = params;
             const waiver = reviews.addWaiver({ ...waived, layer: wanted === undefined ? undefined : await findLayer(dispatcher, wanted) });
-            return { content: [{ type: "text", text: JSON.stringify(waiver, null, 2) }] };
+            return { content: [{ type: "text", text: JSON.stringify(waiver) }] };
         }
         catch (error) {
             return bridgeToolError(error);
@@ -109,7 +109,7 @@ export function registerReviewTools(server, dispatcher, state, reviews) {
     server.tool("list_lint_waivers", "Lists explicit pixel-art lint waivers of the active sprite.", {}, async () => {
         try {
             requireSprite(state);
-            return { content: [{ type: "text", text: JSON.stringify({ waivers: reviews.listWaivers() }, null, 2) }] };
+            return { content: [{ type: "text", text: JSON.stringify({ waivers: reviews.listWaivers() }) }] };
         }
         catch (error) {
             return bridgeToolError(error);
@@ -121,7 +121,7 @@ export function registerReviewTools(server, dispatcher, state, reviews) {
         const waiver = reviews.listWaivers().find((item) => item.id === params.waiverId);
         if (!waiver)
             return bridgeToolError(new Error("Lint waiver not found."));
-        return { content: [{ type: "text", text: JSON.stringify({ success: reviews.deleteWaiver(params.waiverId), waiverId: params.waiverId }, null, 2) }] };
+        return { content: [{ type: "text", text: JSON.stringify({ success: reviews.deleteWaiver(params.waiverId), waiverId: params.waiverId }) }] };
     });
 }
 //# sourceMappingURL=review.js.map

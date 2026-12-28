@@ -6,7 +6,7 @@ export function registerFrameTools(server, dispatcher, stateTracker) {
     server.tool("list_frames", "Lists all animation frames with their frame numbers and durations in milliseconds.", {}, async () => {
         try {
             const res = await dispatcher.send("list_frames", {});
-            return { content: [{ type: "text", text: JSON.stringify(res, null, 2) }] };
+            return { content: [{ type: "text", text: JSON.stringify(res) }] };
         }
         catch (err) {
             return bridgeToolError(err);
@@ -18,7 +18,7 @@ export function registerFrameTools(server, dispatcher, stateTracker) {
     }, async (params) => {
         try {
             const res = await dispatcher.send("select_frame", params);
-            return { content: [{ type: "text", text: JSON.stringify(res, null, 2) }] };
+            return { content: [{ type: "text", text: JSON.stringify(res) }] };
         }
         catch (err) {
             return bridgeToolError(err);
@@ -103,7 +103,7 @@ export function registerFrameTools(server, dispatcher, stateTracker) {
     server.tool("list_tags", "Lists all animation tags defined in the sprite.", {}, async () => {
         try {
             const res = await dispatcher.send("list_tags", {});
-            return { content: [{ type: "text", text: JSON.stringify(res, null, 2) }] };
+            return { content: [{ type: "text", text: JSON.stringify(res) }] };
         }
         catch (err) {
             return bridgeToolError(err);

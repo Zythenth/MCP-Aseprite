@@ -136,3 +136,27 @@ describe("Batch Limit Unit Tests (MAX_PIXELS_BATCH = 100,000)", () => {
     });
   });
 });
+
+describe("the limit counts the whole call when the pixels come as text", () => {
+  const wide = "0-299:0-299";
+
+  it("refuses at once a call with many colors, strokes or operations", async () => {
+    const harness = new TestHarness();
+    await harness.setup();
+    try {
+      await harness.callTool("new_sprite", { width: 300, height: 300 });
+      const calls: Array<[string, Record<string, unknown>]> = [
+        ["set_pixels", { rows: Object.fromEntries(Array.from({ length: 2000 }, (_, index) => [`#${(index + 1).toString(16).padStart(6, "0")}`, wide])) }],
+        ["paint_intervention", { strokes: Array.from({ length: 256 }, () => ({ color: "#FF0000", rows: wide })) }],
+        ["batch_animation_edits", { operations: Array.from({ length: 64 }, (_, index) => index % 2 ? { op: "erase_pixels", frameNumber: 1, rows: wide } : { op: "set_pixels", frameNumber: 1, rows: { "#FF0000": wide } }) }],
+      ];
+      for (const [tool, args] of calls) {
+        const started = performance.now();
+        const answer: any = await harness.callTool(tool, args);
+        expect(answer.isError, tool).toBe(true);
+        expect(answer.content[0].text, tool).toContain(`more than ${MAX_PIXELS_BATCH} pixels in one call`);
+        expect(performance.now() - started, tool).toBeLessThan(1500);
+      }
+    } finally { await harness.teardown(); }
+  });
+});

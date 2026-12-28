@@ -8,6 +8,7 @@ import { scaleNearestNeighbor } from "../../image/scaling.js";
 import { MAX_PIXELS_BATCH } from "../../config.js";
 import { bridgeToolError, bridgeToolResult } from "./common.js";
 import { hexColor, layerName, layerIndex } from "../parameters.js";
+import { coloredPixels, plainPixels, rowsByColor, rowsText } from "./pixelInput.js";
 
 const historyParameters = (action: string) => ({
   steps: z.number().int().min(1).max(100).optional().default(1),
@@ -27,7 +28,7 @@ export function registerEditingTools(
   // 1. set_pixels (PRIMARY DRAWING TOOL)
   server.tool(
     "set_pixels",
-    "Paints a list of pixels, each with its own color, as one undo step. For a small set with one intention, paint_intervention is shorter.",
+    "Paints the pixels you list, each with its own color, as one undo step. For a small set with one intention, paint_intervention is shorter.",
     {
       pixels: z.array(
         z.object({
@@ -35,7 +36,8 @@ export function registerEditingTools(
           y: z.number().int().describe("Y coordinate in canvas space (0-indexed)"),
           color: hexColor().describe("Hex color e.g. #FF0000FF, #363636FF, or #00000000 for transparent"),
         })
-      ).min(1).max(MAX_PIXELS_BATCH).describe("Batch of pixel coordinates and hex colors to paint"),
+      ).min(1).max(MAX_PIXELS_BATCH).optional().describe("Each pixel to paint, one by one"),
+      rows: rowsByColor().optional(),
       layerName: layerName().optional(),
       layerIndex: layerIndex().optional(),
       frameNumber: z.number().int().positive().optional().describe("Target frame number (1-indexed, defaults to active frame)"),
@@ -44,7 +46,8 @@ export function registerEditingTools(
     },
     async (params) => {
       try {
-        const { previewScale, ...command } = params;
+        const { previewScale, rows, ...command } = params;
+        command.pixels = coloredPixels(params);
         const res = await dispatcher.send<any>("set_pixels", command);
 
         const content: any[] = [];
@@ -71,10 +74,10 @@ export function registerEditingTools(
           type: "text" as const,
           text: JSON.stringify({
             success: true,
-            pixelsModified: res.pixelsModified ?? res.modifiedPixels ?? params.pixels.length,
+            pixelsModified: res.pixelsModified ?? res.modifiedPixels ?? command.pixels.length,
             bounds: res.bounds ?? { x: 0, y: 0, width: 0, height: 0 },
             ...whereAndHow(res),
-          }, null, 2),
+          }),
         });
 
         return { content };
@@ -118,7 +121,7 @@ export function registerEditingTools(
             pixelsModified: res.pixelsModified ?? 1,
             bounds: res.bounds ?? { x: params.x, y: params.y, width: 1, height: 1 },
             ...whereAndHow(res),
-          }, null, 2),
+          }),
         });
 
         return { content };
@@ -138,7 +141,8 @@ export function registerEditingTools(
           x: z.number().int(),
           y: z.number().int(),
         })
-      ).min(1).max(MAX_PIXELS_BATCH).describe("List of (x, y) pixel coordinates to erase"),
+      ).min(1).max(MAX_PIXELS_BATCH).optional().describe("Each pixel to erase, one by one"),
+      rows: rowsText().optional(),
       layerName: layerName().optional(),
       layerIndex: layerIndex().optional(),
       frameNumber: z.number().int().positive().optional().describe("Target frame number (1-indexed)"),
@@ -146,7 +150,9 @@ export function registerEditingTools(
     },
     async (params) => {
       try {
-        const res = await dispatcher.send<any>("erase_pixels", { ...params, pixels: undefined, points: params.pixels });
+        const { pixels: _pixels, rows: _rows, ...command } = params;
+        const points = plainPixels(params);
+        const res = await dispatcher.send<any>("erase_pixels", { ...command, points });
 
         const content: any[] = [];
         const returnedPreview = params.returnPreview ? bridgePreviewPngBase64(res) : undefined;
@@ -162,10 +168,10 @@ export function registerEditingTools(
           type: "text" as const,
           text: JSON.stringify({
             success: true,
-            pixelsErased: res.pixelsErased ?? res.pixelsModified ?? params.pixels.length,
+            pixelsErased: res.pixelsErased ?? res.pixelsModified ?? points.length,
             bounds: res.bounds ?? { x: 0, y: 0, width: 0, height: 0 },
             ...whereAndHow(res),
-          }, null, 2),
+          }),
         });
 
         return { content };

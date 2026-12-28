@@ -82,7 +82,7 @@ export function registerPixelMotionTools(server, dispatcher, state) {
                             warnings: holesWarning(generated),
                             nextSteps: ["get_canvas for every generated frame", "render_animation_preview", "analyze_animation_temporal"],
                             revision: state.getRevision(),
-                        }, null, 2) }] };
+                        }) }] };
         }
         catch (error) {
             return proposalOr(error, proposed, INSTEAD);
@@ -116,7 +116,7 @@ export function registerPixelMotionTools(server, dispatcher, state) {
                             keyframesPreserved: true,
                             reviewRequired: true,
                             revision: state.getRevision(),
-                        }, null, 2) }] };
+                        }) }] };
         }
         catch (error) {
             return proposalOr(error, proposed, INSTEAD);

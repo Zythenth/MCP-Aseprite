@@ -32,7 +32,7 @@ async function refreshStatus(dispatcher: CommandDispatcher, state: BridgeState):
 }
 
 function textResult(value: unknown): any {
-  return { content: [{ type: "text" as const, text: JSON.stringify(value, null, 2) }] };
+  return { content: [{ type: "text" as const, text: JSON.stringify(value) }] };
 }
 
 async function captureCanvas(dispatcher: CommandDispatcher, state: BridgeState, frameNumber?: number, layerName?: string) {
@@ -89,7 +89,7 @@ export function registerLivePaintingTools(
         return {
           content: [
             { type: "image" as const, data: encodeRgbaToPngBase64(snapshot.image.data, snapshot.image.width, snapshot.image.height).base64, mimeType: "image/png" },
-            { type: "text" as const, text: JSON.stringify({ success: true, livePaintingId: run.id, livePainting: livePainting.getSummary(), initialSnapshotId: snapshot.id }, null, 2) },
+            { type: "text" as const, text: JSON.stringify({ success: true, livePaintingId: run.id, livePainting: livePainting.getSummary(), initialSnapshotId: snapshot.id }) },
           ],
         };
       } catch (error) {
@@ -147,7 +147,7 @@ export function registerLivePaintingTools(
           content: [
             { type: "image" as const, data: encodeRgbaToPngBase64(snapshot.image.data, snapshot.image.width, snapshot.image.height).base64, mimeType: "image/png" },
             { type: "text" as const, text: JSON.stringify({ success: true, stage, snapshot: { ...snapshot, image: undefined }, livePainting: livePainting.getSummary(),
-              ...(history?.others > 0 ? { warnings: ["Not everything in this stage was yours: the user changed the sprite too."] } : {}) }, null, 2) },
+              ...(history?.others > 0 ? { warnings: ["Not everything in this stage was yours: the user changed the sprite too."] } : {}) }) },
           ],
         };
       } catch (error) {
@@ -264,7 +264,7 @@ export function registerLivePaintingTools(
         return {
           content: [
             { type: "image" as const, data: encodeRgbaToPngBase64(snapshot.image.data, snapshot.image.width, snapshot.image.height).base64, mimeType: "image/png" },
-            { type: "text" as const, text: JSON.stringify({ ...snapshot, image: undefined }, null, 2) },
+            { type: "text" as const, text: JSON.stringify({ ...snapshot, image: undefined }) },
           ],
         };
       } catch (error) {
@@ -288,7 +288,7 @@ export function registerLivePaintingTools(
         return {
           content: [
             { type: "image" as const, data: encodeRgbaToPngBase64(filmstrip.data, filmstrip.width, filmstrip.height).base64, mimeType: "image/png" },
-            { type: "text" as const, text: JSON.stringify({ snapshots: snapshots.map(({ image, ...snapshot }) => ({ ...snapshot, width: image.width, height: image.height })), columns: Math.min(params.columns, snapshots.length), gap: params.gap, width: filmstrip.width, height: filmstrip.height }, null, 2) },
+            { type: "text" as const, text: JSON.stringify({ snapshots: snapshots.map(({ image, ...snapshot }) => ({ ...snapshot, width: image.width, height: image.height })), columns: Math.min(params.columns, snapshots.length), gap: params.gap, width: filmstrip.width, height: filmstrip.height }) },
           ],
         };
       } catch (error) {

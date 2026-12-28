@@ -46,6 +46,6 @@ export function proposalOr(error: unknown, frames: ProposedFrame[], instead: str
     { type: "text" as const, text: JSON.stringify({
       success: false, code: BridgeErrorCode.NOT_IN_STEPS, proposal: frames.map(({ frameNumber, newHoles }) => ({ frameNumber, newHoles })), warnings: holesWarning(frames),
       message: `Nothing was painted: this sprite is painted in steps, and this picture is only a proposal of the frames. ${instead} Use the picture as a reference, not as a result: the shapes in it were moved by a rule, and nobody looked at them.`,
-    }, null, 2) },
+    }) },
   ] };
 }

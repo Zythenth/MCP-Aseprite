@@ -334,19 +334,28 @@ O conjunto completo contém **144 ferramentas únicas**. Para reduzir o contexto
 - `aseprite_status`: Estado da conexão, arquivo ativo, tamanho do canvas, camada e frame selecionados e revisão atual.
 - `get_operation`: diz o que aconteceu com uma alteração que respondeu `OPERATION_UNKNOWN`, isto é, que foi enviada e ficou sem resposta porque o Aseprite estava ocupado ou a conexão caiu. O MCP pergunta sozinho por 20 segundos antes disso, e o Aseprite nunca aplica a mesma alteração duas vezes.
 - `get_sprite_info`: Estrutura hierárquica de camadas, frames, opacidades e blend modes.
-- `inspect_sprite`: Preview PNG combinado com matriz de dados de pixels.
+- `inspect_sprite`: a imagem em PNG e os pixels da camada ativa, em faixas.
 - `get_canvas`: Renderiza o canvas completo, uma parte dele (`region`) ou uma camada isolada como PNG. Uma imagem que passaria de 4 milhões de pixels ou 5 MB volta menor, com aviso da escala usada.
-- `get_pixel_grid`: Extração matricial de pixels (formatos hex, rgba ou compact).
+- `get_pixel_grid`: os pixels exatos de um cel ou de uma parte dele, em faixas. `format` aceita também `hex`, `rgba`, `indexed` e `compact`, uma matriz com um valor por pixel.
+- `get_changes_since`: o que mudou desde uma revisão. Quando foi só um cel, traz os pixels da parte alterada.
 - `get_pixel_grid_preview`: Visualização ampliada com réguas de coordenadas e grade de pixels.
 
 ### Edição de Pixels e Formas
-- `set_pixels`: Aplicação de pixels em lote com Undo atômico.
+- `set_pixels`: vários pixels num passo só de desfazer, um por um (`pixels`) ou em faixas (`rows`).
 - `set_pixel`: Aplicação de pixel único.
-- `erase_pixels`: Limpeza de pixels para transparência (`#00000000`).
+- `erase_pixels`: apaga pixels, também um por um ou em faixas.
 - `draw_line`, `draw_rectangle`, `draw_ellipse`: linhas, retângulos e elipses. A elipse enche exatamente a caixa pedida, com contorno fechado de um pixel.
 - `flood_fill`, `replace_color`: balde e troca de cor. `tolerance` é a maior diferença aceita em cada canal, de 0 a 255, e transparente só combina com transparente.
 - Com `withinSelection: true`, essas cinco pintam só dentro da seleção do Aseprite, e são recusadas quando não há seleção.
 - `undo`, `redo`: desfaz e refaz só o que esta conversa fez, um passo por ferramenta (`steps` para vários). Se um dos passos for seu ou de outra conversa, nada é desfeito, a não ser que você peça (`includeOthers`).
+
+#### Pixels em faixas
+
+```json
+{ "rows": { "#2F8F83": "3:4-9,12 5-7:4", "#1B1B2F": "2:4-9" } }
+```
+
+Para cada cor, `linha:colunas`. O exemplo pinta com a primeira cor as colunas 4 a 9 e 12 da linha 3 e a coluna 4 das linhas 5 a 7. Cada pixel continua explícito, e o texto fica perto de um décimo do de uma lista de pontos. O que `inspect_sprite` e `get_pixel_grid` respondem em `rows` pode ser enviado de volta. Num desenho muito picado, eles respondem com `legend` e `grid`, uma letra por pixel, quando isso é mais curto.
 
 ### Camadas, grupos e composição
 

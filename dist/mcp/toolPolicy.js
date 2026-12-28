@@ -6,7 +6,7 @@ import { toolParameters } from "./parameters.js";
 import { isReadOnlyTool, toolClass, toolNeedsDocument } from "./toolClasses.js";
 function failure(code, error, details) {
     return {
-        content: [{ type: "text", text: JSON.stringify({ success: false, code, error: error instanceof Error ? error.message : String(error), details }, null, 2) }],
+        content: [{ type: "text", text: JSON.stringify({ success: false, code, error: error instanceof Error ? error.message : String(error), details }) }],
         isError: true,
     };
 }
@@ -23,7 +23,7 @@ function withFields(result, document, warnings, active = null) {
             const data = JSON.parse(content[index].text);
             if (data && typeof data === "object" && !Array.isArray(data)) {
                 const all = [...(data.warnings ?? []), ...warnings];
-                content[index] = { ...content[index], text: JSON.stringify({ ...data, ...about, ...(all.length > 0 ? { warnings: all } : {}) }, null, 2) };
+                content[index] = { ...content[index], text: JSON.stringify({ ...data, ...about, ...(all.length > 0 ? { warnings: all } : {}) }) };
                 return { ...result, content };
             }
         }

@@ -85,7 +85,7 @@ export function registerPixelArtTools(
             suppressedCount: waiverResult.suppressed.length,
             suppressed: waiverResult.suppressed,
             disclaimer: "Low- and medium-confidence findings require visual review; intentional style choices are not errors.",
-          }, null, 2) }],
+          }) }],
         };
       } catch (error) {
         return bridgeToolError(error);
@@ -110,7 +110,7 @@ export function registerPixelArtTools(
             frameNumber: canvas.frameNumber,
             revision: canvas.revision,
             ...analysis,
-          }, null, 2) }],
+          }) }],
         };
       } catch (error) {
         return bridgeToolError(error);
@@ -146,7 +146,7 @@ export function registerPixelArtTools(
             match: ranked[0],
             alternatives: ranked.slice(1, 5),
             metric: "CIEDE2000 plus alpha-distance penalty",
-          }, null, 2) }],
+          }) }],
         };
       } catch (error) {
         return bridgeToolError(error);
@@ -182,7 +182,7 @@ export function registerPixelArtTools(
         if (ramp.colors.length < steps) warnings.push(`The palette has only ${ramp.colors.length} different colors for these ${steps} shades.`);
         const base = rgbaToHex(parseHexColor(params.baseColor));
         if (ramp.colors[ramp.baseIndex] !== base) warnings.push(`The palette does not have ${base}: ${ramp.colors[ramp.baseIndex]} is the closest.`);
-        return { content: [{ type: "text" as const, text: JSON.stringify({ ...ramp, ...(warnings.length > 0 ? { warnings } : {}) }, null, 2) }] };
+        return { content: [{ type: "text" as const, text: JSON.stringify({ ...ramp, ...(warnings.length > 0 ? { warnings } : {}) }) }] };
       } catch (error) {
         return bridgeToolError(error);
       }

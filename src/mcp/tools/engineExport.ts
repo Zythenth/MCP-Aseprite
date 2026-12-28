@@ -117,9 +117,9 @@ export function registerEngineExportTools(server: McpServer, dispatcher: Command
           scale: args.scale,
         } }], [
           { target: { path: godotPath, overwrite: args.overwrite }, text: godotSpriteFrames(inspection, metadata.godot.texturePath, columns, args.spacing, pivot) },
-          { target: { path: metadataPath, overwrite: args.overwrite }, text: JSON.stringify(metadata, null, 2) },
+          { target: { path: metadataPath, overwrite: args.overwrite }, text: JSON.stringify(metadata) },
         ]);
-        return { content: [{ type: "text", text: JSON.stringify({ success: true, pngPath, godotPath, metadataPath, frames: inspection.frames.length, tags: inspection.tags.map((tag) => tag.name), pivot, events: args.events, bridgeResult: exported }, null, 2) }] };
+        return { content: [{ type: "text", text: JSON.stringify({ success: true, pngPath, godotPath, metadataPath, frames: inspection.frames.length, tags: inspection.tags.map((tag) => tag.name), pivot, events: args.events, bridgeResult: exported }) }] };
       } catch (error) {
         return bridgeToolError(error);
       }

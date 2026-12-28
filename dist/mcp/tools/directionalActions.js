@@ -158,7 +158,7 @@ function evaluateArmSwing(swing) {
 export function registerDirectionalActionTools(server, dispatcher, state) {
     server.tool("plan_directional_animation", "Builds a directional pixel-art action plan for walk, run, idle, attack, hit, death, dash, cast, or interaction. It produces per-direction tags, pose choreography, timing, events for engine export, and explicit QA checks; it never invents or paints character pixels.", actionInputSchema, async (args) => {
         try {
-            return { content: [{ type: "text", text: JSON.stringify({ success: true, plan: planFromArgs(args) }, null, 2) }] };
+            return { content: [{ type: "text", text: JSON.stringify({ success: true, plan: planFromArgs(args) }) }] };
         }
         catch (error) {
             return bridgeToolError(error);
@@ -208,7 +208,7 @@ export function registerDirectionalActionTools(server, dispatcher, state) {
                             nextRequiredStep: "Replace each copied pose slot with its planned pixel-art pose, then call analyze_directional_animation with contact coordinates.",
                             qaChecks: plan.qaChecks,
                             revision: after.revision ?? state.getRevision(),
-                        }, null, 2) }] };
+                        }) }] };
         }
         catch (error) {
             return bridgeToolError(error);
@@ -340,7 +340,7 @@ export function registerDirectionalActionTools(server, dispatcher, state) {
                             nextRequiredStep: "Inspect every generated in-between and all key poses, then call analyze_directional_animation with exact contact and hand tracks.",
                             qaChecks: plan.qaChecks,
                             revision: after.revision ?? state.getRevision(),
-                        }, null, 2) }] };
+                        }) }] };
         }
         catch (error) {
             return proposalOr(error, proposed, "Make the frames and tags with create_directional_animation_timeline, and then paint each pose a part at a time, with observe_painting and paint_intervention.");
@@ -440,7 +440,7 @@ export function registerDirectionalActionTools(server, dispatcher, state) {
                             runComparison,
                             visualChecksStillRequired: plan.manualChecks,
                             qaChecks: plan.qaChecks,
-                        }, null, 2) }] };
+                        }) }] };
         }
         catch (error) {
             return bridgeToolError(error);
@@ -453,7 +453,7 @@ export function registerDirectionalActionTools(server, dispatcher, state) {
         hasAsymmetricLighting: z.boolean().optional(),
         hasAsymmetricEquipment: z.boolean().optional(),
         declaredNonMirrorable: z.boolean().optional(),
-    }, async (args) => ({ content: [{ type: "text", text: JSON.stringify({ success: true, decision: evaluateMirrorability(args) }, null, 2) }] }));
+    }, async (args) => ({ content: [{ type: "text", text: JSON.stringify({ success: true, decision: evaluateMirrorability(args) }) }] }));
     server.tool("mirror_directional_animation", "Creates independent frames after a source tag, mirrors every layer horizontally, and creates a target tag. It requires an explicit safe mirrorability assessment and confirmation; it never mirrors a declared asymmetric character blindly.", {
         sourceTagName: z.string().min(1).max(128),
         targetTagName: z.string().min(1).max(128),
@@ -502,7 +502,7 @@ export function registerDirectionalActionTools(server, dispatcher, state) {
                             mirroredLayers: [...layerNames.values()],
                             mirrorability: decision,
                             revision: after.revision ?? state.getRevision(),
-                        }, null, 2) }] };
+                        }) }] };
         }
         catch (error) {
             return bridgeToolError(error);

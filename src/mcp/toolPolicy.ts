@@ -17,7 +17,7 @@ export interface ToolRegistrationPolicy {
 
 function failure(code: string | undefined, error: unknown, details?: unknown): any {
   return {
-    content: [{ type: "text" as const, text: JSON.stringify({ success: false, code, error: error instanceof Error ? error.message : String(error), details }, null, 2) }],
+    content: [{ type: "text" as const, text: JSON.stringify({ success: false, code, error: error instanceof Error ? error.message : String(error), details }) }],
     isError: true,
   };
 }
@@ -33,7 +33,7 @@ function withFields(result: any, document: BridgeDocumentRef | null, warnings: s
       const data = JSON.parse(content[index].text);
       if (data && typeof data === "object" && !Array.isArray(data)) {
         const all = [...(data.warnings ?? []), ...warnings];
-        content[index] = { ...content[index], text: JSON.stringify({ ...data, ...about, ...(all.length > 0 ? { warnings: all } : {}) }, null, 2) };
+        content[index] = { ...content[index], text: JSON.stringify({ ...data, ...about, ...(all.length > 0 ? { warnings: all } : {}) }) };
         return { ...result, content };
       }
     } catch { /* Not JSON: the fields go in a text of their own. */ }

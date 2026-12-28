@@ -35,7 +35,7 @@ Observar, planejar uma intervenção, pintar, observar o resultado, avaliar e de
 - Só o usuário muda os limites ou desliga as etapas, na janela da extensão. Não peça isso para ir mais rápido.
 <!-- Fim -->
 
-- Converta o desenho em coordenadas explícitas. Use formas automáticas somente quando o pedido permitir; não substitua um desenho pixel a pixel por elipses ou retângulos.
+- Converta o desenho em coordenadas explícitas, em faixas: `"3:4-9,12 5-7:4"` são as colunas 4 a 9 e 12 da linha 3, e a coluna 4 das linhas 5 a 7. Use formas automáticas somente quando o pedido permitir; não substitua um desenho pixel a pixel por elipses ou retângulos.
 - Trabalhe do geral para o detalhe: silhueta e contorno, massas de cor e sombra, detalhes e luz. Cada passe leva quantas intervenções precisar.
 - Faça uma pose por vez, e só avance para o frame seguinte quando a atual se sustentar sozinha.
 

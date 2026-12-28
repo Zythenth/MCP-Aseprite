@@ -22,7 +22,7 @@ export function registerMcpResources(
             {
               uri: "aseprite://active-sprite/info",
               mimeType: "application/json",
-              text: JSON.stringify(info, null, 2),
+              text: JSON.stringify(info),
             },
           ],
         };
@@ -32,7 +32,7 @@ export function registerMcpResources(
             {
               uri: "aseprite://active-sprite/info",
               mimeType: "application/json",
-              text: JSON.stringify({ error: err.message }, null, 2),
+              text: JSON.stringify({ error: err.message }),
             },
           ],
         };
@@ -53,7 +53,7 @@ export function registerMcpResources(
             {
               uri: "aseprite://active-sprite/palette",
               mimeType: "application/json",
-              text: JSON.stringify(pal, null, 2),
+              text: JSON.stringify(pal),
             },
           ],
         };
@@ -63,7 +63,7 @@ export function registerMcpResources(
             {
               uri: "aseprite://active-sprite/palette",
               mimeType: "application/json",
-              text: JSON.stringify({ error: err.message }, null, 2),
+              text: JSON.stringify({ error: err.message }),
             },
           ],
         };
