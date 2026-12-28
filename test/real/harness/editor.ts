@@ -492,7 +492,7 @@ export class RealEditor {
     }
     // A daemon that a server started is nobody's child, and Windows does not remove the folder where it runs.
     if (process.platform === "win32") {
-      try { execFileSync("powershell", ["-NoProfile", "-Command", `Get-NetTCPConnection -State Listen -LocalPort ${this.port} | ForEach-Object { Stop-Process -Force -Id $_.OwningProcess }`], { stdio: "ignore" }); } catch { /* there is none */ }
+      try { execFileSync("powershell", ["-NoProfile", "-Command", `Get-NetTCPConnection -State Listen -LocalPort ${this.port} | Where-Object { $_.OwningProcess -ne ${process.pid} } | ForEach-Object { Stop-Process -Force -Id $_.OwningProcess }`], { stdio: "ignore" }); } catch { /* there is none */ }
     }
     // The daemon that the packaged extension starts is nobody's child, and runs from this folder.
     if (this.options.packaged) {
