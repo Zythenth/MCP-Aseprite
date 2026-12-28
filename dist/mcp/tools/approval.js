@@ -44,7 +44,7 @@ export function registerApprovalTools(server, dispatcher, stateTracker, approval
         title: z.string().max(128).optional().default("").describe("Name of what is being judged"),
         summary: z.string().max(2048).optional().default("").describe("What you want the user to look at. It appears as text of the AI"),
         tagNames: z.array(z.string().min(1).max(128)).min(1).max(MAX_ANIMATIONS).optional().describe("Animations to show side by side, such as one per direction"),
-        frameNumber: z.number().int().positive().optional().describe("Shows only this frame"),
+        frameNumber: z.number().int().positive().optional().describe("Shows only this frame. Default: every tag"),
     }, async ({ approvalId, title, summary, tagNames, frameNumber }) => {
         const startedAt = Date.now();
         try {

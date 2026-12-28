@@ -25,7 +25,9 @@ const plain = (name: string): string => name.toLowerCase().replace(/[^a-z0-9]/g,
 /** The description of a parameter may be outside or inside of what makes it optional. */
 function described(name: string, field: any): any {
   for (let level = field; level; level = level._def?.innerType) if (level.description || level._def?.typeName === "ZodLiteral") return field;
-  const text = Object.hasOwn(PARAMETER_TEXT, name) ? PARAMETER_TEXT[name] : undefined;
+  const known = Object.hasOwn(PARAMETER_TEXT, name) ? PARAMETER_TEXT[name] : undefined;
+  // What has to be given has no default to tell about.
+  const text = field.isOptional() ? known : known?.replace(/\s*Default: [^.]*\.?$/, "");
   if (!text) throw new Error(`The parameter '${name}' has no description. Give it one in its tool or in src/mcp/parameterText.ts.`);
   return field.describe(text);
 }

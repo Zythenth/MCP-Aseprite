@@ -34,7 +34,7 @@ async function make(shade: number, { decision = "approved" as "approved" | "reje
     ...crab, trial, frames: [flatFrame(8, 6, [shade, 40, 60, 255]), flatFrame(8, 6, [shade, 90, 60, 255])], durationsMs: [100, 150], tags: [{ name: "walk_E", from: 1, to: 2, direction: "forward", repeats: 0 }],
     artFile: { extension: "aseprite", bytes: emptyAseprite(8, 6, 2, shade) }, markers: { anchors: [{ name: "foot", positions: "1:3,5 2:4,5" }], events: [{ name: "step", frameNumber: 2 }] }, ...more,
   });
-  if (decision) await library.recordPersonDecision(crab.assetId, version, { decision, reason: decision === "approved" ? null : { category: "palette", text: "dark" }, shown: { tags: [], frames: 2, scale: 4 }, artHash: card!.artHash, candidateHash: candidateHash! }, trial);
+  if (decision) await library.recordPersonDecision((more as Partial<typeof crab>).assetId ?? crab.assetId, version, { decision, reason: decision === "approved" ? null : { category: "palette", text: "dark" }, shown: { tags: [], frames: 2, scale: 4 }, artHash: card!.artHash, candidateHash: candidateHash! }, trial);
   return version;
 }
 
@@ -92,6 +92,15 @@ it("replaces what it had sent, and never what somebody else wrote", async () => 
   await make(3);
   expect(await sender().deliver(crab.assetId)).toMatchObject({ state: "altered", detail: expect.stringMatching(/not touched/) });
   expect(fs.readFileSync(sent("art/coral/crab-walk.png"), "utf8")).toBe("painted by a person");
+});
+
+it("says which piece a path belongs to when two names become the same file", async () => {
+  const delivery = sender({ delivery: { image: "art/{entity}-{assetId}.png", atlas: "art/{entity}-{assetId}.json" } });
+  for (const [entity, assetId, shade] of [["big", "crab-walk", 1], ["big-crab", "walk", 2]] as const) await make(shade, { more: { assetId, subject: { ...crab.subject, entity } } });
+  await delivery.deliver("crab-walk");
+  const before = sha(sent("art/big-crab-walk.png"));
+  expect(await delivery.deliver("walk")).toMatchObject({ state: "altered", detail: expect.stringMatching(/also the project file of 'crab-walk'/) });
+  expect(sha(sent("art/big-crab-walk.png"))).toBe(before);
 });
 
 it("goes on after a cut between the files", async () => {

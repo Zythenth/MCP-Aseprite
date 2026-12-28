@@ -116,10 +116,10 @@ const DESTRUCTIVE: ReadonlySet<string> = new Set([
 
 export type ToolHints = { readOnlyHint: true } | { destructiveHint: boolean };
 
-/** What a client may tell the user before it runs a tool. A tool that only reads has nothing to destroy. */
+/** What a client may tell the user before it runs a tool. A tool that only reads has nothing to destroy, and the library only adds: it never writes over what a person made. */
 export function toolHints(name: string): ToolHints {
   if (isReadOnlyTool(name)) return { readOnlyHint: true };
-  return { destructiveHint: DESTRUCTIVE.has(name) || name.startsWith("delete_") || toolClass(name) === "file" };
+  return { destructiveHint: DESTRUCTIVE.has(name) || name.startsWith("delete_") || (toolClass(name) === "file" && !name.startsWith("library_")) };
 }
 
 /** Looking around needs these; none of them changes a sprite or a file. */

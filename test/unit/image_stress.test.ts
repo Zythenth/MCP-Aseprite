@@ -199,7 +199,8 @@ describe("Image stress", () => {
           expect(scaled.width).toBe(dstW);
           expect(scaled.height).toBe(dstH);
 
-          // Sample exhaustive grid
+          // Every pixel, with one assertion for the whole image: one for each channel took seconds on a busy machine
+          const wrong: number[] = [];
           for (let y = 0; y < dstH; y++) {
             const srcY = Math.floor(y / scale);
             for (let x = 0; x < dstW; x++) {
@@ -207,12 +208,10 @@ describe("Image stress", () => {
               const dstIdx = (y * dstW + x) * 4;
               const srcIdx = (srcY * w + srcX) * 4;
 
-              expect(scaled.data[dstIdx]).toBe(src[srcIdx]);
-              expect(scaled.data[dstIdx + 1]).toBe(src[srcIdx + 1]);
-              expect(scaled.data[dstIdx + 2]).toBe(src[srcIdx + 2]);
-              expect(scaled.data[dstIdx + 3]).toBe(src[srcIdx + 3]);
+              for (let channel = 0; channel < 4; channel++) if (scaled.data[dstIdx + channel] !== src[srcIdx + channel]) wrong.push(dstIdx + channel);
             }
           }
+          expect(wrong, `${w}x${h} at ${scale}x`).toEqual([]);
         }
       }
     });

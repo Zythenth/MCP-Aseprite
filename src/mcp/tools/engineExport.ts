@@ -56,7 +56,7 @@ export function registerEngineExportTools(server: McpServer, dispatcher: Command
       id: z.string().min(1).max(128).optional().describe("Name of the art inside the atlas. Default: baseName"),
       anchors: z.array(z.string().min(1).max(128)).max(32).optional().describe("Slices to export as anchors. Default: every one with a pivot or with positions in its data"),
       godotTexturePath: z.string().min(1).max(512).optional().describe("res:// path used by the generated .tres; default assumes the PNG is at the Godot project root"),
-      events: z.array(z.object({ frameNumber: z.number().int().positive(), name: z.string().min(1).max(128), payload: z.string().max(1024).optional() }).strict()).max(256).default([]),
+      events: z.array(z.object({ frameNumber: z.number().int().positive().describe("Frame where it happens"), name: z.string().min(1).max(128), payload: z.string().max(1024).optional() }).strict()).max(256).default([]),
       overwrite: z.boolean().default(false),
       humanApprovalId: z.string().uuid().optional().describe("Approval of every tag and frame of the sprite. With it, the metadata says that this is final art; without it, a draft"),
     },

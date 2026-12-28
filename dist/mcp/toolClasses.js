@@ -102,11 +102,11 @@ export const STANDARD_PROJECT_TOOLS = new Set([
 const DESTRUCTIVE = new Set([
     "flatten_layers", "merge_down_layer", "resize_canvas", "erase_pixels", "reset_animation_workflow", "cancel_live_painting",
 ]);
-/** What a client may tell the user before it runs a tool. A tool that only reads has nothing to destroy. */
+/** What a client may tell the user before it runs a tool. A tool that only reads has nothing to destroy, and the library only adds: it never writes over what a person made. */
 export function toolHints(name) {
     if (isReadOnlyTool(name))
         return { readOnlyHint: true };
-    return { destructiveHint: DESTRUCTIVE.has(name) || name.startsWith("delete_") || toolClass(name) === "file" };
+    return { destructiveHint: DESTRUCTIVE.has(name) || name.startsWith("delete_") || (toolClass(name) === "file" && !name.startsWith("library_")) };
 }
 /** Looking around needs these; none of them changes a sprite or a file. */
 const NAVIGATION = new Set(["open_sprite", "select_document", "select_layer", "select_frame"]);

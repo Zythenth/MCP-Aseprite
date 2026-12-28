@@ -212,14 +212,15 @@ A lista de ferramentas ocupa espaço em toda conversa, e alguns clientes têm um
 
 | `ASEPRITE_TOOLSETS` | O que o cliente recebe | Tamanho |
 |---|---|---|
-| ausente ou `standard` | 50 ferramentas para desenhar, animar, conferir, salvar e exportar | menos de 40 mil caracteres |
+| ausente ou `standard` | 50 ferramentas para desenhar, animar, conferir, salvar e exportar | cerca de 40 mil caracteres |
 | `standard,tiles,slices` | as 50 e os conjuntos de tiles e slices completos | conforme a soma |
 | `standard,frames,cels,animation` | as 50 e tudo de animação, inclusive ações direcionais, intermediários e revisão | conforme a soma |
 | `standard,editing` | as 50 e a pintura ao vivo por etapas | conforme a soma |
-| `all` | as 156 | cerca de 160 mil caracteres |
+| `all` | 145, sem biblioteca e perfil configurados | cerca de 160 mil caracteres |
+| `all`, com biblioteca e perfil | as 156 | cerca de 175 mil caracteres |
 
 - Os conjuntos são `standard`, `visual`, `editing`, `files`, `shapes`, `layers`, `frames`, `palette`, `cels`, `slices`, `selection`, `tiles`, `animation`, `pixel-art`, `review` e `library`, em qualquer combinação. `aseprite_status` e `get_operation` vêm sempre.
-- Com `ASEPRITE_LIBRARY_ROOT` ou `ASEPRITE_PROJECT_PROFILE` configurado, `standard` traz também as ferramentas mais usadas da biblioteca e do perfil. A lista de peças e a manutenção vêm com `library`.
+- Com `ASEPRITE_LIBRARY_ROOT` ou `ASEPRITE_PROJECT_PROFILE` configurado, `standard` traz também as ferramentas mais usadas da biblioteca e do perfil. Com os dois são mais seis, e a lista vai a cerca de 50 mil caracteres. A lista de peças e a manutenção vêm com `library`.
 - Sem `standard`, só os conjuntos pedidos, completos.
 - A lista padrão mostra menos detalhes de cada parâmetro. As ferramentas são as mesmas, e o servidor confere tudo.
 - As instruções que o agente recebe só citam as ferramentas que ele tem. Se ele pedir uma desligada, a resposta diz qual conjunto ligar.

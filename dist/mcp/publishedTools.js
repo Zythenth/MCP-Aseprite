@@ -20,6 +20,8 @@ const BRIEF_TEXT = {
     layerName: "Name or layerId. Default: active", frameNumber: "Default: active", documentId: "Default: last seen", expectedRevision: "Default: last seen",
     returnPreview: "Also the picture", authorization: "From observe_painting", overwrite: "Replace the file", confirm: "true",
 };
+/** A tool where leaving the frame out does not mean the active one. */
+const OTHER_DEFAULT = /Default: (?!(?:the )?active)/;
 function compact(schema, brief, inside = false) {
     if (Array.isArray(schema))
         return schema.map((item) => compact(item, brief, inside));
@@ -39,7 +41,7 @@ function compact(schema, brief, inside = false) {
             const { description, ...rest } = compact(field, brief, true);
             if (brief && inside && PLAIN.has(name))
                 return [name, rest];
-            return [name, { ...rest, description: (brief && !inside && BRIEF_TEXT[name]) || description }];
+            return [name, { ...rest, description: (brief && !inside && !(schema.required?.includes(name) || (name === "frameNumber" && OTHER_DEFAULT.test(description))) && BRIEF_TEXT[name]) || description }];
         }));
     }
     return output;

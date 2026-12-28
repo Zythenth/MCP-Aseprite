@@ -20,7 +20,7 @@ export function registerProjectProfileTools(server: McpServer, dispatcher: Comma
       type: nameSchema.optional(),
       category: nameSchema.optional(),
       animation: nameSchema.optional(),
-      events: z.array(z.object({ frameNumber: z.number().int().positive(), name: z.string().min(1).max(128) })).max(256).optional().describe("The ones you will export. Without them, events are not checked"),
+      events: z.array(z.object({ frameNumber: z.number().int().positive().describe("Frame where it happens"), name: z.string().min(1).max(128) })).max(256).optional().describe("The ones you will export. Without them, events are not checked"),
       showRules: z.boolean().optional().default(false),
     },
     async ({ assetId, events, showRules, ...subject }) => {

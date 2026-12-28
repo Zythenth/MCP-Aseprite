@@ -18,7 +18,7 @@ export type ToolHints = {
 } | {
     destructiveHint: boolean;
 };
-/** What a client may tell the user before it runs a tool. A tool that only reads has nothing to destroy. */
+/** What a client may tell the user before it runs a tool. A tool that only reads has nothing to destroy, and the library only adds: it never writes over what a person made. */
 export declare function toolHints(name: string): ToolHints;
 export declare function isReadOnlyTool(name: string): boolean;
 /** Whether a tool leaves the open sprite alone, although it writes something. */

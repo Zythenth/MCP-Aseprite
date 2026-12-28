@@ -30,6 +30,8 @@ export declare class ProjectDelivery {
     inspect(item: ItemEntry): ProjectCopy;
     /** Copies the approved version to the project. It can be repeated, and does nothing when everything is there. */
     deliver(assetId: string): Promise<ProjectCopy>;
+    /** Two names can become the same path, as "{entity}-{assetId}" with "a-b" and "c", or with "a" and "b-c". */
+    private explainForeign;
     private absolute;
     private hashOf;
     private recordOf;

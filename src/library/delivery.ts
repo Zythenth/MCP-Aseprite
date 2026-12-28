@@ -58,17 +58,17 @@ export class ProjectDelivery {
     const damage = this.library.inspectVersion(item.current);
     if (damage) return { state: "failed", files: [], detail: `The approved version was changed, so it cannot be compared. ${damage}` };
     const files = this.filesOf(item), sent = this.sent(item), clashes = files.flatMap((file) => syncClashes(this.absolute(file.path)).map((name) => `${path.posix.dirname(file.path)}/${name}`));
-    let state: ProjectCopy["state"] = "ok";
+    let state: ProjectCopy["state"] = "ok", foreign = "";
     for (const { path: file, hash } of files) {
       const found = this.hashOf(file);
       if (found === hash || state === "altered") continue;
-      if (found !== null && !sent.includes(found)) state = "altered";
+      if (found !== null && !sent.includes(found)) { state = "altered"; foreign = file; }
       else if (found !== null) state = "outdated";
       else if (state === "ok") state = "missing";
     }
     return {
       state, files: files.map((file) => file.path), ...(clashes.length ? { clashes: [...new Set(clashes)] } : {}),
-      ...(state === "altered" ? { detail: "A file in the project folder did not come from the library, and it was not touched. Move it away, or submit it as a new version, and call library_repair." } : {}),
+      ...(state === "altered" ? { detail: this.explainForeign(item, foreign) } : {}),
     };
   }
 
@@ -93,6 +93,17 @@ export class ProjectDelivery {
       // A newer approval may have come from another program while the files were being written.
       if (after.current?.version === item.current.version) return this.inspect(after);
     }
+  }
+
+  /** Two names can become the same path, as "{entity}-{assetId}" with "a-b" and "c", or with "a" and "b-c". */
+  private explainForeign(item: ItemEntry, file: string): string {
+    const owner = this.library.scan().items.find((other) => {
+      if (other.assetId === item.assetId || other.trial || !other.current?.card) return false;
+      try { return Object.values(this.plan(other.assetId, other.current.card.subject)).some((place) => place?.toLowerCase() === file.toLowerCase()); } catch { return false; }
+    });
+    return owner
+      ? `'${file}' is also the project file of '${owner.assetId}', so it was not touched. Give one of the two another name, or make the paths of 'delivery' in the project profile tell them apart.`
+      : `'${file}' did not come from the library, and it was not touched. Move it away, or submit it as a new version, and call library_repair.`;
   }
 
   private absolute(file: string): string { return resolveProjectPath(file, this.roots, this.projectRoot); }

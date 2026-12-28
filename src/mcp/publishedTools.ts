@@ -25,6 +25,9 @@ const BRIEF_TEXT: Readonly<Record<string, string>> = {
   returnPreview: "Also the picture", authorization: "From observe_painting", overwrite: "Replace the file", confirm: "true",
 };
 
+/** A tool where leaving the frame out does not mean the active one. */
+const OTHER_DEFAULT = /Default: (?!(?:the )?active)/;
+
 function compact(schema: any, brief: boolean, inside = false): any {
   if (Array.isArray(schema)) return schema.map((item) => compact(item, brief, inside));
   if (!schema || typeof schema !== "object") return schema;
@@ -36,7 +39,7 @@ function compact(schema: any, brief: boolean, inside = false): any {
     output[key] = Object.fromEntries(Object.entries<any>(value as object).filter(([name]) => !brief || !(OTHER_WAYS.test(name) || FINE_TUNING.has(name))).map(([name, field]) => {
       const { description, ...rest } = compact(field, brief, true);
       if (brief && inside && PLAIN.has(name)) return [name, rest];
-      return [name, { ...rest, description: (brief && !inside && BRIEF_TEXT[name]) || description }];
+      return [name, { ...rest, description: (brief && !inside && !(schema.required?.includes(name) || (name === "frameNumber" && OTHER_DEFAULT.test(description))) && BRIEF_TEXT[name]) || description }];
     }));
   }
   return output;

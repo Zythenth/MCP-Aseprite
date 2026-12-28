@@ -114,3 +114,30 @@ describe("what a client gets", () => {
     expect(() => toolParameters({ mystery: z.string() })).toThrow(/'mystery' has no description/);
   });
 });
+
+describe("what the parameters say", () => {
+  beforeEach(() => { vi.stubEnv("ASEPRITE_LIBRARY_ROOT", "/library"); vi.stubEnv("ASEPRITE_PROJECT_PROFILE", "/profile.json"); });
+  afterEach(() => { vi.unstubAllEnvs(); });
+
+  it("promises no default where there is none, or where it is another", async () => {
+    const { tools } = await surface(undefined), wrong: string[] = [];
+    const visit = (schema: any, at: string): void => {
+      for (const [name, field] of Object.entries<any>(schema?.properties ?? {})) {
+        if (/Default:/.test(field.description ?? "") && schema.required?.includes(name)) wrong.push(`${at}.${name}`);
+        visit(field, `${at}.${name}`);
+        visit(field.items, `${at}.${name}[]`);
+      }
+    };
+    for (const { name, inputSchema } of tools) visit(inputSchema, name);
+    expect(wrong).toEqual([]);
+    const text = (tool: string, field: string): string => (tools.find(({ name }) => name === tool)!.inputSchema.properties as any)[field].description;
+    expect(text("request_human_approval", "frameNumber")).toContain("every tag");
+    expect(text("set_pixels", "frameNumber")).toBe("Default: active");
+  });
+
+  it("does not call destructive what only adds to the library", async () => {
+    const { tools } = await surface("all");
+    expect(tools.filter(({ name, annotations }) => name.startsWith("library_") && annotations?.destructiveHint).map(({ name }) => name)).toEqual([]);
+    expect(tools.find(({ name }) => name === "export_png")!.annotations).toEqual({ destructiveHint: true });
+  });
+});

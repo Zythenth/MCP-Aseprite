@@ -145,7 +145,7 @@ export function registerLibraryTools(server: McpServer, dispatcher: CommandDispa
     "Files an image that came from outside as a reference, with its origin and license. It starts as 'license not confirmed' and only for consulting, stays apart from the originals, and can never become approved art. Only a person confirms a license, in the card file.",
     {
       filePath: z.string().min(1).describe("PNG, JPEG or WebP inside an allowed folder"),
-      id: nameSchema,
+      id: nameSchema.describe("Short name for it, that no item has"),
       title: z.string().min(1).max(160),
       author: z.string().max(160).optional(),
       sourceUrl: z.string().max(500).optional().describe("Where the image came from"),
@@ -177,10 +177,10 @@ export function registerLibraryTools(server: McpServer, dispatcher: CommandDispa
     {
       assetId: nameSchema,
       ...subject,
-      consulted: z.array(z.object({ id: nameSchema, version: z.number().int().positive().optional() })).max(64).optional().describe("References and versions you looked at"),
+      consulted: z.array(z.object({ id: nameSchema.describe("The id of a reference, or the assetId of an original"), version: z.number().int().positive().optional().describe("Needed for an original, and left out for a reference") })).max(64).optional().describe("References and versions you looked at"),
       opinion: z.string().max(4000).optional().describe("Your opinion: strengths, doubts, what changed. It is shown as the opinion of the agent"),
       trial: z.boolean().optional().default(false).describe("Test piece, kept apart and never sent to the official folder"),
-      events: z.array(z.object({ frameNumber: z.number().int().positive(), name: z.string().min(1).max(128), payload: z.string().max(1024).optional() }).strict()).max(256).optional().describe("What the game does on a frame, such as a step. They go with the art, like its anchors"),
+      events: z.array(z.object({ frameNumber: z.number().int().positive().describe("Frame where it happens"), name: z.string().min(1).max(128), payload: z.string().max(1024).optional() }).strict()).max(256).optional().describe("What the game does on a frame, such as a step. They go with the art, like its anchors"),
     },
     async ({ assetId, consulted, opinion, trial, events = [], ...about }) => {
       try {
@@ -205,7 +205,7 @@ export function registerLibraryTools(server: McpServer, dispatcher: CommandDispa
     "library_propose_standard",
     "Files a rule or preference for the art, such as one the person just told you, one from a document of the project, or a habit seen in approved art. It waits for the person to confirm it and is not in force until then. Say truthfully where it comes from.",
     {
-      id: nameSchema,
+      id: nameSchema.describe("Short name for the rule"),
       rule: z.string().min(1).max(300).describe("The rule in one sentence"),
       ...subject,
       sourceKind: z.enum(["document", "person", "approved_art"]).describe("Where the rule comes from"),
