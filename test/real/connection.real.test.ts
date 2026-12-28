@@ -11,7 +11,7 @@ import { BridgeState } from "../../src/bridge/state.js";
 import { SharedBridgeClient } from "../../src/bridge/sharedClient.js";
 import { BridgeWebSocketServer } from "../../src/bridge/wsServer.js";
 import { RawConnection, bridgeIdentity, clientIdentity } from "../harness/rawConnection.js";
-import { REPO, RealEditor, hasRealEditor, sleep } from "./harness/editor.js";
+import { REPO, RealEditor, SLACK, hasRealEditor, sleep } from "./harness/editor.js";
 
 describe.skipIf(!hasRealEditor)("connection of the real editor", () => {
   let editor: RealEditor | undefined;
@@ -70,11 +70,12 @@ describe.skipIf(!hasRealEditor)("connection of the real editor", () => {
     intruder.on("connection", (socket) => socket.on("message", (raw) => { received.push(JSON.parse(raw.toString()).data.nonce); socket.close(); }));
     editor = await RealEditor.start({ port: (intruder.address() as { port: number }).port, withDaemon: false, withServer: false });
     execFileSync(process.execPath, [path.join(REPO, "dist/bridge/setupToken.js")], { env: editor.env });
-    const deadline = Date.now() + 40_000;
+    // The WebSocket of the editor takes twice as long to come back on Windows: close to 40 seconds for eight times.
+    const deadline = Date.now() + 40_000 * SLACK;
     while (received.length < 8 && Date.now() < deadline) await sleep(100);
     expect(received.length).toBeGreaterThanOrEqual(8);
     expect(new Set(received).size).toBe(received.length);
-  });
+  }, 60_000 * SLACK);
 
   it("a false extension is refused while the real one keeps working, and the token is in no log", async () => {
     editor = await RealEditor.start();

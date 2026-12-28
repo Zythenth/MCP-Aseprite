@@ -1,7 +1,7 @@
 import { defineConfig } from "vitest/config";
 
-// Runs against a real Aseprite with the real Lua bridge. Requires Linux, Xvfb and
-// ASEPRITE_BIN. Without them every test is reported as skipped, never as passed.
+// Runs against a real Aseprite with the real Lua bridge. Requires ASEPRITE_BIN, and on Linux Xvfb.
+// Without them every test is reported as skipped, never as passed.
 export default defineConfig({
   test: {
     environment: "node",
