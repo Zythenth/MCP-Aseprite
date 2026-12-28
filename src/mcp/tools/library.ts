@@ -4,10 +4,11 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import type { CommandDispatcher } from "../../bridge/dispatcher.js";
 import { decodePngBase64Sync, decodePngBufferSync, type ImageBuffer } from "../../image/png.js";
+import { captureActiveSprite, measureCapture } from "../../library/capture.js";
 import { ArtLibrary } from "../../library/library.js";
 import { LibraryError, loadLibraryConfig, nameSchema, resolveLibraryRoot } from "../../library/libraryConfig.js";
 import { LibraryQuery, type QueryAnswer } from "../../library/query.js";
-import { getAllowedRoots, resolveProjectRoot, validateReferencePath } from "../../security/fileAccess.js";
+import { getAllowedRoots, isPathWithinRoots, resolveProjectRoot, validateReferencePath } from "../../security/fileAccess.js";
 import { bridgeToolError } from "./common.js";
 
 const MAX_REFERENCE_BYTES = 32 * 1024 * 1024;
@@ -118,6 +119,31 @@ export function registerLibraryTools(server: McpServer, dispatcher: CommandDispa
           success: true, id: card.id, kind: card.kind, license: "not confirmed", use: card.allowedUse,
           ...(image ? {} : { warnings: ["This image cannot be shown in searches, because it is not a PNG and the editor did not decode it. Connect Aseprite and file it again under another id, or convert it."] }),
         } });
+      } catch (error) { return failure(error); }
+    }
+  );
+
+  server.tool(
+    "library_submit",
+    "Freezes the active sprite as a new version that waits for a person to decide. Stores the document, its frames, what the server measured and, apart from it, your opinion. It does not approve anything, and the version never changes afterwards: corrections are a new version.",
+    {
+      assetId: nameSchema,
+      ...subject,
+      consulted: z.array(z.object({ id: nameSchema, version: z.number().int().positive().optional() })).max(64).optional().describe("References and versions you looked at"),
+      opinion: z.string().max(4000).optional().describe("Your opinion: strengths, doubts, what changed. It is shown as the opinion of the agent"),
+      trial: z.boolean().optional().default(false).describe("Test piece, kept apart and never sent to the official folder"),
+    },
+    async ({ assetId, consulted, opinion, trial, ...about }) => {
+      try {
+        const library = open();
+        if (!isPathWithinRoots(library.root, getAllowedRoots())) throw new LibraryError("LIBRARY_CONFIG", "The editor can only write in allowed folders. Add the library folder to ASEPRITE_ALLOWED_PATHS.");
+        const capture = await captureActiveSprite(dispatcher, library.root);
+        const measured = await measureCapture(capture);
+        const { version, card } = await library.submit({
+          assetId, subject: about, trial, consulted, measured, agentOpinion: opinion ?? null,
+          frames: capture.frames, durationsMs: capture.durationsMs, tags: capture.tags, artFile: { extension: ".aseprite", bytes: capture.document },
+        });
+        return answer({ pictures: [], body: { success: true, assetId, version, state: "candidate", basedOn: card!.basedOn, trial, artHash: card!.artHash, measured, next: "A person decides. Until then this version is not approved and is not an example to follow." } });
       } catch (error) { return failure(error); }
     }
   );

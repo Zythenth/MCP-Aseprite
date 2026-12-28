@@ -40,7 +40,7 @@ const TOOLS_BY_CLASS = {
     file: [
         "save_sprite", "save_sprite_as", "save_project", "export_png", "export_sprite_sheet", "export_animation",
         "export_engine_assets", "batch_export_sprites",
-        "library_repair", "library_add_reference",
+        "library_repair", "library_add_reference", "library_submit",
     ],
     /** Changes only what is selected in the editor. */
     context: [
