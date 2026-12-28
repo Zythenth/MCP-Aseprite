@@ -1695,7 +1695,7 @@ end
 -- Command Contract
 -- ------------------------------------------------------------------------------
 -- BEGIN GENERATED CONTRACT (npm run generate:contract; do not edit by hand)
-local BRIDGE_VERSION, BRIDGE_BUILD = "0.1.0", "b864d11b6c72"
+local BRIDGE_VERSION, BRIDGE_BUILD = "0.1.0", "2a0e8bf9a997"
 local COMMAND_CONTRACT = {
   aseprite_status = { access = "read", readOnly = true, params = { } },
   get_sprite_info = { access = "read", readOnly = true, params = { } },
@@ -5808,6 +5808,13 @@ local function withSprite(spr, run)
   return result
 end
 
+-- Undoing leaves "Undid" in the status bar, which is about how it is painted and not about what was
+-- done. This says it over that.
+local function sayPainted(painting, ended)
+  local all = painting.edit.count
+  pcall(app.tip, ended or "MCP: painting, " .. painting.painted .. " of " .. all .. " pixels", 1)
+end
+
 -- Undoing would show a message each time, and take the user to the frame of the step. Without that
 -- it is also three times faster.
 local function quietly(run)
@@ -5895,6 +5902,7 @@ function documents.finishPainting()
       end)
     end)
   end
+  sayPainted(painting, "MCP: painted " .. edit.count .. " pixels")
   local bounds = editBounds(edit)
   documents.advance(documents.of(spr), "pixels", edit.count, bounds, false, "mcp_mutation", painting.layer, painting.frame)
   local result = wroteTo(spr, painting.layer, painting.frame, { pixelsModified = edit.count, pixelsChanged = edit.count, bounds = bounds })
@@ -5908,6 +5916,7 @@ end
 function documents.cancelPainting(reason)
   local painting = documents.painting
   local painted, alone = painting.painted, takeBack(painting)
+  sayPainted(painting, "MCP: the painting was stopped")
   if not alone then documents.advance(documents.of(painting.sprite), "pixels", painted, editBounds(painting.edit), true, "mcp_mutation") end
   documents.endPainting(false, {
     code = "PAINTING_STOPPED",
@@ -5938,7 +5947,10 @@ function documents.paintTick()
     asPainter(painting, function()
       paintNext(painting, painting.perTick)
       painting.ticks = painting.ticks + 1
-      if painting.ticks % TICKS_TO_JOIN == 0 then joinRecent(painting) end
+      if painting.ticks % TICKS_TO_JOIN == 0 then
+        joinRecent(painting)
+        sayPainted(painting)
+      end
     end)
     if documents.tellPainting then documents.tellPainting() end
     app.refresh()

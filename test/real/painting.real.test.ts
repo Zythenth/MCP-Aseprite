@@ -49,6 +49,35 @@ describe.skipIf(!hasRealEditor)("painting that the user sees, in the real editor
     expect(await count(RED)).toBe(300);
   });
 
+  it.runIf(hasScreen)("the status bar tells how much is painted, and not the undoing behind it", async () => {
+    await start();
+    const bar = () => {
+      const { data, stride, height } = editor.screen(), hash = createHash("md5");
+      for (let y = height - 88; y < height - 66; y++) hash.update(data.subarray(y * stride + 64 * 4, y * stride + 500 * 4));
+      return hash.digest("hex");
+    };
+    const shows = async (words: string) => { await command(`app.tip("${words}", 0.1)`); await sleep(200); return bar(); };
+    const before = await shows("before");
+    const seen = [before];
+    const { answer, ended } = paint(64);
+    while (!ended()) { if (bar() !== seen.at(-1)) seen.push(bar()); await sleep(2); }
+    await answer;
+    await sleep(100);
+    if (bar() !== seen.at(-1)) seen.push(bar());
+
+    // A state may be too short to be seen, and a busy computer paints more in each step.
+    // All that was seen has to be a count, going up, and the last one is the end.
+    const words = new Map([[await shows("MCP: painted 64 pixels"), 65]]);
+    for (const done of new Set([16, 32, 48, 64, ...Array(64).keys()])) {
+      if (!seen.slice(1).every((state) => words.has(state))) words.set(await shows(`MCP: painting, ${done} of 64 pixels`), done);
+    }
+    const counts = [...new Set(seen.slice(1))].map((state) => words.get(state) ?? "something else");
+    expect(counts.length, "at least one of the painting, and the end").toBeGreaterThan(1);
+    expect(counts).toEqual([...counts].sort((a, b) => Number(a) - Number(b)));
+    expect(counts).not.toContain("something else");
+    expect(counts.at(-1)).toBe(65);
+  });
+
   it("the speed of the live painting is the speed on the screen", async () => {
     await start();
     await editor.ok("start_live_painting", { title: "Icon", stages: ["sketch", "blocks"], speed: "slow" });
