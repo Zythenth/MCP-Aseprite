@@ -7,6 +7,8 @@ import type { BridgeState } from "../../bridge/state.js";
 import { getAllowedRoots, resolveProjectRoot, validateDirectoryPath, validateExportPngPath } from "../../security/fileAccess.js";
 import { resolveAnimationPlayback, type AnimationInspection } from "../animationSelection.js";
 import { bridgeToolError } from "./common.js";
+import { exportFromEditor } from "../editorFiles.js";
+import { writeTextSafely } from "../../security/safeWrite.js";
 
 type EventMarker = { frameNumber: number; name: string; payload?: string };
 type Slice = { name: string; bounds: { x: number; y: number; width: number; height: number }; pivot?: { x: number; y: number } | null };
@@ -94,15 +96,13 @@ export function registerEngineExportTools(server: McpServer, dispatcher: Command
         for (const target of [godotPath, metadataPath]) {
           if (!args.overwrite && fs.existsSync(target)) throw new Error(`Refusing to overwrite existing file: ${target}`);
         }
-        const exported = await dispatcher.send<any>("export_sprite_sheet", {
-          outputPath: pngPath,
+        const [exported] = await exportFromEditor(dispatcher, [{ command: "export_sprite_sheet", target: { path: pngPath, overwrite: args.overwrite }, timeoutMs: 60_000, params: {
           frameNumbers: inspection.frames.map((frame) => frame.frameNumber),
           layout: "grid",
           columns,
           spacing: args.spacing,
           scale: args.scale,
-          overwrite: args.overwrite,
-        }, 30_000);
+        } }]);
         const metadata = {
           formatVersion: 1,
           source: { width: inspection.width, height: inspection.height, revision: inspection.revision ?? state.getRevision() },
@@ -122,8 +122,8 @@ export function registerEngineExportTools(server: McpServer, dispatcher: Command
             fallbackSpritesheet: { path: pngPath, columns, frameWidth: inspection.width * args.scale, frameHeight: inspection.height * args.scale },
           },
         };
-        await fs.promises.writeFile(godotPath, godotSpriteFrames(inspection, metadata.godot.texturePath, columns, args.spacing, pivot), "utf8");
-        await fs.promises.writeFile(metadataPath, JSON.stringify(metadata, null, 2), "utf8");
+        await writeTextSafely({ path: godotPath, overwrite: args.overwrite }, godotSpriteFrames(inspection, metadata.godot.texturePath, columns, args.spacing, pivot));
+        await writeTextSafely({ path: metadataPath, overwrite: args.overwrite }, JSON.stringify(metadata, null, 2));
         return { content: [{ type: "text", text: JSON.stringify({ success: true, pngPath, godotPath, metadataPath, frames: inspection.frames.length, tags: inspection.tags.map((tag) => tag.name), pivot, events: args.events, bridgeResult: exported }, null, 2) }] };
       } catch (error) {
         return bridgeToolError(error);

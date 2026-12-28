@@ -15,6 +15,7 @@ import { registerFileTools } from "../../src/mcp/tools/files.js";
 import { registerWorkflowTools } from "../../src/mcp/tools/workflow.js";
 import { registerApprovalTools } from "../../src/mcp/tools/approval.js";
 import { ApprovalState } from "../../src/mcp/approvalState.js";
+import { answerFileCommand } from "../harness/fileEditor.js";
 
 const GIF_BASE64 = "R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==";
 
@@ -129,8 +130,8 @@ describe("Animation workflow E2E acceptance", () => {
             bounds: { x: 0, y: 0, width: 1, height: 1 },
           };
         }
-        if (command === "save_sprite_as") return { success: true, filePath: params.filePath, revision };
-        if (command === "export_png") return { success: true, outputPath: params.outputPath, revision };
+        const file = answerFileCommand(command, params, { width: 2, height: 1, frames: 2, revision });
+        if (file) return file;
         if (command === "show_human_approval") return { decision: "approved", feedback: "Approved in test", revision };
         throw new Error(`Unexpected command: ${command}`);
       },
@@ -270,7 +271,7 @@ describe("Animation workflow E2E acceptance", () => {
       qa: { reviewerId: "independent-reviewer", authorId: "author", revision: 2, result: "aprovado" },
     });
     expect(dispatched).toContain("batch_animation_edits");
-    expect(dispatched).toContain("save_sprite_as");
+    expect(dispatched).toContain("save_sprite_copy");
     expect(dispatched).toContain("export_png");
   });
 });

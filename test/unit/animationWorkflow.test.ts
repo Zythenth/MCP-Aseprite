@@ -16,6 +16,7 @@ import { createPolicyToolRegistrar, MUTATING_TOOLS } from "../../src/mcp/toolPol
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CommandDispatcher } from "../../src/bridge/dispatcher.js";
 import { BRIDGE_PROTOCOL_VERSION } from "../../src/config.js";
+import { answerFileCommand } from "../harness/fileEditor.js";
 
 describe("Animation Workflow State and Tools - Full Contract Verification", () => {
   let stateTracker: BridgeState;
@@ -663,7 +664,7 @@ describe("Animation Workflow State and Tools - Full Contract Verification", () =
               revision: 1,
             };
           }
-          if (command === "export_png") return { success: true, outputPath: params.outputPath };
+          if (command === "export_png") return answerFileCommand(command, params, { width: 32, height: 48, frames: 4 });
           throw new Error(`Unexpected command: ${command}`);
         },
       } as unknown as CommandDispatcher;

@@ -5,6 +5,7 @@ import path from "node:path";
 import { encodeRgbaToPngBuffer } from "../../src/image/png.js";
 import { registerFileTools } from "../../src/mcp/tools/files.js";
 import { resolveProjectPath } from "../../src/security/fileAccess.js";
+import { answerFileCommand } from "../harness/fileEditor.js";
 
 type RegisteredTool = { handler: (params: any) => Promise<any> };
 
@@ -45,7 +46,7 @@ describe("reference discovery, loading, and project saving", () => {
         commands.push({ command, params });
         if (command === "aseprite_status") return { filename: path.join(root, "hero.aseprite") };
         if (command === "list_tags") return { tags: [{ name: "Walk Left" }] };
-        return { success: true, ...params };
+        return answerFileCommand(command, params, { width: 8, height: 8, frames: 1 }) ?? { success: true, ...params };
       },
     };
     registerFileTools(server, dispatcher, {
@@ -193,8 +194,8 @@ describe("reference discovery, loading, and project saving", () => {
     const exact = await handler({ directory: "sprites", fileName: "Hero Walk.aseprite", overwrite: false });
     expect(parseText(exact)).toMatchObject({ fileName: "Hero Walk.aseprite", generatedFileName: false });
     expect(commands.at(-1)).toMatchObject({
-      command: "save_sprite_as",
-      params: { filePath: path.join(sprites, "Hero Walk.aseprite"), overwrite: false },
+      command: "mark_sprite_saved",
+      params: { filePath: path.join(sprites, "Hero Walk.aseprite") },
     });
 
     const generated = await handler({ directory: "sprites", assetName: "Khá Zir Worker", animationName: "Walk Left", overwrite: false });

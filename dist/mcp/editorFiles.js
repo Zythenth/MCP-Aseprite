@@ -1,0 +1,42 @@
+import { writeFilesSafely } from "../security/safeWrite.js";
+/** Exports files that only appear, or replace the old ones, after all of them were read back whole. */
+export async function exportFromEditor(dispatcher, exports) {
+    const { result, files } = await writeFilesSafely(exports.map((item) => item.target), async (temporaries) => {
+        const results = [];
+        for (const [index, item] of exports.entries()) {
+            results.push(await dispatcher.send(item.command, { ...item.params, outputPath: temporaries[index] }, item.timeoutMs));
+        }
+        return results;
+    }, (results, index) => ({ width: results[index].width, height: results[index].height }));
+    return result.map((item, index) => ({ ...item, outputPath: exports[index].target.path, sizeBytes: files[index].sizeBytes }));
+}
+/**
+ * Saves the active sprite. The editor writes a copy, the copy is read back and replaces the
+ * file, and only then does the sprite take the name and stop being marked as modified.
+ */
+export async function saveActiveSprite(dispatcher, target, current) {
+    const { result: copy, files } = await writeFilesSafely([target], ([temporary]) => dispatcher.send("save_sprite_copy", { filePath: temporary, expectedFilePath: current?.filename }, 60_000), (result) => ({ width: result.width, height: result.height, frames: isImage(target.path) ? undefined : result.frames }));
+    const filename = current?.filename ?? target.path;
+    const saved = { success: true, filename, sizeBytes: files[0].sizeBytes };
+    try {
+        const marked = await dispatcher.send("mark_sprite_saved", {
+            filePath: filename, spriteId: copy.spriteId, expectedRevision: copy.revision,
+        }, 15_000);
+        return {
+            ...saved, isModified: marked.isModified, revision: marked.revision,
+            message: `Saved sprite to ${target.path}`,
+            ...(marked.isModified ? { warnings: ["The sprite changed while it was being saved. The file has the version from before the change; save again to include it."] } : {}),
+        };
+    }
+    catch (error) {
+        return {
+            ...saved, isModified: true, revision: copy.revision,
+            message: `Saved sprite to ${target.path}`,
+            warnings: [`The file is complete, but the editor could not mark the sprite as saved: ${error instanceof Error ? error.message : String(error)}`],
+        };
+    }
+}
+function isImage(file) {
+    return file.toLowerCase().endsWith(".png");
+}
+//# sourceMappingURL=editorFiles.js.map

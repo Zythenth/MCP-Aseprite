@@ -1,0 +1,29 @@
+import type { CommandDispatcher } from "../bridge/dispatcher.js";
+import { type WriteTarget } from "../security/safeWrite.js";
+type ExportCommand = "export_png" | "export_sprite_sheet" | "render_animation_gif";
+export interface EditorExport {
+    command: ExportCommand;
+    params: Record<string, unknown>;
+    target: WriteTarget;
+    timeoutMs: number;
+}
+/** Exports files that only appear, or replace the old ones, after all of them were read back whole. */
+export declare function exportFromEditor(dispatcher: CommandDispatcher, exports: EditorExport[]): Promise<Array<Record<string, any>>>;
+export interface SavedSprite {
+    success: true;
+    filename: string;
+    sizeBytes: number;
+    isModified: boolean;
+    revision: number;
+    message: string;
+    warnings?: string[];
+}
+/**
+ * Saves the active sprite. The editor writes a copy, the copy is read back and replaces the
+ * file, and only then does the sprite take the name and stop being marked as modified.
+ */
+export declare function saveActiveSprite(dispatcher: CommandDispatcher, target: WriteTarget, current?: {
+    filename: string;
+}): Promise<SavedSprite>;
+export {};
+//# sourceMappingURL=editorFiles.d.ts.map

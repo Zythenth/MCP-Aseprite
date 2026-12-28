@@ -4,6 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { registerFileTools } from "../../src/mcp/tools/files.js";
+import { answerFileCommand } from "../harness/fileEditor.js";
 
 describe("File MCP Tools Security Seams (registerFileTools)", () => {
   let originalEnv: string | undefined;
@@ -39,7 +40,7 @@ describe("File MCP Tools Security Seams (registerFileTools)", () => {
         if (command === "aseprite_status") {
           return { hasActiveSprite: true, filename: activeFilename, revision: 1 };
         }
-        return { success: true, ...params, revision: 2 };
+        return answerFileCommand(command, params, { width: 8, height: 8, frames: 1, revision: 2 }) ?? { success: true, ...params, revision: 2 };
       },
     };
 
@@ -104,15 +105,11 @@ describe("File MCP Tools Security Seams (registerFileTools)", () => {
 
     const saveRes = await saveAsHandler({ filePath: "out.aseprite", overwrite: false });
     expect(saveRes.isError).toBeUndefined();
-    expect(sentCommands.find((c) => c.command === "save_sprite_as")?.params.filePath).toBe(
-      path.join(allowedDir, "out.aseprite")
-    );
+    expect(fs.existsSync(path.join(allowedDir, "out.aseprite"))).toBe(true);
 
     const expRes = await exportHandler({ outputPath: "out.png", overwrite: false });
     expect(expRes.isError).toBeUndefined();
-    expect(sentCommands.find((c) => c.command === "export_png")?.params.outputPath).toBe(
-      path.join(allowedDir, "out.png")
-    );
+    expect(fs.readdirSync(allowedDir).sort()).toEqual(["out.aseprite", "out.png"]);
   });
 
   it("save_sprite rejects when active sprite has no filename or filename is outside root without sending save_sprite", async () => {
@@ -125,13 +122,13 @@ describe("File MCP Tools Security Seams (registerFileTools)", () => {
     activeFilename = "";
     const emptyRes = await saveHandler({});
     expect(emptyRes.isError).toBe(true);
-    expect(sentCommands.find((c) => c.command === "save_sprite")).toBeUndefined();
+    expect(sentCommands.find((c) => c.command === "save_sprite_copy")).toBeUndefined();
 
     // Active sprite has relative or outside filename
     activeFilename = "untitled.aseprite";
     const outsideRes = await saveHandler({});
     expect(outsideRes.isError).toBe(true);
-    expect(sentCommands.find((c) => c.command === "save_sprite")).toBeUndefined();
+    expect(sentCommands.find((c) => c.command === "save_sprite_copy")).toBeUndefined();
   });
 
   it("sends canonicalized paths to dispatcher when target resides inside allowed root", async () => {
@@ -155,10 +152,9 @@ describe("File MCP Tools Security Seams (registerFileTools)", () => {
     const saveAsHandler = registeredTools.get("save_sprite_as")!.handler;
     const saveRes = await saveAsHandler({ filePath: validSaveTarget, overwrite: false });
     expect(saveRes.isError).toBeUndefined();
-    const saveCmd = sentCommands.find((c) => c.command === "save_sprite_as");
-    expect(saveCmd).toBeDefined();
-    expect(saveCmd!.params.filePath).toBe(validSaveTarget);
-    expect(saveCmd!.params.overwrite).toBe(false);
+    const saveCmd = sentCommands.find((c) => c.command === "save_sprite_copy");
+    expect(path.dirname(saveCmd!.params.filePath)).toBe(allowedDir);
+    expect(sentCommands.find((c) => c.command === "mark_sprite_saved")!.params.filePath).toBe(validSaveTarget);
 
     // 3. export_png
     const validExportTarget = path.join(allowedDir, "output.png");
@@ -166,18 +162,16 @@ describe("File MCP Tools Security Seams (registerFileTools)", () => {
     const exportRes = await exportHandler({ outputPath: validExportTarget, scale: 2, overwrite: false });
     expect(exportRes.isError).toBeUndefined();
     const expCmd = sentCommands.find((c) => c.command === "export_png");
-    expect(expCmd).toBeDefined();
-    expect(expCmd!.params.outputPath).toBe(validExportTarget);
+    expect(path.dirname(expCmd!.params.outputPath)).toBe(allowedDir);
     expect(expCmd!.params.scale).toBe(2);
-    expect(expCmd!.params.overwrite).toBe(false);
+    expect(JSON.parse(exportRes.content[0].text).outputPath).toBe(validExportTarget);
 
     // 4. save_sprite with valid active filename
     activeFilename = canonicalAse;
     const saveHandler = registeredTools.get("save_sprite")!.handler;
     const saveSpriteRes = await saveHandler({});
     expect(saveSpriteRes.isError).toBeUndefined();
-    const saveSpriteCmd = sentCommands.find((c) => c.command === "save_sprite");
-    expect(saveSpriteCmd).toBeDefined();
+    const saveSpriteCmd = sentCommands.filter((c) => c.command === "save_sprite_copy").at(-1);
     expect(saveSpriteCmd!.params.expectedFilePath).toBe(canonicalAse);
   });
 });

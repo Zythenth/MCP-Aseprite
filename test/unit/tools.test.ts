@@ -822,7 +822,7 @@ describe("Aseprite Tools & Mock Engine Execution", () => {
       // 3. Validation errors
       expect(() => {
         engine.executeCommand("export_png", { outputPath: "" });
-      }).toThrow(/outputPath is required/);
+      }).toThrow(/path of the file is required/i);
 
       expect(() => {
         engine.executeCommand("export_png", { outputPath: "out.png", frameNumber: 0 });
@@ -1103,41 +1103,18 @@ describe("Aseprite Tools & Mock Engine Execution", () => {
   });
 
   describe("MockAsepriteEngine file security and parity operations", () => {
-    it("save_sprite rejects missing expectedFilePath and filename mismatch, and accepts matching path", () => {
-      // Missing expectedFilePath
-      expect(() => engine.executeCommand("save_sprite", {})).toThrow(/expectedFilePath is required/i);
-      expect(() => engine.executeCommand("save_sprite", { expectedFilePath: "" })).toThrow(/expectedFilePath is required/i);
-
-      // Mismatch
-      expect(() => engine.executeCommand("save_sprite", { expectedFilePath: "other.aseprite" })).toThrow(
-        /Sprite filename mismatch/i
-      );
-
-      // Match (engine.filename default is "Sprite")
-      const res = engine.executeCommand("save_sprite", { expectedFilePath: "Sprite" });
-      expect(res.success).toBe(true);
-      expect(res.filename).toBe("Sprite");
-
-      // Match with alternative slash normalization
+    it("save_sprite_copy only copies the sprite it was asked for, whatever the slashes", () => {
+      expect(() => engine.executeCommand("save_sprite_copy", { filePath: "a.aseprite", expectedFilePath: "other.aseprite" })).toThrow(/Sprite filename mismatch/i);
       engine.filename = "C:\\path\\to\\my_sprite.aseprite";
-      const resNorm = engine.executeCommand("save_sprite", { expectedFilePath: "C:/path/to/my_sprite.aseprite" });
-      expect(resNorm.success).toBe(true);
+      expect(engine.executeCommand("save_sprite_copy", { filePath: "a.aseprite", expectedFilePath: "C:/path/to/my_sprite.aseprite" })).toMatchObject({ success: true, frames: 1 });
+      expect(engine.filename).toBe("C:\\path\\to\\my_sprite.aseprite");
     });
 
-    it("save_sprite_as and export_png register path; second attempt without overwrite rejects and overwrite: true accepts", () => {
+    it("save_sprite_copy and export_png register path; second attempt without overwrite rejects and overwrite: true accepts", () => {
       const saveTarget = "test_art.aseprite";
-      const resSave1 = engine.executeCommand("save_sprite_as", { filePath: saveTarget });
-      expect(resSave1.success).toBe(true);
+      expect(engine.executeCommand("save_sprite_copy", { filePath: saveTarget }).success).toBe(true);
       expect(engine.mockExistingFiles.has(saveTarget)).toBe(true);
-
-      // Second attempt without overwrite
-      expect(() => engine.executeCommand("save_sprite_as", { filePath: saveTarget, overwrite: false })).toThrow(
-        /File already exists and overwrite is false/i
-      );
-
-      // Second attempt with overwrite: true
-      const resSave2 = engine.executeCommand("save_sprite_as", { filePath: saveTarget, overwrite: true });
-      expect(resSave2.success).toBe(true);
+      expect(() => engine.executeCommand("save_sprite_copy", { filePath: saveTarget })).toThrow(/File already exists and overwrite is false/i);
 
       // export_png
       const exportTarget = "export_sheet.png";

@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { createMcpServer } from "../../src/mcp/server.js";
@@ -7,6 +7,7 @@ import { BridgeState } from "../../src/bridge/state.js";
 import { BridgeWebSocketServer } from "../../src/bridge/wsServer.js";
 import { startMockBridge, stopMockBridge, type MockBridgeInstance } from "../../src/mock/index.js";
 import fs from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
 
 function text(result: any): any {
@@ -38,6 +39,7 @@ describe("pixel-motion MCP tools", () => {
   });
 
   afterEach(async () => {
+    vi.unstubAllEnvs();
     if (mockBridge) await mockBridge.stop();
     await stopMockBridge();
     await wsServer.close();
@@ -80,9 +82,13 @@ describe("pixel-motion MCP tools", () => {
   });
 
   it("requires a current native human approval receipt before a final export", async () => {
+    const directory = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "approval-gate-")));
+    temporaryDirectories.push(directory);
+    vi.stubEnv("ASEPRITE_ALLOWED_PATHS", directory);
+    const outputPath = path.join(directory, "approval-gate.gif");
     const blocked: any = await client.callTool({
       name: "export_animation",
-      arguments: { format: "gif", outputPath: "approval-gate.gif", final: true },
+      arguments: { format: "gif", outputPath, final: true },
     });
     expect(blocked.isError).toBe(true);
     expect(text(blocked).error).toContain("humanApprovalId");
@@ -98,7 +104,7 @@ describe("pixel-motion MCP tools", () => {
       name: "export_animation",
       arguments: {
         format: "gif",
-        outputPath: "approval-gate.gif",
+        outputPath,
         final: true,
         humanApprovalId: text(approval).approvalId,
       },

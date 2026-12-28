@@ -145,6 +145,10 @@ export declare class MockAsepriteEngine {
     tilesets: MockTileset[];
     tilemaps: Map<string, MockTilemapCel>;
     mockExistingFiles: Set<string>;
+    /** Identifies the open document, like Sprite.id in the editor. */
+    spriteId: number;
+    private savedRevision;
+    private lastCopy;
     private commandDepth;
     /** Colors that the running command could not write as asked, in the color mode of the sprite. */
     private approximatedColors;
@@ -176,6 +180,9 @@ export declare class MockAsepriteEngine {
     /** Numbers the frames from 1 in their current order and moves the cels along with them. */
     private reindexFrames;
     private takeSnapshot;
+    private refuseExistingFile;
+    private writeFile;
+    private sheet;
     private keepSavedCopy;
     private restoreSnapshot;
     getCompositeBuffer(frameNumber?: number): Uint32Array;

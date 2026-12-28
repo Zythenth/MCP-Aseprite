@@ -102,8 +102,8 @@ export declare const COMMAND_CONTRACTS: {
     create_tag: CommandContract;
     update_tag: CommandContract;
     delete_tag: CommandContract;
-    save_sprite: CommandContract;
-    save_sprite_as: CommandContract;
+    save_sprite_copy: CommandContract;
+    mark_sprite_saved: CommandContract;
     export_png: CommandContract;
     export_sprite_sheet: CommandContract;
     render_animation_gif: CommandContract;

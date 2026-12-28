@@ -6,6 +6,7 @@ import type { CommandDispatcher } from "../../bridge/dispatcher.js";
 import { getAllowedRoots, isPathWithinRoots, resolveProjectRoot, validateDirectoryPath, validateExportPngPath } from "../../security/fileAccess.js";
 import type { AnimationInspection } from "../animationSelection.js";
 import { bridgeToolError } from "./common.js";
+import { exportFromEditor } from "../editorFiles.js";
 
 const MAX_BATCH_FILES = 256;
 
@@ -83,19 +84,18 @@ export function registerBatchExportTools(server: McpServer, dispatcher: CommandD
             for (const item of planned.filter((candidate) => candidate.sourcePath === sourcePath)) {
               await fs.promises.mkdir(path.dirname(item.outputPath), { recursive: true });
               const validatedPath = validateExportPngPath(item.outputPath, args.overwrite, roots, true, projectRoot);
+              const target = { path: validatedPath, overwrite: args.overwrite };
               if (args.format === "png") {
-                await dispatcher.send("export_png", { outputPath: validatedPath, frameNumber: frameNumbers[0], scale: item.scale, overwrite: args.overwrite }, 20_000);
+                await exportFromEditor(dispatcher, [{ command: "export_png", params: { frameNumber: frameNumbers[0], scale: item.scale }, target, timeoutMs: 30_000 }]);
               } else {
                 const inspection = await dispatcher.send<AnimationInspection>("inspect_animation", {}, 10_000);
-                await dispatcher.send("export_sprite_sheet", {
-                  outputPath: validatedPath,
+                await exportFromEditor(dispatcher, [{ command: "export_sprite_sheet", target, timeoutMs: 60_000, params: {
                   frameNumbers: inspection.frames.map((frame) => frame.frameNumber),
                   layout: "grid",
                   columns: Math.min(args.columns ?? inspection.frames.length, inspection.frames.length),
                   spacing: args.spacing,
                   scale: item.scale,
-                  overwrite: args.overwrite,
-                }, 30_000);
+                } }]);
               }
               completed.push({ sourcePath, outputPath: validatedPath, scale: item.scale, frames: frameNumbers.length });
             }

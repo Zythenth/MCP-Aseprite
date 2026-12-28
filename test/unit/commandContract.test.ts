@@ -35,6 +35,8 @@ async function runExamples(harness: TestHarness, call: (name: string, args?: Rec
   await call("batch_animation_edits", { operations: [{ op: "set_pixels", frameNumber: 2, pixels: [{ x: 8, y: 4, color: "#FF0000FF" }] }] });
   await call("create_smear_frame", { fromFrame: 1, toFrame: 2 });
   await call("create_pixel_art_tween", { fromFrame: 1, toFrame: 2, inBetweenFrames: 1 });
+  await call("export_png", { outputPath: harness.file("out/one.png") });
+  await call("export_sprite_sheet", { outputPath: harness.file("out/sheet.png"), fromFrame: 1, toFrame: 2 });
   await call("export_engine_assets", { outputDirectory: harness.file("out"), baseName: "art" });
   const checkpoint = await call("create_review_checkpoint", { label: "one" });
   await call("compare_review_checkpoint", { checkpointId: checkpoint.id ?? checkpoint.checkpoint?.id });

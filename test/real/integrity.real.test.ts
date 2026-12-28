@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { PNG } from "pngjs";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { canMount, mountSmallDisk, remountReadOnly } from "./harness/disk.js";
 import { celPixels, hasRealEditor, RealEditor, sleep } from "./harness/editor.js";
 import { knownDefect } from "./harness/knownDefect.js";
@@ -272,33 +272,64 @@ describe.skipIf(!hasRealEditor)("artwork integrity in the real editor", () => {
     expect((await editor.call("draw_line", { x1: 0, y1: 0, x2: 9_000_000_000_000_000, y2: 0, color: RED })).isError).toBe(true);
   });
 
-  knownDefect.skipIf(!canMount)("saving to a read-only folder is an error and the sprite stays unsaved", "a failed save was reported as done", async () => {
-    const folder = path.join(editor.workspace, "read-only");
-    const unmount = mountSmallDisk(folder, 256);
-    try {
+  describe.skipIf(!canMount)("on a disk that refuses the file", () => {
+    let folder: string;
+    let unmount: () => void;
+    const file = (name: string) => path.join(folder, name);
+    const outputs: Array<[string, string, Record<string, unknown>]> = [
+      ["save_sprite_as", "art.aseprite", { filePath: "" }], ["export_png", "art.png", { outputPath: "", scale: 4 }],
+      ["export_sprite_sheet", "sheet.png", { outputPath: "", scale: 4 }], ["export_animation", "art.gif", { format: "gif", outputPath: "", scale: 4 }],
+    ];
+    const write = (tool: string, name: string, args: Record<string, unknown>, overwrite = false) =>
+      editor.call(tool, { ...args, ["filePath" in args ? "filePath" : "outputPath"]: file(name), overwrite });
+    beforeEach(() => {
+      folder = path.join(editor.workspace, `disk-${Date.now()}`);
+      unmount = mountSmallDisk(folder, 64);
+    });
+    afterEach(() => unmount());
+
+    it.each(outputs)("%s to a read-only folder is an error, and the sprite stays unsaved", async (tool, name, args) => {
       remountReadOnly(folder);
       await editor.ok("set_pixel", { x: 1, y: 1, color: BLUE });
-      const saved = await editor.call("save_sprite_as", { filePath: path.join(folder, "art.aseprite") });
-      expect(saved.isError, "a failed save was reported as done").toBe(true);
+      const result = await write(tool, name, args);
+      expect(result.json).toMatchObject({ success: false, code: "NOT_WRITABLE" });
       expect((await editor.sprite()).isModified).toBe(true);
-    } finally { unmount(); }
-  });
+    });
 
-  knownDefect.skipIf(!canMount)("running out of disk space never damages the previous file", "a failed save was reported as done", async () => {
-    const folder = path.join(editor.workspace, "small-disk");
-    const unmount = mountSmallDisk(folder, 64);
-    try {
-      const file = path.join(folder, "art.aseprite");
+    it.each(outputs)("%s without disk space keeps the previous file, byte by byte", async (tool, name, args) => {
       await editor.ok("set_pixel", { x: 1, y: 1, color: RED });
-      await editor.ok("save_sprite_as", { filePath: file });
-      const original = fs.readFileSync(file);
+      expect((await write(tool, name, args)).isError).toBe(false);
+      const original = fs.readFileSync(file(name));
       await editor.ok("resize_canvas", { width: 256, height: 256 });
       await editor.ok("set_pixels", { pixels: noise });
-      const saved = await editor.call("save_sprite");
-      expect(saved.isError, "a failed save was reported as done").toBe(true);
-      expect(fs.readFileSync(file).equals(original)).toBe(true);
-      expect((await editor.sprite()).isModified).toBe(true);
-    } finally { unmount(); }
+      // Room for part of the file, and then for none of it.
+      const space = 64 * 1024 - 4096 - Math.ceil(original.length / 4096) * 4096;
+      for (const free of ["part", "none"]) {
+        try { fs.writeFileSync(file("filler"), Buffer.alloc(free === "none" ? 64 * 1024 : space - 4096)); } catch { /* The disk is full, as wanted. */ }
+        const result = await write(tool, name, args, true);
+        expect(result.json, free).toMatchObject({ success: false, code: "WRITE_INCOMPLETE" });
+        expect(fs.readFileSync(file(name)).equals(original), free).toBe(true);
+        expect((await editor.sprite()).isModified, free).toBe(true);
+        expect(fs.readdirSync(folder).filter((entry) => entry.startsWith(".")), "a temporary file was left behind").toEqual([]);
+      }
+    });
+  });
+
+  it("saving marks the sprite as saved, keeps its history and leaves only the file", async () => {
+    const folder = path.join(editor.workspace, "saving");
+    fs.mkdirSync(folder);
+    const file = path.join(folder, "art.aseprite");
+    await editor.ok("set_pixel", { x: 1, y: 1, color: RED });
+    const history = await editor.history();
+    expect(await editor.ok("save_sprite_as", { filePath: file })).toMatchObject({ filename: file, isModified: false, sizeBytes: fs.statSync(file).size });
+    expect((await editor.sprite())).toMatchObject({ filename: file, isModified: false });
+    expect(await editor.history()).toEqual(history);
+    fs.chmodSync(file, 0o640);
+    await editor.ok("set_pixel", { x: 2, y: 1, color: GREEN });
+    expect(await editor.ok("save_sprite")).toMatchObject({ filename: file, isModified: false });
+    expect(fs.statSync(file).mode & 0o777, "the permissions of the file changed").toBe(0o640);
+    expect(celPixels(editor.readFile(file), "Layer 1")).toEqual({ "1,1": RED, "2,1": GREEN });
+    expect(fs.readdirSync(folder)).toEqual(["art.aseprite"]);
   });
 });
 

@@ -9,6 +9,7 @@ import {
 } from "../../src/mcp/animationWorkflowState.js";
 import { registerFileTools } from "../../src/mcp/tools/files.js";
 import { ApprovalState } from "../../src/mcp/approvalState.js";
+import { answerFileCommand } from "../harness/fileEditor.js";
 
 function parseText(result: any): any {
   return JSON.parse(result.content.find((entry: any) => entry.type === "text").text);
@@ -63,17 +64,14 @@ describe("export_animation", () => {
         if (command === "inspect_animation") return inspection;
         if (command === "render_animation_gif") {
           const durationsMs = params.frameNumbers.map(() => 125);
-          const gifDurationsMs = durationsMs.map((_: number, index: number) => index % 2 === 0 ? 130 : 120);
-          return { success: true, outputPath: params.outputPath, durationsMs, gifDurationsMs, totalDurationMs: 500, gifTotalDurationMs: 500 };
+          return {
+            ...answerFileCommand(command, params, { width: 32, height: 32, frames: 3 }),
+            durationsMs, gifDurationsMs: durationsMs.map((_: number, index: number) => index % 2 === 0 ? 130 : 120), totalDurationMs: 500, gifTotalDurationMs: 500,
+          };
         }
-        if (command === "export_sprite_sheet") return { success: true, outputPath: params.outputPath, frameNumbers: params.frameNumbers };
-        if (command === "save_sprite_as") return { success: true, filePath: params.filePath };
-        if (command === "export_png") {
-          pngCall++;
-          if (failSequenceAt === pngCall) throw new Error("simulated export failure");
-          fs.writeFileSync(params.outputPath, `frame ${params.frameNumber}`);
-          return { success: true, outputPath: params.outputPath, frameNumber: params.frameNumber };
-        }
+        if (command === "export_png" && failSequenceAt === ++pngCall) throw new Error("simulated export failure");
+        const answer = answerFileCommand(command, params, { width: 16, height: 16, frames: 3, revision: 4 });
+        if (answer) return answer;
         throw new Error(`Unexpected command: ${command}`);
       },
     };
@@ -119,14 +117,9 @@ describe("export_animation", () => {
     expect(parseText(gif).timingAdjusted).toMatchObject({ requestedMs: [125, 125, 125, 125], usedMs: [130, 120, 130, 120], totalDifferenceMs: 0 });
     expect(commands.at(-1)).toMatchObject({
       command: "render_animation_gif",
-      params: {
-        outputPath: path.join(root, "exports", "walk.gif"),
-        frameNumbers: [1, 2, 3, 2],
-        scale: 2,
-        loop: true,
-        overwrite: false,
-      },
+      params: { frameNumbers: [1, 2, 3, 2], scale: 2, loop: true },
     });
+    expect(parseText(gif).outputPath).toBe(path.join(root, "exports", "walk.gif"));
 
     const sheet = await handler({ format: "sprite_sheet", outputPath: "exports/walk.png", tagName: "walk", layout: "grid", columns: 2 });
     expect(sheet.isError).toBeUndefined();
@@ -214,16 +207,18 @@ describe("export_animation", () => {
     const save = await saveProjectHandler({ filePath: "exports/hero.aseprite" });
     expect(save.isError).toBeUndefined();
     expect(commands.at(-1)).toMatchObject({
-      command: "save_sprite_as",
+      command: "mark_sprite_saved",
       params: { filePath: path.join(root, "exports", "hero.aseprite") },
     });
+    expect(fs.existsSync(path.join(root, "exports", "hero.aseprite"))).toBe(true);
 
     const aliasSave = await saveProjectHandler({ directory: "exports", filename: "slime.aseprite" });
     expect(aliasSave.isError).toBeUndefined();
     expect(commands.at(-1)).toMatchObject({
-      command: "save_sprite_as",
+      command: "mark_sprite_saved",
       params: { filePath: path.join(root, "exports", "slime.aseprite") },
     });
+    expect(fs.existsSync(path.join(root, "exports", "slime.aseprite"))).toBe(true);
 
     const conflict = await saveProjectHandler({ fileName: "hero.aseprite", filename: "slime.aseprite" });
     expect(conflict.isError).toBe(true);

@@ -456,36 +456,6 @@ describe("Lua Bridge Contract Parity Tests (100% Parity)", () => {
       expect(body).toContain("height = rh");
     });
 
-    it("validates file operation handlers enforce strict path matching and no-clobber rules", () => {
-      const luaPath = path.resolve(rootDir, "lua/aseprite-bridge.lua");
-      const luaContent = fs.readFileSync(luaPath, "utf-8");
-
-      // Check handlers.save_sprite
-      const saveSpriteMatch = /handlers\.save_sprite\s*=\s*function\s*\(params\)([\s\S]*?)(?:\n\s*handlers\.|\n\s*--)/.exec(luaContent);
-      expect(saveSpriteMatch).not.toBeNull();
-      const saveBody = saveSpriteMatch![1];
-      expect(saveBody).toContain("expectedFilePath");
-      expect(saveBody).toContain(':gsub("\\\\", "/")');
-      expect(saveBody).toContain("expected ~= actual");
-      expect(saveBody).toContain("app.command.SaveFile()");
-
-      // Check handlers.save_sprite_as
-      const saveAsMatch = /handlers\.save_sprite_as\s*=\s*function\s*\(params\)([\s\S]*?)(?:\n\s*handlers\.|\n\s*--)/.exec(luaContent);
-      expect(saveAsMatch).not.toBeNull();
-      const saveAsBody = saveAsMatch![1];
-      expect(saveAsBody).toContain("params.filePath");
-      expect(saveAsBody).toMatch(/params\.overwrite\s*~=\s*true/);
-      expect(saveAsBody).toMatch(/io\.open\s*\(\s*params\.filePath/);
-      expect(saveAsBody).toContain("spr:saveAs(params.filePath)");
-
-      // Check export_png no-clobber
-      const exportMatch = /handlers\.export_png\s*=\s*function\s*\(params\)([\s\S]*?)(?:\n\s*handlers\.|\n\s*--)/.exec(luaContent);
-      expect(exportMatch).not.toBeNull();
-      const exportBody = exportMatch![1];
-      expect(exportBody).toMatch(/params\.overwrite\s*~=\s*true/);
-      expect(exportBody).toMatch(/io\.open\s*\(\s*params\.outputPath/);
-    });
-
     it("validates Lua bridge port/token env parsing, conditional query parameter, and secret leakage prevention", () => {
       const luaPath = path.resolve(rootDir, "lua/aseprite-bridge.lua");
       const luaContent = fs.readFileSync(luaPath, "utf-8");

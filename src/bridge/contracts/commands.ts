@@ -213,8 +213,13 @@ export const COMMAND_CONTRACTS = {
   delete_tag: command("structure", { name: "string!", confirm: "bool!", ...preview }, { ...edited, tag: "string!", deleted: "bool!", metadata: "object!" }),
 
   // --- Files and dialogs
-  save_sprite: command("file", { expectedFilePath: "string!" }, { success: "bool!", filename: "string!", message: "string!" }),
-  save_sprite_as: command("file", { filePath: "string!", overwrite: "bool" }, { success: "bool!", filename: "string!", message: "string!" }),
+  // The server gives a temporary path, checks the copy, replaces the file and then marks the sprite as saved.
+  save_sprite_copy: command("file", { filePath: "string!", expectedFilePath: "string" }, {
+    success: "bool!", filePath: "string!", spriteId: "int!", revision: "int!", width: "int!", height: "int!", frames: "int!",
+  }),
+  mark_sprite_saved: command("file", { filePath: "string!", spriteId: "int!", expectedRevision: "int!" }, {
+    success: "bool!", filename: "string!", isModified: "bool!", revision: "int!",
+  }),
   export_png: command("file", { outputPath: "string!", frameNumber: "int", scale: "int", overwrite: "bool" }, {
     success: "bool!", outputPath: "string!", frameNumber: "int!", scale: "int!", width: "int!", height: "int!",
   }),

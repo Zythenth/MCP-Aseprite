@@ -872,11 +872,8 @@ local function renderAnimationGif(params)
   if temporary then
     outputPath = app.fs.joinPath(app.fs.tempPath,
       string.format("ase_mcp_animation_%d_%d.gif", os.time(), math.random(1000, 9999)))
-  elseif type(outputPath) ~= "string" or #outputPath == 0 then
-    error("outputPath must be a non-empty string when provided.")
-  elseif params.overwrite ~= true then
-    local existing = io.open(outputPath, "rb")
-    if existing then existing:close(); error("File already exists and overwrite is false: " .. tostring(outputPath)) end
+  elseif params.overwrite ~= true and app.fs.isFile(outputPath) then
+    fail("FILE_EXISTS", "File already exists and overwrite is false: " .. outputPath)
   end
 
   local originalFrameNumber = app.frame and app.frame.frameNumber or 1
@@ -940,10 +937,6 @@ local function renderAnimationGif(params)
       table.insert(gifDurationsMs, gifDurationMs)
     end
 
-    if not temporary and params.overwrite ~= true then
-      local existing = io.open(outputPath, "rb")
-      if existing then existing:close(); error("File appeared before export and overwrite is false: " .. tostring(outputPath)) end
-    end
     -- Sprite:saveAs() always enters the GIF format-options path in GUI builds,
     -- even though the script API requests useUI=false. Suppress that dialog
     -- only for this save and restore the user's preferences immediately.
@@ -1417,8 +1410,8 @@ local COMMAND_CONTRACT = {
   create_tag = { access = "structure", params = { name = "string", fromFrame = "int!", toFrame = "int!", color = "color", direction = "enum:forward,reverse,pingpong,pingpong_reverse", repeats = "int", returnPreview = "bool" } },
   update_tag = { access = "structure", params = { name = "string!", newName = "string", fromFrame = "int", toFrame = "int", color = "color", direction = "enum:forward,reverse,pingpong,pingpong_reverse", repeats = "int", returnPreview = "bool" } },
   delete_tag = { access = "structure", params = { name = "string!", confirm = "bool!", returnPreview = "bool" } },
-  save_sprite = { access = "file", params = { expectedFilePath = "string!" } },
-  save_sprite_as = { access = "file", params = { filePath = "string!", overwrite = "bool" } },
+  save_sprite_copy = { access = "file", params = { filePath = "string!", expectedFilePath = "string" } },
+  mark_sprite_saved = { access = "file", params = { filePath = "string!", spriteId = "int!", expectedRevision = "int!" } },
   export_png = { access = "file", params = { outputPath = "string!", frameNumber = "int", scale = "int", overwrite = "bool" } },
   export_sprite_sheet = { access = "file", params = { outputPath = "string!", frameNumbers = "array", tagName = "string", fromFrame = "int", toFrame = "int", layerNames = "array", layout = "enum:horizontal,vertical,grid", columns = "int", spacing = "int", scale = "int", overwrite = "bool" } },
   render_animation_gif = { access = "file", params = { frameNumbers = "array!", tagName = "string", scale = "int", loop = "bool", outputPath = "string", overwrite = "bool" } },
@@ -4310,53 +4303,50 @@ handlers.open_sprite = function(params)
   return { success = true, filename = spr.filename, revision = state.revision }
 end
 
-handlers.save_sprite = function(params)
-  local spr = app.sprite
-  if not spr then error("No active sprite.") end
-  if not params or not params.expectedFilePath or type(params.expectedFilePath) ~= "string" or #params.expectedFilePath == 0 then
-    error("expectedFilePath is required.")
+local function refuseExistingFile(path, overwrite)
+  if type(path) ~= "string" or #path == 0 then fail("INVALID_PARAMS", "The path of the file is required.") end
+  if overwrite ~= true and app.fs.isFile(path) then
+    fail("FILE_EXISTS", "File already exists and overwrite is false: " .. path)
   end
-  local expected = params.expectedFilePath:gsub("\\", "/")
-  local actual = (spr.filename or ""):gsub("\\", "/")
-  if expected ~= actual then
-    error("Sprite filename mismatch: expected '" .. tostring(params.expectedFilePath) .. "', but active sprite is '" .. tostring(spr.filename) .. "'.")
-  end
-  app.command.SaveFile()
-  return { success = true, filename = spr.filename, message = "Saved sprite" }
 end
 
-handlers.save_sprite_as = function(params)
+-- The editor ignores write errors, so it only writes a copy here. The server reads the copy
+-- back, puts it in place and then calls mark_sprite_saved.
+handlers.save_sprite_copy = function(params)
   local spr = app.sprite
   if not spr then error("No active sprite.") end
-  if not params.filePath or type(params.filePath) ~= "string" or #params.filePath == 0 then
-    error("filePath is required.")
+  refuseExistingFile(params.filePath, false)
+  if params.expectedFilePath and params.expectedFilePath:gsub("\\", "/") ~= (spr.filename or ""):gsub("\\", "/") then
+    fail("SPRITE_CHANGED", "Sprite filename mismatch: expected '" .. params.expectedFilePath .. "', but active sprite is '" .. tostring(spr.filename) .. "'.")
   end
-  if params.overwrite ~= true then
-    local f = io.open(params.filePath, "r")
-    if f then
-      f:close()
-      error("File already exists and overwrite is false: " .. tostring(params.filePath))
-    end
+  spr:saveCopyAs(params.filePath)
+  return {
+    success = true, filePath = params.filePath, spriteId = spr.id, revision = state.revision,
+    width = spr.width, height = spr.height, frames = #spr.frames
+  }
+end
+
+handlers.mark_sprite_saved = function(params)
+  local spr
+  for _, open in ipairs(app.sprites) do if open.id == params.spriteId then spr = open end end
+  if not spr then fail("SPRITE_CLOSED", "The sprite was closed before it could be marked as saved.") end
+  -- An edit made after the copy is not in the file, so the sprite stays unsaved.
+  local upToDate = params.expectedRevision == state.revision
+  if upToDate then
+    -- Only Sprite:saveAs clears the unsaved mark. The file it writes here is discarded.
+    local scratch = app.fs.joinPath(app.fs.tempPath, string.format("ase_mcp_saved_%d_%d.aseprite", os.time(), math.random(1000, 9999)))
+    spr:saveAs(scratch)
+    os.remove(scratch)
   end
-  spr:saveAs(params.filePath)
-  return { success = true, filename = params.filePath, message = "Saved sprite as " .. params.filePath }
+  spr.filename = params.filePath
+  return { success = true, filename = spr.filename, isModified = spr.isModified, revision = state.revision }
 end
 
 handlers.export_png = function(params)
   local spr = app.sprite
   if not spr then error("No active sprite.") end
 
-  if not params.outputPath or type(params.outputPath) ~= "string" or #params.outputPath == 0 then
-    error("outputPath is required.")
-  end
-
-  if params.overwrite ~= true then
-    local f = io.open(params.outputPath, "r")
-    if f then
-      f:close()
-      error("File already exists and overwrite is false: " .. tostring(params.outputPath))
-    end
-  end
+  refuseExistingFile(params.outputPath, params.overwrite)
 
   local targetFrame = resolveTargetFrame(spr, params.frameNumber)
   local frameNum = targetFrame.frameNumber
@@ -4397,13 +4387,7 @@ end
 handlers.export_sprite_sheet = function(params)
   local spr = app.sprite
   if not spr then error("No active sprite.") end
-  if not params.outputPath or type(params.outputPath) ~= "string" or #params.outputPath == 0 then
-    error("outputPath is required.")
-  end
-  if params.overwrite ~= true then
-    local existing = io.open(params.outputPath, "r")
-    if existing then existing:close(); error("File already exists and overwrite is false: " .. tostring(params.outputPath)) end
-  end
+  refuseExistingFile(params.outputPath, params.overwrite)
 
   local scale = params.scale or 1
   local spacing = params.spacing or 0

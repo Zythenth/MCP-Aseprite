@@ -152,7 +152,8 @@ Para impedir que comandos abram ou salvem arquivos fora das pastas do seu projet
 - **Contenção e Symlinks**: links simbólicos que apontam para arquivos dentro das raízes permitidas são resolvidos e aceitos; links simbólicos que apontam para fora das raízes são bloqueados. Alvos de salvamento não podem ser symlinks existentes.
 - **Extensões**: `.ase`, `.aseprite` e `.png` para leitura (`open_sprite`) e gravação (`save_sprite_as`); exclusivamente `.png` para `export_png`.
 - **Proteção No-Clobber**: `save_sprite_as` e `export_png` nunca sobrescrevem arquivos existentes por padrão. Para sobrescrever intencionalmente, é necessário passar o parâmetro `overwrite: true`.
-- **Salvamento Seguro (`save_sprite`)**: a ferramenta `save_sprite` não recebe caminho do usuário nem parâmetro de rota (é invocada sem argumentos). Ela opera diretamente sobre o arquivo já associado ao sprite ativo no Aseprite (`app.sprite.filename`). A validação de integridade `expectedFilePath` é realizada internamente pelo servidor MCP consultando `aseprite_status` antes de despachar o comando ao bridge Lua, que verifica a coincidência exata do caminho antes de executar o salvamento.
+- **Salvamento Seguro (`save_sprite`)**: a ferramenta `save_sprite` não recebe caminho do usuário. Ela salva no arquivo já associado ao sprite ativo, que o servidor consulta com `aseprite_status` e repassa em `expectedFilePath`, para o bridge recusar se o sprite ativo mudou.
+- **Gravação conferida**: salvamentos e exportações passam por um arquivo temporário na mesma pasta. O servidor relê o arquivo inteiro e só então o coloca no lugar do anterior, em um passo. Com disco cheio, pasta protegida ou arquivo cortado, a resposta é erro, o arquivo anterior continua igual e o sprite segue marcado como não salvo.
 
 ### 1.1. Raiz do projeto (`ASEPRITE_PROJECT_ROOT`)
 

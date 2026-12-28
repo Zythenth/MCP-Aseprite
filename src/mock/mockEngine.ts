@@ -1,4 +1,5 @@
 // src/mock/mockEngine.ts
+import fs from "node:fs";
 import { PNG } from "pngjs";
 import { contractOf } from "../bridge/contracts/commands.js";
 import { randomUUID } from "node:crypto";
@@ -11,6 +12,7 @@ import {
   MAX_ANIMATION_BATCH_PAYLOAD_BYTES,
 } from "../config.js";
 import { HEX_COLOR } from "../bridge/contracts/validate.js";
+import { writeMockFile, type MockFile } from "./mockFiles.js";
 
 export const MAX_CHANGE_JOURNAL_ENTRIES = 128;
 
@@ -237,6 +239,10 @@ export class MockAsepriteEngine {
   public tilesets: MockTileset[] = [];
   public tilemaps = new Map<string, MockTilemapCel>();
   public mockExistingFiles: Set<string> = new Set();
+  /** Identifies the open document, like Sprite.id in the editor. */
+  public spriteId = 0;
+  private savedRevision = 1;
+  private lastCopy = "";
 
   private commandDepth = 0;
   /** Colors that the running command could not write as asked, in the color mode of the sprite. */
@@ -250,6 +256,8 @@ export class MockAsepriteEngine {
 
   public reset(width = 32, height = 32): void {
     this.mockExistingFiles = new Set<string>();
+    this.spriteId++;
+    this.savedRevision = 1;
     this.width = width;
     this.height = height;
     this.hasActiveSprite = true;
@@ -531,10 +539,39 @@ export class MockAsepriteEngine {
     };
   }
 
-  private keepSavedCopy(): void {
+  private refuseExistingFile(file: unknown, overwrite: unknown): void {
+    if (typeof file !== "string" || file.length === 0) throw this.refusal("INVALID_PARAMS", "The path of the file is required.");
+    if (overwrite !== true && (this.mockExistingFiles.has(file) || fs.existsSync(file))) {
+      throw this.refusal("FILE_EXISTS", `File already exists and overwrite is false: ${file}`);
+    }
+  }
+
+  private writeFile(file: string, content: MockFile): void {
+    this.mockExistingFiles.add(file);
+    writeMockFile(file, content);
+  }
+
+  private sheet(frameNumbers: number[], columns: number, spacing: number, scale: number): Uint32Array {
+    const [cellWidth, cellHeight] = [this.width * scale + spacing, this.height * scale + spacing];
+    const width = columns * cellWidth - spacing;
+    const pixels = new Uint32Array(width * (Math.ceil(frameNumbers.length / columns) * cellHeight - spacing));
+    frameNumbers.forEach((frameNumber, index) => {
+      const frame = this.getCompositeBuffer(frameNumber);
+      const [left, top] = [(index % columns) * cellWidth, Math.floor(index / columns) * cellHeight];
+      for (let y = 0; y < this.height * scale; y++) {
+        for (let x = 0; x < this.width * scale; x++) {
+          pixels[(top + y) * width + left + x] = frame[Math.floor(y / scale) * this.width + Math.floor(x / scale)];
+        }
+      }
+    });
+    return pixels;
+  }
+
+  private keepSavedCopy(file: string): void {
     const saved = this.takeSnapshot();
     for (const cel of saved.cels.values()) cel.pixels = new Uint32Array(cel.pixels);
-    this.savedDocuments.set(this.filename, saved);
+    this.savedDocuments.set(file, saved);
+    this.lastCopy = file;
   }
 
   private restoreSnapshot(snapshot: MockDocumentSnapshot): void {
@@ -2846,10 +2883,8 @@ export class MockAsepriteEngine {
           throw new Error("scale must be an integer between 1 and 8.");
         }
         if (params.outputPath) {
-          if (params.overwrite !== true && this.mockExistingFiles.has(params.outputPath)) {
-            throw new Error(`File already exists and overwrite is false: ${params.outputPath}`);
-          }
-          this.mockExistingFiles.add(params.outputPath);
+          this.refuseExistingFile(params.outputPath, params.overwrite);
+          this.writeFile(params.outputPath, { width: this.width * scale, height: this.height * scale, frames: frameNumbers.length });
         }
         const durationsMs = frameNumbers.map((frameNumber: number) =>
           Math.round(this.resolveTargetFrame(frameNumber).duration * 1000)
@@ -2898,40 +2933,34 @@ export class MockAsepriteEngine {
         this.redoStack = [];
         this.filename = params.filePath;
         this.mockExistingFiles.add(params.filePath);
+        this.spriteId++;
+        this.savedRevision = 1;
         this.revision = 1;
         this.changeJournal = [{ revision: 1, pixelsChanged: 0, bounds: { x: 0, y: 0, width: this.width, height: this.height }, scope: "sprite", fullRefreshRequired: true, reason: "open_sprite" }];
         return { success: true, filename: this.filename, revision: this.revision };
 
-      case "save_sprite":
-        if (!params || !params.expectedFilePath || typeof params.expectedFilePath !== "string") {
-          throw new Error("expectedFilePath is required.");
+      case "save_sprite_copy":
+        this.refuseExistingFile(params.filePath, false);
+        if (params.expectedFilePath && params.expectedFilePath.replace(/\\/g, "/") !== this.filename.replace(/\\/g, "/")) {
+          throw this.refusal("SPRITE_CHANGED", `Sprite filename mismatch: expected '${params.expectedFilePath}', but active sprite is '${this.filename}'.`);
         }
-        const normExpected = params.expectedFilePath.replace(/\\/g, "/");
-        const normActual = this.filename.replace(/\\/g, "/");
-        if (normExpected !== normActual) {
-          throw new Error(
-            `Sprite filename mismatch: expected '${params.expectedFilePath}', but active sprite is '${this.filename}'.`
-          );
-        }
-        this.keepSavedCopy();
-        return { success: true, filename: this.filename, message: "Saved sprite" };
+        this.writeFile(params.filePath, { width: this.width, height: this.height, frames: this.frames.length, pixels: this.getCompositeBuffer(1) });
+        this.keepSavedCopy(params.filePath);
+        return {
+          success: true, filePath: params.filePath, spriteId: this.spriteId, revision: this.revision,
+          width: this.width, height: this.height, frames: this.frames.length,
+        };
 
-      case "save_sprite_as":
-        if (!params || !params.filePath || typeof params.filePath !== "string") {
-          throw new Error("filePath is required.");
-        }
-        if (params.overwrite !== true && this.mockExistingFiles.has(params.filePath)) {
-          throw new Error(`File already exists and overwrite is false: ${params.filePath}`);
-        }
+      case "mark_sprite_saved":
+        if (params.spriteId !== this.spriteId) throw this.refusal("SPRITE_CLOSED", "The sprite was closed before it could be marked as saved.");
         this.filename = params.filePath;
         this.mockExistingFiles.add(params.filePath);
-        this.keepSavedCopy();
-        return { success: true, filename: this.filename, message: `Saved sprite as ${this.filename}` };
+        this.savedDocuments.set(params.filePath, this.savedDocuments.get(this.lastCopy) ?? this.takeSnapshot());
+        if (params.expectedRevision === this.revision) this.savedRevision = this.revision;
+        return { success: true, filename: this.filename, isModified: this.savedRevision !== this.revision, revision: this.revision };
 
       case "export_png": {
-        if (!params.outputPath || typeof params.outputPath !== "string") {
-          throw new Error("outputPath is required.");
-        }
+        this.refuseExistingFile(params.outputPath, params.overwrite);
         let frameNumber = params.frameNumber ?? this.activeFrameNumber;
         if (typeof frameNumber !== "number" || !Number.isInteger(frameNumber) || frameNumber < 1 || frameNumber > this.frames.length) {
           throw new Error(`Invalid frame: ${frameNumber}`);
@@ -2940,10 +2969,7 @@ export class MockAsepriteEngine {
         if (typeof scale !== "number" || !Number.isInteger(scale) || scale < 1 || scale > 32) {
           throw new Error(`Invalid scale: ${scale}. Must be an integer between 1 and 32.`);
         }
-        if (params.overwrite !== true && this.mockExistingFiles.has(params.outputPath)) {
-          throw new Error(`File already exists and overwrite is false: ${params.outputPath}`);
-        }
-        this.mockExistingFiles.add(params.outputPath);
+        this.writeFile(params.outputPath, { width: this.width * scale, height: this.height * scale, frames: 1, pixels: this.sheet([frameNumber], 1, 0, scale) });
         return {
           success: true,
           outputPath: params.outputPath,
@@ -2955,10 +2981,7 @@ export class MockAsepriteEngine {
       }
 
       case "export_sprite_sheet": {
-        if (!params.outputPath || typeof params.outputPath !== "string") throw new Error("outputPath is required.");
-        if (params.overwrite !== true && this.mockExistingFiles.has(params.outputPath)) {
-          throw new Error(`File already exists and overwrite is false: ${params.outputPath}`);
-        }
+        this.refuseExistingFile(params.outputPath, params.overwrite);
         if (params.frameNumbers && (params.tagName || params.fromFrame !== undefined || params.toFrame !== undefined)) {
           throw new Error("frameNumbers is mutually exclusive with tagName/fromFrame/toFrame.");
         }
@@ -3011,7 +3034,7 @@ export class MockAsepriteEngine {
         const width = columns * frameWidth + (columns - 1) * spacing;
         const height = rows * frameHeight + (rows - 1) * spacing;
         if (width * height > 67_108_864) throw new Error("Sprite sheet exceeds the 67,108,864 pixel safety limit.");
-        this.mockExistingFiles.add(params.outputPath);
+        this.writeFile(params.outputPath, { width, height, frames: 1, pixels: this.sheet(frameNumbers, columns, spacing, scale) });
         return {
           success: true,
           outputPath: params.outputPath,

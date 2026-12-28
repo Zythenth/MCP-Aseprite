@@ -30,6 +30,7 @@ import { bridgeToolError, bridgeToolResult } from "./common.js";
 import type { AnimationWorkflowState, CompactCompletionEvidence } from "../animationWorkflowState.js";
 import type { ApprovalState } from "../approvalState.js";
 import { gifTimingNote } from "./animation.js";
+import { exportFromEditor, saveActiveSprite } from "../editorFiles.js";
 
 const MAX_REFERENCE_FILE_BYTES = 64 * 1024 * 1024;
 const MAX_REFERENCE_DIMENSION = 4096;
@@ -254,7 +255,7 @@ export function registerFileTools(
           throw new Error("Cannot save sprite: active sprite has no filename (use save_sprite_as first).");
         }
         const canonicalPath = validateOpenPath(status.filename);
-        const res = await dispatcher.send<any>("save_sprite", { expectedFilePath: canonicalPath }, 15000);
+        const res = await saveActiveSprite(dispatcher, { path: canonicalPath, overwrite: true }, { filename: status.filename });
         return {
           content: [{ type: "text" as const, text: JSON.stringify(res, null, 2) }],
         };
@@ -275,11 +276,7 @@ export function registerFileTools(
     async (params) => {
       try {
         const canonicalPath = validateSaveAsPath(params.filePath, params.overwrite ?? false, ALLOWED_SAVE_EXTENSIONS, undefined, true);
-        const res = await dispatcher.send<any>(
-          "save_sprite_as",
-          { filePath: canonicalPath, overwrite: params.overwrite ?? false },
-          15000
-        );
+        const res = await saveActiveSprite(dispatcher, { path: canonicalPath, overwrite: params.overwrite ?? false });
         return {
           content: [{ type: "text" as const, text: JSON.stringify(res, null, 2) }],
         };
@@ -355,10 +352,7 @@ export function registerFileTools(
           true,
           projectRoot
         );
-        const result = await dispatcher.send<any>("save_sprite_as", {
-          filePath: canonicalPath,
-          overwrite: params.overwrite ?? false,
-        }, 15_000);
+        const result = await saveActiveSprite(dispatcher, { path: canonicalPath, overwrite: params.overwrite ?? false });
         return { content: [{ type: "text" as const, text: JSON.stringify({
           ...result,
           filePath: canonicalPath,
@@ -384,15 +378,8 @@ export function registerFileTools(
     async (params) => {
       try {
         const canonicalPath = validateExportPngPath(params.outputPath, params.overwrite ?? false, undefined, true);
-        const res = await dispatcher.send<any>(
-          "export_png",
-          {
-            ...params,
-            outputPath: canonicalPath,
-            overwrite: params.overwrite ?? false,
-          },
-          15000
-        );
+        const { outputPath: _, overwrite = false, ...options } = params;
+        const [res] = await exportFromEditor(dispatcher, [{ command: "export_png", params: options, target: { path: canonicalPath, overwrite }, timeoutMs: 30_000 }]);
         return {
           content: [{ type: "text" as const, text: JSON.stringify(res, null, 2) }],
         };
@@ -454,12 +441,8 @@ export function registerFileTools(
           throw new Error("fromFrame must be less than or equal to toFrame.");
         }
         const canonicalPath = validateExportPngPath(params.outputPath, params.overwrite ?? false, undefined, true);
-        const result = await dispatcher.send<any>("export_sprite_sheet", {
-          ...params,
-          tagName,
-          outputPath: canonicalPath,
-          overwrite: params.overwrite ?? false,
-        }, 30_000);
+        const { outputPath: _, overwrite = false, ...options } = params;
+        const [result] = await exportFromEditor(dispatcher, [{ command: "export_sprite_sheet", params: options, target: { path: canonicalPath, overwrite }, timeoutMs: 60_000 }]);
         return { content: [{ type: "text" as const, text: JSON.stringify(result, null, 2) }] };
       } catch (error: any) {
         return bridgeToolError(error);
@@ -839,25 +822,9 @@ export function registerFileTools(
             const outputPath = validateExportPngPath(path.join(outputDirectory, fileName), overwrite, roots);
             return { sequenceIndex: index + 1, sourceFrame, fileName, outputPath };
           });
-          const completed: typeof targets = [];
-          try {
-            for (const target of targets) {
-              await dispatcher.send("export_png", {
-                outputPath: target.outputPath,
-                frameNumber: target.sourceFrame,
-                scale,
-                overwrite,
-              }, 15_000);
-              completed.push(target);
-            }
-          } catch (error) {
-            if (!overwrite) {
-              await Promise.all(completed.map(async (target) => {
-                try { await fs.promises.unlink(target.outputPath); } catch { /* best-effort rollback */ }
-              }));
-            }
-            throw error;
-          }
+          await exportFromEditor(dispatcher, targets.map((target) => ({
+            command: "export_png", params: { frameNumber: target.sourceFrame, scale }, target: { path: target.outputPath, overwrite }, timeoutMs: 30_000,
+          })));
           return { content: [{ type: "text" as const, text: JSON.stringify({
             success: true,
             format: params.format,
@@ -883,17 +850,15 @@ export function registerFileTools(
           }
           if (playback.frameNumbers.length > 64) throw new Error("GIF export is limited to 64 playback frames.");
           const outputPath = validateSaveAsPath(params.outputPath, overwrite, [".gif"], roots, true, projectRoot);
-          const result = await dispatcher.send<any>("render_animation_gif", {
-            outputPath,
-            overwrite,
+          const [result] = await exportFromEditor(dispatcher, [{ command: "render_animation_gif", target: { path: outputPath, overwrite }, timeoutMs: 60_000, params: {
             frameNumbers: playback.frameNumbers,
             tagName: playback.tagName ?? undefined,
             scale,
             loop: params.loop ?? playback.loopsContinuously,
-          }, 60_000);
+          } }]);
           return { content: [{ type: "text" as const, text: JSON.stringify({
             ...result,
-            ...gifTimingNote(result),
+            ...gifTimingNote(result as any),
             format: params.format,
             playback,
             ...(completionEvidence ? { completionEvidence } : {}),
@@ -904,12 +869,9 @@ export function registerFileTools(
         const outputPath = validateExportPngPath(params.outputPath, overwrite, roots, true, projectRoot);
         if (params.format === "png") {
           const sourceFrame = playback.frameNumbers[0];
-          const result = await dispatcher.send<any>("export_png", {
-            outputPath,
-            frameNumber: sourceFrame,
-            scale,
-            overwrite,
-          }, 15_000);
+          const [result] = await exportFromEditor(dispatcher, [{
+            command: "export_png", params: { frameNumber: sourceFrame, scale }, target: { path: outputPath, overwrite }, timeoutMs: 30_000,
+          }]);
           return { content: [{ type: "text" as const, text: JSON.stringify({
             ...result,
             format: params.format,
@@ -920,15 +882,13 @@ export function registerFileTools(
           }, null, 2) }] };
         }
 
-        const result = await dispatcher.send<any>("export_sprite_sheet", {
-          outputPath,
+        const [result] = await exportFromEditor(dispatcher, [{ command: "export_sprite_sheet", target: { path: outputPath, overwrite }, timeoutMs: 60_000, params: {
           frameNumbers: playback.frameNumbers,
           layout: params.layout ?? "horizontal",
           columns: params.columns,
           spacing: params.spacing ?? 0,
           scale,
-          overwrite,
-        }, 30_000);
+        } }]);
         return { content: [{ type: "text" as const, text: JSON.stringify({
           ...result,
           format: params.format,
