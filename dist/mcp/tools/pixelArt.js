@@ -4,18 +4,18 @@ import { decodeBridgeCanvas } from "../../image/bridgeCanvas.js";
 import { analyzeImagePalette, deltaE2000, generateDitherPixels, generatePaletteRamp, lintPixelArt, parseHexColor, rgbToLab, } from "../../image/pixelArt.js";
 import { bridgeToolError, bridgeToolResult } from "./common.js";
 import { buildLintEvidence } from "../findingEvidence.js";
-import { hexColor } from "../parameters.js";
+import { hexColor, layerName, layerIndex } from "../parameters.js";
 async function fetchCanvas(dispatcher, params) {
     const result = await dispatcher.send("get_canvas", {
         frameNumber: params.frameNumber,
         layerName: params.layerName,
     }, 10_000);
-    return { image: decodeBridgeCanvas(result), revision: result.revision, frameNumber: result.frameNumber };
+    return { image: decodeBridgeCanvas(result), revision: result.revision, frameNumber: result.frameNumber, layer: result.layer };
 }
-export function registerPixelArtTools(server, dispatcher, state, reviews) {
+export function registerPixelArtTools(server, dispatcher, reviews) {
     server.tool("lint_pixel_art", "Checks one frame for stray pixels, gaps in the outline, banding, pillow shading, colors that are almost the same or outside a palette, half-transparent edges, and tile seams. Returns enlarged crops of what the warnings point at. A 'warning' deserves a look and an 'info' is only a note; nothing is changed.", {
         frameNumber: z.number().int().positive().optional(),
-        layerName: z.string().optional(),
+        layerName: layerName().optional(),
         palette: z.array(hexColor()).min(1).max(256).optional().describe("Colors the art may use. Others are reported. Without it, colors outside a palette are not judged"),
         asTile: z.boolean().optional().default(false).describe("The image repeats side by side, so its seams are checked"),
         includeEvidence: z.boolean().optional().default(true).describe("Return enlarged crops of up to three problem areas"),
@@ -24,12 +24,10 @@ export function registerPixelArtTools(server, dispatcher, state, reviews) {
         try {
             const canvas = await fetchCanvas(dispatcher, params);
             const report = lintPixelArt(canvas.image, params.maxFindings ?? 200, { palette: params.palette, asTile: params.asTile });
-            const sessionId = state.getSessionId();
-            const waiverResult = reviews && sessionId
+            const waiverResult = reviews
                 ? reviews.applyWaivers(report.findings, {
-                    sessionId,
                     frameNumber: canvas.frameNumber,
-                    layerName: params.layerName,
+                    layer: canvas.layer,
                 })
                 : { findings: report.findings, suppressed: [] };
             const visibleSummary = {};
@@ -61,7 +59,7 @@ export function registerPixelArtTools(server, dispatcher, state, reviews) {
     });
     server.tool("analyze_palette", "Analyzes colors actually used in a rendered frame, including frequency, inferred harmony, and perceptually near-duplicate colors using CIEDE2000.", {
         frameNumber: z.number().int().positive().optional(),
-        layerName: z.string().optional(),
+        layerName: layerName().optional(),
         nearDuplicateThreshold: z.number().min(0.1).max(20).optional().default(3),
     }, async (params) => {
         try {
@@ -142,8 +140,8 @@ export function registerPixelArtTools(server, dispatcher, state, reviews) {
         colorB: hexColor(),
         amount: z.number().min(0).max(1).optional().default(0.5).describe("Approximate share of colorB"),
         matrixSize: z.union([z.literal(2), z.literal(4), z.literal(8)]).optional().default(4),
-        layerName: z.string().optional(),
-        layerIndex: z.number().int().min(0).optional(),
+        layerName: layerName().optional(),
+        layerIndex: layerIndex().optional(),
         frameNumber: z.number().int().positive().optional(),
         returnPreview: z.boolean().optional().default(true),
     }, async (params) => {

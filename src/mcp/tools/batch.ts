@@ -9,11 +9,11 @@ import {
   MAX_ANIMATION_BATCH_PAYLOAD_BYTES,
 } from "../../config.js";
 import { bridgeToolError, bridgeToolResult, requireBridgeCapability } from "./common.js";
-import { hexColor } from "../parameters.js";
+import { hexColor, layerName, layerIndex } from "../parameters.js";
 
 const layerSelector = {
-  layerName: z.string().min(1).max(128).optional().describe("Target layer name; mutually exclusive with layerIndex"),
-  layerIndex: z.number().int().min(0).optional().describe("Target flattened layer index; mutually exclusive with layerName"),
+  layerName: layerName().optional(),
+  layerIndex: layerIndex().optional(),
 };
 
 const frameSelector = {

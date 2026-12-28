@@ -3,6 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { writeMockFile } from "../../src/mock/mockFiles.js";
 import { daemonAccessRules, type AccessRules } from "../../src/bridge/accessRules.js";
 import { CommandDispatcher } from "../../src/bridge/dispatcher.js";
 import { SharedBridgeClient } from "../../src/bridge/sharedClient.js";
@@ -207,20 +208,9 @@ describe.skipIf(!linksAllowed)("exports of the MCP server through links that wer
     expect(fs.readdirSync(harness.file("out")).sort()).toEqual(["art.engine.json", "art.tres", "art_spritesheet.png"]);
   });
 
-  it("batch_export_sprites stops before opening anything when it could not come back to the active document", async () => {
-    fs.mkdirSync(harness.file("in"));
-    fs.writeFileSync(path.join(harness.file("in"), "art.aseprite"), "simulated");
-    fs.writeFileSync(path.join(outside, "open.aseprite"), "simulated");
-    await harness.dispatcher.send("open_sprite", { filePath: path.join(outside, "open.aseprite") });
-    const result = await harness.callTool("batch_export_sprites", { inputDirectory: harness.file("in"), outputDirectory: harness.file("out") });
-    expect(result.isError).toBe(true);
-    expect((result.content[0] as { text: string }).text).toContain("could not be opened again");
-    expect((await harness.dispatcher.send<{ filename: string }>("aseprite_status")).filename).toContain("open.aseprite");
-  });
-
   it("batch_export_sprites creates no folder outside", async () => {
     fs.mkdirSync(path.join(harness.file("in"), "units"), { recursive: true });
-    fs.writeFileSync(path.join(harness.file("in"), "units", "art.aseprite"), "simulated");
+    writeMockFile(path.join(harness.file("in"), "units", "art.aseprite"), { width: 8, height: 8, frames: 1 });
     for (const target of [outside, path.join(outside, "missing")]) {
       const link = path.join(harness.file("out"), "units");
       fs.symlinkSync(target, link);

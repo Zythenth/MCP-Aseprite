@@ -1,13 +1,13 @@
 import type { ImageBuffer } from "../image/png.js";
 import type { PixelArtFinding } from "../image/pixelArt.js";
+import { type KnownLayer } from "./knownLayer.js";
 export interface ReviewCheckpoint {
     id: string;
     label: string;
     createdAt: string;
-    sessionId: string;
     revision: number;
     frameNumber: number;
-    layerName?: string;
+    layer?: KnownLayer;
     image: ImageBuffer;
 }
 export interface LintWaiver {
@@ -15,29 +15,32 @@ export interface LintWaiver {
     rule: PixelArtFinding["rule"];
     reason: string;
     createdAt: string;
-    sessionId: string;
     frameNumber?: number;
-    layerName?: string;
+    layer?: KnownLayer;
     x?: number;
     y?: number;
 }
 export declare class ReviewState {
-    private readonly checkpoints;
-    private readonly waivers;
+    private checkpoints;
+    private waivers;
+    isEmpty(): boolean;
+    snapshot(): unknown;
+    restore(data: any): void;
+    /** The sprite was closed and opened again. */
+    documentReopened(): void;
     addCheckpoint(checkpoint: Omit<ReviewCheckpoint, "id" | "createdAt">): ReviewCheckpoint;
     getCheckpoint(id: string): ReviewCheckpoint | undefined;
-    listCheckpoints(sessionId?: string): Array<Omit<ReviewCheckpoint, "image"> & {
+    listCheckpoints(): Array<Omit<ReviewCheckpoint, "image"> & {
         width: number;
         height: number;
     }>;
     deleteCheckpoint(id: string): boolean;
     addWaiver(waiver: Omit<LintWaiver, "id" | "createdAt">): LintWaiver;
-    listWaivers(sessionId?: string): LintWaiver[];
+    listWaivers(): LintWaiver[];
     deleteWaiver(id: string): boolean;
     applyWaivers(findings: PixelArtFinding[], context: {
-        sessionId: string;
         frameNumber?: number;
-        layerName?: string;
+        layer?: KnownLayer;
     }): {
         findings: PixelArtFinding[];
         suppressed: Array<{

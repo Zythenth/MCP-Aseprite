@@ -1,6 +1,6 @@
 import type { CommandDispatcher } from "../bridge/dispatcher.js";
 import { type WriteTarget } from "../security/safeWrite.js";
-type ExportCommand = "export_png" | "export_sprite_sheet" | "render_animation_gif";
+type ExportCommand = "export_png" | "export_file" | "export_sprite_sheet" | "render_animation_gif";
 export interface EditorExport {
     command: ExportCommand;
     params: Record<string, unknown>;

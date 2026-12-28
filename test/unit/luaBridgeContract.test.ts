@@ -221,20 +221,13 @@ describe("Lua Bridge Contract Parity Tests (100% Parity)", () => {
       expect(createLayerMatch).not.toBeNull();
       const body = createLayerMatch![1];
 
-      // Resolves parentGroup with findLayersByNameRecursive
       expect(body).toContain("params.parentGroup");
-      expect(body).toContain("findLayersByNameRecursive");
 
       // Validations before newLayer
-      const validationPos = body.indexOf("findLayersByNameRecursive");
+      const validationPos = body.indexOf("findGroup(spr, params.parentGroup)");
       const newLayerPos = body.indexOf("spr:newLayer()");
       expect(validationPos).toBeGreaterThan(-1);
       expect(newLayerPos).toBeGreaterThan(validationPos);
-
-      // Rejection rules: zero matches, multiple matches (ambiguous), and non-group
-      expect(body).toMatch(/#matched\s*==\s*0/);
-      expect(body).toMatch(/#matched\s*>\s*1/);
-      expect(body).toMatch(/not\s+matched\[1\]\.isGroup/);
 
       // Assigns layer.parent to the resolved group
       expect(body).toMatch(/\.parent\s*=\s*targetGroup/);
@@ -419,9 +412,7 @@ describe("Lua Bridge Contract Parity Tests (100% Parity)", () => {
       const body = getCanvasMatch![1];
 
       expect(body).toContain("resolveTargetFrame");
-      expect(body).toContain("findLayersByNameRecursive");
-      expect(body).toContain("#matched == 0");
-      expect(body).toContain("#matched > 1");
+      expect(body).toContain("findLayer(spr, params.layerName)");
       expect(body).toContain("targetLayer.isGroup");
       expect(body).toContain("renderFrameImage(spr, frameNum, targetLayer)");
       expect(body).toContain("rgbaBase64 = imageRgbaBase64(composed, spr)");

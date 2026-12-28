@@ -32,6 +32,8 @@ export enum BridgeErrorCode {
   DOCUMENT_NOT_ACTIVE = "DOCUMENT_NOT_ACTIVE",
   DOCUMENT_CLOSED = "DOCUMENT_CLOSED",
   REVISION_CHANGED = "REVISION_CHANGED",
+  DOCUMENT_RESERVED = "DOCUMENT_RESERVED",
+  AMBIGUOUS_LAYER = "AMBIGUOUS_LAYER",
   READ_ONLY = "READ_ONLY",
   PATH_NOT_ALLOWED = "PATH_NOT_ALLOWED",
   CONFIRMATION_REQUIRED = "CONFIRMATION_REQUIRED",
@@ -55,6 +57,8 @@ export interface BridgeRequestMessage {
   timeoutMs?: number;
   /** Added by the daemon, never by a client: the bridge checks the same rules again. */
   access?: { readOnly: boolean; folders: string[] };
+  /** Who asks. Added by the daemon, never by a client. */
+  client?: string;
   /** Commands that change something are refused without it. See needsDocument. */
   document?: BridgeDocumentRef;
 }
@@ -87,6 +91,7 @@ export interface ActiveSpriteMetadata {
   layersCount: number;
   framesCount: number;
   activeLayer: string;
+  activeLayerId?: string;
   activeFrame: number;
 }
 
@@ -97,6 +102,8 @@ export interface BridgeEventData {
   sessionId?: string;
   fromUndo?: boolean;
   activeSprite?: ActiveSpriteMetadata | null;
+  /** Identifiers of every open sprite. */
+  openDocuments?: string[];
   [key: string]: unknown;
 }
 
@@ -260,7 +267,7 @@ export interface BridgeStatusResult {
   connected: boolean;
   /** Of the active sprite. Null when none is active. */
   documentId: string | null;
-  openDocuments?: Array<{ documentId: string; filename: string; isModified: boolean; isActive: boolean }>;
+  openDocuments?: Array<{ documentId: string; isActive: boolean; filename?: string; isModified?: boolean }>;
   hasActiveSprite: boolean;
   filename: string;
   width: number;
@@ -269,6 +276,7 @@ export interface BridgeStatusResult {
   layersCount: number;
   framesCount: number;
   activeLayer: string;
+  activeLayerId?: string;
   activeFrame: number;
   revision: number;
   bridgeProtocolVersion?: string | null;
@@ -316,6 +324,7 @@ export interface BridgeSpriteInfoResult {
   layers: BridgeLayerInfo[];
   frames: BridgeFrameInfo[];
   activeLayer: string;
+  activeLayerId?: string;
   activeFrame: number;
   revision: number;
 }

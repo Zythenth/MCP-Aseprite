@@ -1,7 +1,6 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { CommandDispatcher } from "../../bridge/dispatcher.js";
-import { BridgeState } from "../../bridge/state.js";
 import { MAX_PIXELS_BATCH } from "../../config.js";
 import { decodeBridgeCanvas } from "../../image/bridgeCanvas.js";
 import {
@@ -16,7 +15,7 @@ import {
 import { bridgeToolError, bridgeToolResult } from "./common.js";
 import { buildLintEvidence } from "../findingEvidence.js";
 import { ReviewState } from "../reviewState.js";
-import { hexColor } from "../parameters.js";
+import { hexColor, layerName, layerIndex } from "../parameters.js";
 
 async function fetchCanvas(
   dispatcher: CommandDispatcher,
@@ -26,13 +25,12 @@ async function fetchCanvas(
     frameNumber: params.frameNumber,
     layerName: params.layerName,
   }, 10_000);
-  return { image: decodeBridgeCanvas(result), revision: result.revision, frameNumber: result.frameNumber };
+  return { image: decodeBridgeCanvas(result), revision: result.revision, frameNumber: result.frameNumber, layer: result.layer };
 }
 
 export function registerPixelArtTools(
   server: McpServer,
   dispatcher: CommandDispatcher,
-  state: BridgeState,
   reviews?: ReviewState
 ): void {
   server.tool(
@@ -40,7 +38,7 @@ export function registerPixelArtTools(
     "Checks one frame for stray pixels, gaps in the outline, banding, pillow shading, colors that are almost the same or outside a palette, half-transparent edges, and tile seams. Returns enlarged crops of what the warnings point at. A 'warning' deserves a look and an 'info' is only a note; nothing is changed.",
     {
       frameNumber: z.number().int().positive().optional(),
-      layerName: z.string().optional(),
+      layerName: layerName().optional(),
       palette: z.array(hexColor()).min(1).max(256).optional().describe("Colors the art may use. Others are reported. Without it, colors outside a palette are not judged"),
       asTile: z.boolean().optional().default(false).describe("The image repeats side by side, so its seams are checked"),
       includeEvidence: z.boolean().optional().default(true).describe("Return enlarged crops of up to three problem areas"),
@@ -50,12 +48,10 @@ export function registerPixelArtTools(
       try {
         const canvas = await fetchCanvas(dispatcher, params);
         const report = lintPixelArt(canvas.image, params.maxFindings ?? 200, { palette: params.palette, asTile: params.asTile });
-        const sessionId = state.getSessionId();
-        const waiverResult = reviews && sessionId
+        const waiverResult = reviews
           ? reviews.applyWaivers(report.findings, {
-              sessionId,
               frameNumber: canvas.frameNumber,
-              layerName: params.layerName,
+              layer: canvas.layer,
             })
           : { findings: report.findings, suppressed: [] };
         const visibleSummary: Record<string, number> = {};
@@ -91,7 +87,7 @@ export function registerPixelArtTools(
     "Analyzes colors actually used in a rendered frame, including frequency, inferred harmony, and perceptually near-duplicate colors using CIEDE2000.",
     {
       frameNumber: z.number().int().positive().optional(),
-      layerName: z.string().optional(),
+      layerName: layerName().optional(),
       nearDuplicateThreshold: z.number().min(0.1).max(20).optional().default(3),
     },
     async (params) => {
@@ -192,8 +188,8 @@ export function registerPixelArtTools(
       colorB: hexColor(),
       amount: z.number().min(0).max(1).optional().default(0.5).describe("Approximate share of colorB"),
       matrixSize: z.union([z.literal(2), z.literal(4), z.literal(8)]).optional().default(4),
-      layerName: z.string().optional(),
-      layerIndex: z.number().int().min(0).optional(),
+      layerName: layerName().optional(),
+      layerIndex: layerIndex().optional(),
       frameNumber: z.number().int().positive().optional(),
       returnPreview: z.boolean().optional().default(true),
     },

@@ -24,7 +24,11 @@ const approximated = { approximatedColors: "array", approximatedColorCount: "int
 /** Every edit answers with these fields. */
 const edited = { success: "bool!", bounds: "rect!", preview: "object", ...approximated };
 const maybeEdited = { ...edited, changed: "bool!" };
-const painted = { pixelsModified: "int!", pixelsChanged: "int!", layer: "string!", frameNumber: "int!", bounds: "rect!", preview: "object", ...approximated };
+/** Where a command wrote. `layerId` when the name is not enough, `alsoChangedFrames` when the cel is linked to others. */
+const written = { layer: "string!", frameNumber: "int!", layerId: "string", alsoChangedFrames: "array" };
+const painted = { pixelsModified: "int!", pixelsChanged: "int!", bounds: "rect!", preview: "object", ...written, ...approximated };
+/** `warnings` when another layer has the same name. */
+const newLayer = { ...edited, layerId: "string!", warnings: "array" };
 const opened = { success: "bool!", filename: "string!", width: "int!", height: "int!", frames: "int!", isModified: "bool!" };
 const cels = {
     sourceLayerName: "string", sourceLayerIndex: "int", sourceFrame: "int!",
@@ -36,12 +40,12 @@ export const COMMAND_CONTRACTS = {
     // --- Document and status
     aseprite_status: command("read", {}, {
         connected: "bool!", hasActiveSprite: "bool!", filename: "string!", width: "int!", height: "int!", colorMode: "string!",
-        layersCount: "int!", framesCount: "int!", activeLayer: "string!", activeFrame: "int!",
+        layersCount: "int!", framesCount: "int!", activeLayer: "string!", activeLayerId: "string!", activeFrame: "int!",
         openDocuments: "array!", bridgeTarget: "string", remoteMode: "bool", healthCheckCount: "int",
     }),
     get_sprite_info: command("read", {}, {
         width: "int!", height: "int!", colorMode: "enum:rgb,grayscale,indexed!", layers: "array!", frames: "array!",
-        activeLayer: "string!", activeFrame: "int!",
+        activeLayer: "string!", activeLayerId: "string!", activeFrame: "int!",
     }),
     get_changes_since: command("read", { documentId: "string", sinceRevision: "any", sessionId: "string" }, {
         changed: "bool!", sinceRevision: "any", currentRevision: "int!", sessionId: "string!", resyncRequired: "bool!", gap: "bool!",
@@ -60,7 +64,7 @@ export const COMMAND_CONTRACTS = {
     }),
     // --- Reading pixels
     get_canvas: command("read", { frameNumber: "int", layerName: "string" }, {
-        width: "int!", height: "int!", frameNumber: "int!", rgbaBase64: "string!",
+        width: "int!", height: "int!", frameNumber: "int!", rgbaBase64: "string!", layer: "object",
     }),
     get_pixel_grid: command("read", { ...layer, frameNumber: "int", format: "enum:hex,rgba,indexed,compact", region: "rect" }, {
         width: "int!", height: "int!", format: "string!", grid: "array!", palette: "array", indexedSource: "bool!",
@@ -79,7 +83,7 @@ export const COMMAND_CONTRACTS = {
     flood_fill: command("fill", { x: "int!", y: "int!", color: "color!", tolerance: "int", contiguous: "bool", ...target }, painted),
     replace_color: command("fill", { fromColor: "color!", toColor: "color!", tolerance: "int", ...target }, painted),
     batch_animation_edits: command("composite", { operations: "array!", ...preview }, {
-        ...maybeEdited, operationsApplied: "int!", framesTouched: "int!", pixelsChanged: "int!",
+        ...maybeEdited, operationsApplied: "int!", framesTouched: "int!", pixelsChanged: "int!", alsoChangedFrames: "array",
     }),
     // --- History
     undo: command("history", { ...preview }, { ...edited, message: "string!" }),
@@ -93,9 +97,9 @@ export const COMMAND_CONTRACTS = {
     // --- Layers
     list_layers: command("read", {}, { layers: "array!" }),
     list_layer_tree: command("read", {}, { success: "bool!", layers: "array!" }),
-    create_layer: command("structure", { name: "string", parentGroup: "string", ...preview }, { ...edited, name: "string!", parentGroup: "string|null!" }),
-    create_group: command("structure", { name: "string", parentGroup: "string", ...preview }, { ...edited, group: "string!", parentGroup: "string|null!" }),
-    rename_layer: command("structure", { oldName: "string!", newName: "string!", ...preview }, { ...edited, oldName: "string!", newName: "string!" }),
+    create_layer: command("structure", { name: "string", parentGroup: "string", ...preview }, { ...newLayer, name: "string!", parentGroup: "string|null!" }),
+    create_group: command("structure", { name: "string", parentGroup: "string", ...preview }, { ...newLayer, group: "string!", parentGroup: "string|null!" }),
+    rename_layer: command("structure", { oldName: "string!", newName: "string!", ...preview }, { ...newLayer, oldName: "string!", newName: "string!" }),
     delete_layer: command("structure", { name: "string!", confirm: "bool", ...preview }, { ...edited, deleted: "string!" }),
     select_layer: command("context", { name: "string!" }, { success: "bool!", activeLayer: "string!" }),
     set_layer_visibility: command("structure", { name: "string!", visible: "bool!", ...preview }, { ...edited, name: "string!", visible: "bool!" }),
@@ -115,11 +119,11 @@ export const COMMAND_CONTRACTS = {
     }),
     delete_cel: command("structure", { ...target, confirm: "bool!" }, { ...edited, layer: "string!", frameNumber: "int!" }),
     set_cel_position: command("structure", { ...target, x: "int", y: "int", dx: "int", dy: "int" }, {
-        ...maybeEdited, layer: "string", frameNumber: "int", position: "point!",
+        ...maybeEdited, ...written, position: "point!",
     }),
-    set_cel_opacity: command("structure", { ...target, opacity: "int!" }, { ...maybeEdited, layer: "string", frameNumber: "int", opacity: "int!" }),
+    set_cel_opacity: command("structure", { ...target, opacity: "int!" }, { ...maybeEdited, ...written, opacity: "int!" }),
     link_cel: command("structure", cels, { ...celTransfer, linked: "bool!" }),
-    unlink_cel: command("structure", target, { ...maybeEdited, layer: "string", frameNumber: "int", linked: "bool!" }),
+    unlink_cel: command("structure", target, { ...maybeEdited, ...written, linked: "bool!" }),
     copy_cel: command("structure", cels, { ...celTransfer, copied: "bool!" }),
     move_cel: command("structure", cels, { ...celTransfer, moved: "bool!" }),
     // --- Slices and selection
@@ -149,13 +153,13 @@ export const COMMAND_CONTRACTS = {
         ...maybeEdited, pixelsChanged: "int!", tilesetIndex: "int", tileIndex: "int", pngBase64: "string",
     }),
     create_tilemap_layer: command("structure", { name: "string!", tilesetIndex: "int!", frameNumber: "int", parentGroup: "string", ...preview }, {
-        ...edited, name: "string!", tilesetIndex: "int!", frameNumber: "int!",
+        ...newLayer, name: "string!", tilesetIndex: "int!", frameNumber: "int!",
     }),
     get_tilemap: command("read", { ...layer, ...frame }, {
         success: "bool!", hasCel: "bool!", layer: "string!", frameNumber: "int!", width: "int", height: "int", tileWidth: "int", tileHeight: "int",
         origin: "point", tiles: "array",
     }),
-    set_tiles: command("paint", { ...target, tiles: "array!" }, { ...maybeEdited, tilesChanged: "int!", layer: "string", frameNumber: "int" }),
+    set_tiles: command("paint", { ...target, tiles: "array!" }, { ...maybeEdited, ...written, tilesChanged: "int!" }),
     // --- Frames and tags
     inspect_animation: command("read", {}, {
         success: "bool!", width: "int!", height: "int!", colorMode: "string!", frames: "array!", tags: "array!", layers: "array!",
@@ -163,7 +167,8 @@ export const COMMAND_CONTRACTS = {
     }),
     list_frames: command("read", {}, { frames: "array!" }),
     select_frame: command("context", { frameNumber: "int!" }, { success: "bool!", activeFrame: "int!" }),
-    create_frame: command("structure", { afterFrame: "int", duration: "int", ...preview }, {
+    // `copyFrom` copies the cels of a frame, by the number it had before. `keepTags` leaves out the new frame of a tag that ended right before it.
+    create_frame: command("structure", { afterFrame: "int", duration: "int", copyFrom: "int", mirror: "bool", keepTags: "bool", ...preview }, {
         ...edited, frameNumber: "int!", createdFrameNumber: "int!", totalFrames: "int!", durationMs: "int!",
     }),
     duplicate_frame: command("structure", { frameNumber: "int!", ...preview }, { ...edited, copiedFrom: "int!", newFrameNumber: "int!", totalFrames: "int!" }),
@@ -184,6 +189,12 @@ export const COMMAND_CONTRACTS = {
         direction: "enum:forward,reverse,pingpong,pingpong_reverse", repeats: "int", ...preview,
     }, { success: "bool!", changed: "bool!", tag: "string!", fromFrame: "int!", toFrame: "int!", repeats: "int!", bounds: "rect", preview: "object" }),
     delete_tag: command("structure", { name: "string!", confirm: "bool!", ...preview }, { ...edited, tag: "string!", deleted: "bool!", metadata: "object!" }),
+    // --- Several commands as one, and one writer at a time
+    // Every step is done, or none is. It counts as one change and as one step of undo.
+    run_together: command("composite", { label: "string!", steps: "array!" }, { ...edited, results: "array!" }),
+    // While it lasts, the changes of other clients to the sprite are refused. Each change of the owner renews it.
+    reserve_document: command("context", { seconds: "int!", reason: "string!" }, { success: "bool!", reason: "string!", seconds: "int!" }),
+    release_document: command("context", {}, { success: "bool!", released: "bool!" }),
     // --- Files and dialogs
     // The server gives a temporary path, checks the copy, replaces the file and then marks the sprite as saved.
     save_sprite_copy: command("file", { filePath: "path:write!", expectedFilePath: "string" }, {
@@ -194,6 +205,12 @@ export const COMMAND_CONTRACTS = {
     }),
     export_png: command("file", { outputPath: "path:write!", frameNumber: "int", scale: "int", overwrite: "bool" }, {
         success: "bool!", outputPath: "string!", frameNumber: "int!", scale: "int!", width: "int!", height: "int!",
+    }),
+    // Reads the sprite from the disk and closes it again, without touching what is open in the editor.
+    export_file: command("file", {
+        filePath: "path:read!", outputPath: "path:write!", format: "enum:png,spritesheet!", columns: "int", spacing: "int", scale: "int", overwrite: "bool",
+    }, {
+        success: "bool!", outputPath: "string!", width: "int!", height: "int!", scale: "int!", frames: "int!", unsavedInEditor: "bool!",
     }),
     export_sprite_sheet: command("file", {
         outputPath: "path:write!", frameNumbers: "array", tagName: "string", fromFrame: "int", toFrame: "int", layerNames: "array",
@@ -213,10 +230,16 @@ export const COMMAND_CONTRACTS = {
         decision: "enum:approved,changes_requested,rejected!", feedback: "string!", frameNumber: "int!", previewShown: "bool!",
     }),
 };
+/** Kinds of command that may be a step of run_together. */
+const STEPS = new Set(["paint", "fill", "composite", "structure"]);
+export function canBeStep(name) {
+    const access = contractOf(name)?.access;
+    return access !== undefined && STEPS.has(access) && name !== "run_together";
+}
 /** Looking around needs these, and none of them changes a sprite or a file. */
 const NAVIGATION = new Set(["open_sprite", "select_document", "select_layer", "select_frame"]);
 /** These choose a sprite, or name the one they are for in their own parameters. */
-const WITHOUT_DOCUMENT = new Set(["new_sprite", "open_sprite", "select_document", "mark_sprite_saved"]);
+const WITHOUT_DOCUMENT = new Set(["new_sprite", "open_sprite", "select_document", "mark_sprite_saved", "export_file"]);
 /** Commands that must say which sprite, and which revision of it, they were written for. */
 export function needsDocument(name, params = {}) {
     if (name === "render_animation_gif")

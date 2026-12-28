@@ -242,6 +242,7 @@ describe("authentication of the local connection", () => {
     vi.spyOn(dispatcher, "handleIncomingMessage").mockImplementationOnce(() => { throw new Error("broken on purpose"); });
     bridge.socket.send(JSON.stringify({ event: "frame_changed", data: { activeFrame: 1 } }));
     client.send({ id: "later", command: "aseprite_status", params: {} });
+    expect(await bridge.next(), "the one that ended").toMatchObject({ event: "client_left" });
     expect(await bridge.next()).toMatchObject({ command: "aseprite_status" });
     expect(server.isConnected()).toBe(true);
     expect(server.getPeerCount()).toBe(1);

@@ -1,11 +1,12 @@
 import fs from "node:fs";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import { PNG } from "pngjs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { decodePngBufferSync, encodeRgbaToPngBuffer, type ImageBuffer } from "../../src/image/png.js";
 import { COURIER_LEGEND, courier, sentry, SENTRY_STRIDE, sentryWalk } from "../visual/figures/tuning.js";
 import { chipped, usedColors } from "../visual/support/mishaps.js";
-import { hasRealEditor, RealEditor } from "./harness/editor.js";
+import { hasRealEditor, RealEditor, REPO, sleep } from "./harness/editor.js";
 
 describe.skipIf(!hasRealEditor)("visual analysis of art drawn in the real editor", () => {
   let editor: RealEditor;
@@ -30,6 +31,11 @@ describe.skipIf(!hasRealEditor)("visual analysis of art drawn in the real editor
       app.sprite = sprite
       return "done"`);
   }
+  const enlarge = (image: ImageBuffer): ImageBuffer => {
+    const data = new Uint8Array(256 * 256 * 4);
+    for (let y = 0; y < 256; y++) for (let x = 0; x < 256; x++) { const from = ((y >> 3) * image.width + (x >> 3)) * 4; data.set(image.data.subarray(from, from + 4), (y * 256 + x) * 4); }
+    return { width: 256, height: 256, data };
+  };
   const accusations = (json: any): any[] => json.findings.filter((finding: any) => finding.severity === "warning");
   const png = (block: any): PNG => PNG.sync.read(Buffer.from(block.data, "base64"));
 
@@ -86,11 +92,6 @@ describe.skipIf(!hasRealEditor)("visual analysis of art drawn in the real editor
   });
 
   it("keeps answering the client while a large animation is analyzed", async () => {
-    const enlarge = (image: ImageBuffer): ImageBuffer => {
-      const data = new Uint8Array(256 * 256 * 4);
-      for (let y = 0; y < 256; y++) for (let x = 0; x < 256; x++) { const from = ((y >> 3) * image.width + (x >> 3)) * 4; data.set(image.data.subarray(from, from + 4), (y * 256 + x) * 4); }
-      return { width: 256, height: 256, data };
-    };
     await load("large", Array.from({ length: 24 }, (_, frame) => enlarge(sentry(frame))));
     let running = true;
     const analysis = editor.call("analyze_animation_temporal", { tagName: "cycle" }).finally(() => { running = false; });
@@ -100,4 +101,34 @@ describe.skipIf(!hasRealEditor)("visual analysis of art drawn in the real editor
     // Counted, not timed, because a busy computer delays every answer. A blocked server gives none until the end.
     expect(answers).toBeGreaterThanOrEqual(20);
   });
+
+  it("records the analysis on the sprite it read, when the person goes to another tab before it ends", async () => {
+    // Many colors make the analysis last for seconds after the frames are read.
+    const colorful = (frame: number): ImageBuffer => {
+      const data = new Uint8Array(256 * 256 * 4);
+      for (let y = 0; y < 256; y++) for (let x = 0; x < 256; x++) data.set([x, y, frame * 8, 255], (y * 256 + x) * 4);
+      return { width: 256, height: 256, data };
+    };
+    await load("large-tab", Array.from({ length: 6 }, (_, frame) => colorful(frame)));
+    // This server leaves a mark for each description of the animation that it receives. An analysis asks for one before the frames and one after them.
+    const marks = path.join(editor.home, "descriptions-read");
+    fs.writeFileSync(marks, "");
+    const client = await editor.connectClient({ NODE_OPTIONS: `--import=${pathToFileURL(path.join(REPO, "test/real/harness/markDescriptions.mjs"))}`, TEST_MARKS_FILE: marks });
+    await editor.waitConnected(client);
+    const { documentId } = await editor.ok("aseprite_status", {}, client);
+    await editor.ok("create_animation_workflow", { name: "walk", authorId: "tester", targetSelection: { tagName: "cycle" } }, client);
+
+    let running = true;
+    const before = fs.statSync(marks).size;
+    const analysis = editor.call("analyze_animation_temporal", { tagName: "cycle", includeEvidence: false }, client).finally(() => { running = false; });
+    // A change of tab while the frames are read refuses the call. What matters here comes after that.
+    while (running && fs.statSync(marks).size < before + 2) await sleep(5);
+    await editor.lua(`local other = Sprite(4, 4) app.sprite = other return "done"`);
+    expect(running, "the tab changed before the analysis ended").toBe(true);
+
+    const { json, text, isError } = await analysis;
+    expect(isError, text).toBe(false);
+    expect(json).toMatchObject({ documentId, workflow: { hasActiveWorkflow: true, matchesActiveWorkflow: true, workflowName: "walk" } });
+    expect((await editor.ok("get_animation_workflow", {}, client)).active, "the other sprite has no work").toBe(false);
+  }, 120_000);
 });

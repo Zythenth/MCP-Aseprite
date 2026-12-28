@@ -37,4 +37,18 @@ export function requireBridgeCapability(state, capability) {
         throw new Error(`The connected Aseprite bridge does not advertise '${capability}'. Reinstall the bundled Lua bridge.`);
     }
 }
+/** All of them or none, as one step of undo, and with nobody else in between. */
+export async function runTogether(dispatcher, label, steps) {
+    try {
+        return await dispatcher.send("run_together", { label, steps }, 60_000);
+    }
+    catch (error) {
+        if (error.details?.maxPayloadBytes === undefined)
+            throw error;
+        throw new Error("Nothing was done: this changes too many pixels for a single step. Ask for fewer frames at a time, one direction or a shorter tag, and call it again for the others.");
+    }
+}
+export function changedPixels(source, grid) {
+    return grid.flatMap((row, y) => row.flatMap((color, x) => color === source[y][x] ? [] : [{ x, y, color }]));
+}
 //# sourceMappingURL=common.js.map

@@ -3,11 +3,11 @@ import { z } from "zod";
 import type { CommandDispatcher } from "../../bridge/dispatcher.js";
 import { MAX_PIXELS_BATCH, MAX_TILESET_PIXELS } from "../../config.js";
 import { bridgeToolError, bridgeToolResult, confirmationError } from "./common.js";
-import { hexColor } from "../parameters.js";
+import { hexColor, layerName, layerIndex } from "../parameters.js";
 
 const tilemapSelector = {
-  layerName: z.string().min(1).max(128).optional(),
-  layerIndex: z.number().int().min(0).optional(),
+  layerName: layerName().optional(),
+  layerIndex: layerIndex().optional(),
   frameNumber: z.number().int().positive().optional(),
 };
 
@@ -62,7 +62,7 @@ export function registerTileTools(server: McpServer, dispatcher: CommandDispatch
 
   server.tool("create_tilemap_layer", "Creates a tilemap layer associated with an existing tileset.", {
     name: z.string().min(1).max(128), tilesetIndex: z.number().int().min(0),
-    parentGroup: z.string().min(1).max(128).optional(), frameNumber: z.number().int().positive().optional(),
+    parentGroup: layerName("Parent group").optional(), frameNumber: z.number().int().positive().optional(),
     returnPreview: z.boolean().optional().default(false),
   }, async (params) => {
     try { return bridgeToolResult(await dispatcher.send("create_tilemap_layer", params, 15000), params.returnPreview); }

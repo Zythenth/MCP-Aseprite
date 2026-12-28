@@ -1,9 +1,11 @@
 // src/mcp/tools/files.ts
+import { checkBeforeOpening } from "../../security/fileIntegrity.js";
 import fs from "node:fs";
 import path from "node:path";
 import { createHash } from "node:crypto";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
+import { layerName } from "../parameters.js";
 import { CommandDispatcher } from "../../bridge/dispatcher.js";
 import { BridgeState } from "../../bridge/state.js";
 import {
@@ -228,6 +230,7 @@ export function registerFileTools(
     async (params) => {
       try {
         const canonicalPath = validateOpenPath(params.filePath, undefined, true);
+        checkBeforeOpening(canonicalPath);
         const res = await dispatcher.send<any>("open_sprite", { filePath: canonicalPath, asAnimation: params.asAnimation ?? false }, 15000);
         return {
           content: [{ type: "text" as const, text: JSON.stringify(res, null, 2) }],
@@ -432,7 +435,7 @@ export function registerFileTools(
       fromFrame: z.number().int().positive().optional(),
       toFrame: z.number().int().positive().optional(),
       tagName: z.string().optional().describe("Animation tag to export; mutually exclusive with fromFrame/toFrame"),
-      layerNames: z.array(z.string()).min(1).max(64).optional().describe("Optional non-group layers to composite"),
+      layerNames: z.array(layerName()).min(1).max(64).optional().describe("Optional non-group layers to composite"),
       layout: z.enum(["horizontal", "vertical", "grid"]).optional().default("horizontal"),
       columns: z.number().int().min(1).max(64).optional().describe("Grid columns; required only to override automatic grid layout"),
       spacing: z.number().int().min(0).max(64).optional().default(0).describe("Transparent pixels between frames"),
@@ -634,7 +637,6 @@ export function registerFileTools(
             transparency,
             observedPalette,
             palette,
-            sessionId,
             recordedAt: new Date().toISOString(),
           });
         }
@@ -803,7 +805,7 @@ export function registerFileTools(
           throw new Error("Final export approval gate is unavailable; restart the MCP server with the bundled tools.");
         }
         const humanApproval = isFinal
-          ? approvalState!.validate(params.humanApprovalId, stateTracker.getSessionId(), stateTracker.getRevision())
+          ? approvalState!.validate(params.humanApprovalId, stateTracker.getDocumentId(), stateTracker.getRevision())
           : undefined;
 
         const capabilities = stateTracker.getCapabilities();

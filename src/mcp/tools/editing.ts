@@ -7,7 +7,7 @@ import { bridgePreviewPngBase64 } from "../../image/bridgeCanvas.js";
 import { scaleNearestNeighbor } from "../../image/scaling.js";
 import { MAX_PIXELS_BATCH } from "../../config.js";
 import { bridgeToolError, bridgeToolResult } from "./common.js";
-import { hexColor } from "../parameters.js";
+import { hexColor, layerName, layerIndex } from "../parameters.js";
 
 export function registerEditingTools(
   server: McpServer,
@@ -25,8 +25,8 @@ export function registerEditingTools(
           color: hexColor().describe("Hex color e.g. #FF0000FF, #363636FF, or #00000000 for transparent"),
         })
       ).min(1).max(MAX_PIXELS_BATCH).describe("Batch of pixel coordinates and hex colors to paint"),
-      layerName: z.string().optional().describe("Optional target layer name (defaults to active layer)"),
-      layerIndex: z.number().int().min(0).optional().describe("Optional target layer index"),
+      layerName: layerName().optional(),
+      layerIndex: layerIndex().optional(),
       frameNumber: z.number().int().positive().optional().describe("Target frame number (1-indexed, defaults to active frame)"),
       returnPreview: z.boolean().optional().default(false).describe("When true, returns updated PNG image content in the same response"),
       previewScale: z.number().int().min(1).max(16).optional().default(1).describe("Scale factor for returnPreview (default 1x)"),
@@ -64,6 +64,8 @@ export function registerEditingTools(
             bounds: res.bounds ?? { x: 0, y: 0, width: 0, height: 0 },
             layer: res.layer,
             frameNumber: res.frameNumber,
+            layerId: res.layerId,
+            alsoChangedFrames: res.alsoChangedFrames,
             approximatedColors: res.approximatedColors,
             approximatedColorCount: res.approximatedColorCount,
             revision: res.revision,
@@ -85,8 +87,8 @@ export function registerEditingTools(
       x: z.number().int().describe("X coordinate in canvas space"),
       y: z.number().int().describe("Y coordinate in canvas space"),
       color: hexColor().describe("Hex color (#RRGGBBAA or #RRGGBB)"),
-      layerName: z.string().optional().describe("Optional target layer name"),
-      layerIndex: z.number().int().min(0).optional().describe("Optional target layer index"),
+      layerName: layerName().optional(),
+      layerIndex: layerIndex().optional(),
       frameNumber: z.number().int().positive().optional().describe("Target frame number (1-indexed)"),
       returnPreview: z.boolean().optional().default(false).describe("When true, returns updated preview image"),
     },
@@ -112,6 +114,8 @@ export function registerEditingTools(
             bounds: res.bounds ?? { x: params.x, y: params.y, width: 1, height: 1 },
             layer: res.layer,
             frameNumber: res.frameNumber,
+            layerId: res.layerId,
+            alsoChangedFrames: res.alsoChangedFrames,
             approximatedColors: res.approximatedColors,
             approximatedColorCount: res.approximatedColorCount,
             revision: res.revision,
@@ -136,8 +140,8 @@ export function registerEditingTools(
           y: z.number().int(),
         })
       ).min(1).max(MAX_PIXELS_BATCH).describe("List of (x, y) pixel coordinates to erase"),
-      layerName: z.string().optional().describe("Optional target layer name"),
-      layerIndex: z.number().int().min(0).optional().describe("Optional target layer index"),
+      layerName: layerName().optional(),
+      layerIndex: layerIndex().optional(),
       frameNumber: z.number().int().positive().optional().describe("Target frame number (1-indexed)"),
       returnPreview: z.boolean().optional().default(false).describe("When true, returns updated preview image"),
     },
@@ -163,6 +167,8 @@ export function registerEditingTools(
             bounds: res.bounds ?? { x: 0, y: 0, width: 0, height: 0 },
             layer: res.layer,
             frameNumber: res.frameNumber,
+            layerId: res.layerId,
+            alsoChangedFrames: res.alsoChangedFrames,
             approximatedColors: res.approximatedColors,
             approximatedColorCount: res.approximatedColorCount,
             revision: res.revision,

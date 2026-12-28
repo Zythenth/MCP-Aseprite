@@ -3,11 +3,16 @@ import path from "node:path";
 import zlib from "node:zlib";
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 const fail = (reason) => { throw new Error(`the file is incomplete or damaged: ${reason}`); };
-/** Walks every frame and chunk and unpacks the images, so that a file cut anywhere is refused. */
-function checkAseprite(bytes) {
+/** The parts of a file that the editor knows. For any other it opens a window, and waits for a click. */
+const KNOWN_CHUNKS = new Set([0x4, 0xb, 0x2004, 0x2005, 0x2006, 0x2007, 0x2008, 0x2016, 0x2017, 0x2018, 0x2019, 0x2020, 0x2021, 0x2022, 0x2023]);
+/**
+ * Walks every frame and chunk and unpacks the images, so that a file cut anywhere is refused.
+ * A file that was `writtenNow` also has the exact sizes that the editor gives to it.
+ */
+function checkAseprite(bytes, writtenNow) {
     if (bytes.length < 128 || bytes.readUInt16LE(4) !== 0xa5e0)
         fail("it has no Aseprite header");
-    if (bytes.readUInt32LE(0) !== bytes.length)
+    if (writtenNow && bytes.readUInt32LE(0) !== bytes.length)
         fail(`its header says ${bytes.readUInt32LE(0)} bytes and it has ${bytes.length}`);
     const [frames, width, height, depth] = [6, 8, 10, 12].map((offset) => bytes.readUInt16LE(offset));
     let at = 128;
@@ -23,8 +28,11 @@ function checkAseprite(bytes) {
             const size = at + 6 <= end ? bytes.readUInt32LE(at) : 0;
             if (size < 6 || at + size > end)
                 fail(`frame ${frame} has a cut chunk`);
+            const type = bytes.readUInt16LE(at + 4);
+            if (!KNOWN_CHUNKS.has(type))
+                fail(`frame ${frame} has content of an unknown type (0x${type.toString(16)})`);
             // A cel with a compressed image: 16 bytes of cel header, the image size, then the pixels.
-            if (bytes.readUInt16LE(at + 4) === 0x2005 && bytes.readUInt16LE(at + 13) === 2) {
+            if (type === 0x2005 && bytes.readUInt16LE(at + 13) === 2) {
                 const pixels = bytes.readUInt16LE(at + 22) * bytes.readUInt16LE(at + 24) * (depth / 8);
                 let unpacked = -1;
                 try {
@@ -36,10 +44,11 @@ function checkAseprite(bytes) {
             }
             at += size;
         }
-        if (at !== end)
+        if (writtenNow && at !== end)
             fail(`frame ${frame} does not end where it says`);
+        at = end;
     }
-    if (at !== bytes.length)
+    if (writtenNow && at !== bytes.length)
         fail("it has data after the last frame");
     return { format: "aseprite", width, height, frames };
 }
@@ -109,7 +118,7 @@ export function checkWrittenFile(file, expected = {}) {
     const extension = path.extname(file).toLowerCase();
     const content = extension === ".png" ? checkPng(bytes)
         : extension === ".gif" ? checkGif(bytes)
-            : extension === ".ase" || extension === ".aseprite" ? checkAseprite(bytes) : { format: "text" };
+            : extension === ".ase" || extension === ".aseprite" ? checkAseprite(bytes, true) : { format: "text" };
     const summary = { ...content, sizeBytes: bytes.length };
     for (const name of ["width", "height", "frames"]) {
         if (expected[name] !== undefined && summary[name] !== undefined && summary[name] !== expected[name]) {
@@ -117,5 +126,19 @@ export function checkWrittenFile(file, expected = {}) {
         }
     }
     return summary;
+}
+/**
+ * Refuses a sprite that the editor could only open in part. It would show a window about it, and
+ * nothing else would work until the user closed that window.
+ */
+export function checkBeforeOpening(file) {
+    if (![".ase", ".aseprite"].includes(path.extname(file).toLowerCase()))
+        return;
+    try {
+        checkAseprite(fs.readFileSync(file), false);
+    }
+    catch (error) {
+        throw new Error(`'${file}' was not opened, because ${error instanceof Error ? error.message : String(error)}. Ask the user to open it in Aseprite, which may recover a part of it.`);
+    }
 }
 //# sourceMappingURL=fileIntegrity.js.map

@@ -12,6 +12,7 @@ export declare class BridgeState extends EventEmitter {
     private _connectedAt;
     private _documentId;
     private _revision;
+    private _openDocuments;
     private _activeSprite;
     private _bridgeProtocolVersion;
     private _asepriteVersion;
@@ -27,6 +28,8 @@ export declare class BridgeState extends EventEmitter {
     getConnectedAt(): Date | null;
     /** Identifier of the active sprite, or null when none is active. */
     getDocumentId(): string | null;
+    /** Identifiers of every open sprite. */
+    getOpenDocuments(): readonly string[];
     /** Revision of the active sprite. */
     getRevision(): number;
     getActiveSprite(): ActiveSpriteMetadata | null;
@@ -40,7 +43,7 @@ export declare class BridgeState extends EventEmitter {
     };
     setConnected(connected: boolean, clientAddress?: string): void;
     /** The active sprite and its revision, as the bridge tells them. */
-    setDocument(documentId: string | null, revision: number, sprite?: ActiveSpriteMetadata | null): void;
+    setDocument(documentId: string | null, revision: number, sprite?: ActiveSpriteMetadata | null, open?: readonly string[]): void;
     markSynchronized(sessionId: string, revision: number): boolean;
     applyStatus(status: BridgeStatusResult, clientAddress?: string): void;
     handleBridgeEvent(eventName: string, data: BridgeEventData): void;

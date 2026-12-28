@@ -160,7 +160,7 @@ describe("Packaging, Documentation & Script Alignment Static Contract", () => {
     expect(installContent).toContain("SHA-256 verified");
   });
 
-  it("README documents the complete configurable surface and in-memory review-state limitation", () => {
+  it("README documents the complete configurable surface", () => {
     const readmeContent = fs.readFileSync(path.resolve(rootDir, "README.md"), "utf-8");
     const counts = [...readmeContent.matchAll(/(\d+) ferramentas/g)].map((match) => Number(match[1]));
     expect(new Set(counts)).toEqual(new Set([TOOL_NAMES.length]));
@@ -175,7 +175,7 @@ describe("Packaging, Documentation & Script Alignment Static Contract", () => {
     expect(readmeContent).toContain("export_animation");
     expect(readmeContent).toContain("get_onion_skin");
     expect(readmeContent).toContain("lint_pixel_art");
-    expect(readmeContent).toMatch(/mantidos apenas em memória/i);
+    expect(readmeContent).toContain("ASEPRITE_MCP_WORK_DIR");
   });
 
   it("CI runs the full Node suite and a pinned real-Aseprite smoke matrix", () => {

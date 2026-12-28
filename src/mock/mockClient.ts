@@ -195,7 +195,7 @@ export class MockClient {
       : known.frame !== now.frame ? "frame_changed" : known.layer !== now.layer ? "layer_changed" : null;
     if (!event || !this.isConnected()) return;
     this.reported = now;
-    this.ws!.send(JSON.stringify({ event, data: { documentId, revision, sessionId: this.sessionId, activeSprite: hasActiveSprite ? sprite : null } }));
+    this.ws!.send(JSON.stringify({ event, data: { documentId, revision, sessionId: this.sessionId, activeSprite: hasActiveSprite ? sprite : null, openDocuments: documentId === null ? [] : [documentId] } }));
   }
 
   private handleRawMessage(raw: WebSocket.RawData): void {
@@ -207,6 +207,11 @@ export class MockClient {
       return;
     }
 
+    const { event, data } = msg as { event?: string; data?: { client: string } };
+    if (event === "client_left") {
+      this.engine.clientLeft(data!.client);
+      return;
+    }
     if (!msg.id || !msg.command) {
       logger.warn("[MockClient] Received envelope missing id or command", msg);
       return;
@@ -214,7 +219,7 @@ export class MockClient {
 
     let response: BridgeResponseMessage;
     try {
-      this.engine.requireDocument(msg.command, msg.params ?? {}, msg.document);
+      this.engine.requireDocument(msg.command, msg.params ?? {}, msg.document, msg.client);
       const result = this.engine.runFor(msg.command, msg.params ?? {}, msg.document);
       response = {
         id: msg.id,

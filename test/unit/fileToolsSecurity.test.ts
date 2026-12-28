@@ -3,6 +3,7 @@ import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { writeMockFile } from "../../src/mock/mockFiles.js";
 import { registerFileTools } from "../../src/mcp/tools/files.js";
 import { answerFileCommand } from "../harness/fileEditor.js";
 
@@ -135,7 +136,7 @@ describe("File MCP Tools Security Seams (registerFileTools)", () => {
     process.env.ASEPRITE_ALLOWED_PATHS = allowedDir;
 
     const validAseFile = path.join(allowedDir, "drawing.aseprite");
-    fs.writeFileSync(validAseFile, "content");
+    writeMockFile(validAseFile, { width: 8, height: 8, frames: 1 });
     const canonicalAse = fs.realpathSync(validAseFile);
 
     // 1. open_sprite

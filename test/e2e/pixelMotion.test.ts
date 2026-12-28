@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { writeMockFile } from "../../src/mock/mockFiles.js";
 import { createMcpServer } from "../../src/mcp/server.js";
 import { CommandDispatcher } from "../../src/bridge/dispatcher.js";
 import { BridgeState } from "../../src/bridge/state.js";
@@ -137,21 +138,21 @@ describe("pixel-motion MCP tools", () => {
     expect(tres).toContain('res://unit_spritesheet.png');
   });
 
-  it("batch-exports every nested Aseprite file at requested scales and restores the original document", async () => {
+  it("batch-exports every nested Aseprite file at requested scales and leaves the open sprite alone", async () => {
     const root = await fs.mkdtemp(path.join(process.cwd(), "test", ".tmp-batch-export-"));
     temporaryDirectories.push(root);
     const inputDirectory = path.join(root, "input", "units");
     const outputDirectory = path.join(root, "output");
     await fs.mkdir(inputDirectory, { recursive: true });
     await fs.mkdir(outputDirectory, { recursive: true });
-    await fs.writeFile(path.join(inputDirectory, "soldier.aseprite"), "mock", "utf8");
+    writeMockFile(path.join(inputDirectory, "soldier.aseprite"), { width: 8, height: 8, frames: 1 });
     const before: any = await client.callTool({ name: "aseprite_status", arguments: {} });
     const result: any = await client.callTool({
       name: "batch_export_sprites",
       arguments: { inputDirectory: path.join(root, "input"), outputDirectory, format: "spritesheet", scales: [1, 2] },
     });
     expect(result.isError, JSON.stringify(result.content)).toBeUndefined();
-    expect(text(result)).toMatchObject({ filesProcessed: 1, originalDocumentRestored: true });
+    expect(text(result)).toMatchObject({ filesProcessed: 1 });
     expect(text(result).outputs).toHaveLength(2);
     const after: any = await client.callTool({ name: "aseprite_status", arguments: {} });
     expect(text(after).filename).toBe(text(before).filename);

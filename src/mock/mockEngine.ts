@@ -1,7 +1,7 @@
 // src/mock/mockEngine.ts
 import fs from "node:fs";
 import { PNG } from "pngjs";
-import { contractOf, needsDocument } from "../bridge/contracts/commands.js";
+import { canBeStep, contractOf, needsDocument } from "../bridge/contracts/commands.js";
 import { randomUUID } from "node:crypto";
 import type { AsepriteStatusResult, BridgeDocumentRef } from "../bridge/protocol.js";
 import {
@@ -11,7 +11,7 @@ import {
   MAX_ANIMATION_BATCH_FRAMES,
   MAX_ANIMATION_BATCH_PAYLOAD_BYTES,
 } from "../config.js";
-import { HEX_COLOR } from "../bridge/contracts/validate.js";
+import { HEX_COLOR, checkCommandParams } from "../bridge/contracts/validate.js";
 import { writeMockFile, type MockFile } from "./mockFiles.js";
 
 export const MAX_CHANGE_JOURNAL_ENTRIES = 128;
@@ -45,7 +45,10 @@ export interface MockCel {
 }
 
 export interface MockLayer {
+  /** Position from the bottom, from 0. Commands count from 1. */
   index: number;
+  /** Given as soon as the layer is in the sprite. */
+  uuid?: string;
   name: string;
   isVisible: boolean;
   isEditable: boolean;
@@ -248,6 +251,8 @@ export class MockAsepriteEngine {
   /** Colors that the running command could not write as asked, in the color mode of the sprite. */
   private approximatedColors = new Map<number, { requested: string; used: string; index?: number }>();
   private snapshotBefore: MockDocumentSnapshot | null = null;
+  private client = "daemon";
+  private reservation: { client: string; reason: string; until: number } | null = null;
   private savedDocuments = new Map<string, MockDocumentSnapshot>();
 
   constructor(width = 32, height = 32) {
@@ -482,7 +487,7 @@ export class MockAsepriteEngine {
     for (const layer of ordered) {
       if (layer.parentIndex !== null) layer.parentIndex = position.get(layer.parentIndex) ?? null;
     }
-    ordered.forEach((layer, index) => { layer.index = index; });
+    ordered.forEach((layer, index) => { layer.index = index; this.idOf(layer); });
     this.layers = ordered;
     this.activeLayerIndex = active && ordered.includes(active) ? active.index : Math.min(this.activeLayerIndex, ordered.length - 1);
   }
@@ -565,6 +570,13 @@ export class MockAsepriteEngine {
       }
     });
     return pixels;
+  }
+
+  private mirrored({ bounds, pixels }: MockCel): Pick<MockCel, "bounds" | "pixels"> {
+    return {
+      bounds: { ...bounds, x: this.width - bounds.x - bounds.width },
+      pixels: pixels.map((_, index) => pixels[index - 2 * (index % bounds.width) + bounds.width - 1]),
+    };
   }
 
   private keepSavedCopy(file: string): void {
@@ -655,47 +667,7 @@ export class MockAsepriteEngine {
   }
 
   public resolveTargetLayer(params: Record<string, any>, forWriting = false): MockLayer {
-    let byIndex: MockLayer | undefined;
-    if (params.layerIndex !== undefined) {
-      const idx = params.layerIndex;
-      if (typeof idx !== "number" || !Number.isInteger(idx) || idx < 0 || idx >= this.layers.length) {
-        throw new Error(`Invalid layerIndex: ${idx}`);
-      }
-      byIndex = this.layers.find((l) => l.index === idx);
-      if (!byIndex) {
-        throw new Error(`Layer with index ${idx} not found.`);
-      }
-    }
-
-    let byName: MockLayer | undefined;
-    if (params.layerName !== undefined) {
-      const matched = this.layers.filter((l) => l.name === params.layerName);
-      if (matched.length === 0) {
-        throw new Error(`Layer '${params.layerName}' not found.`);
-      } else if (matched.length > 1) {
-        throw new Error(`Ambiguous layerName '${params.layerName}': found multiple matching layers.`);
-      }
-      byName = matched[0];
-    }
-
-    let targetLayer: MockLayer | undefined;
-    if (byIndex !== undefined && byName !== undefined) {
-      if (byIndex !== byName) {
-        throw new Error("Conflicting layer selectors: layerIndex and layerName refer to different layers.");
-      }
-      targetLayer = byIndex;
-    } else if (byIndex !== undefined) {
-      targetLayer = byIndex;
-    } else if (byName !== undefined) {
-      targetLayer = byName;
-    } else {
-      targetLayer = this.layers.find((l) => l.index === this.activeLayerIndex) ?? this.layers[0];
-    }
-
-    if (!targetLayer) {
-      throw new Error("No target layer available.");
-    }
-
+    const targetLayer = this.resolveAnyLayer(params);
     if (targetLayer.isGroup) {
       throw new Error("Cannot paint on or read from a group layer.");
     }
@@ -748,19 +720,69 @@ export class MockAsepriteEngine {
     return current ?? this.frames[0];
   }
 
-  public resolveAnyLayer(params: Record<string, any>, nameKey = "layerName", indexKey = "layerIndex"): MockLayer {
-    const byName = params[nameKey] === undefined
-      ? undefined
-      : this.layers.filter((layer) => layer.name === params[nameKey]);
-    if (byName && byName.length === 0) throw new Error(`Layer '${params[nameKey]}' not found.`);
-    if (byName && byName.length > 1) throw new Error(`Ambiguous layer name '${params[nameKey]}'.`);
-    const index = params[indexKey];
-    const byIndex = index === undefined ? undefined : this.layers[index];
-    if (index !== undefined && (!Number.isInteger(index) || index < 0 || !byIndex)) {
-      throw new Error(`Invalid ${indexKey}: ${index}`);
+  /** By name, or by the identifier that every reading gives. */
+  private findLayer(reference: string): MockLayer {
+    const named = this.layers.filter((layer) => layer.name === reference);
+    const found = this.layers.find((layer) => this.idOf(layer) === reference) ?? named[0];
+    if (!found) throw new Error(`Layer '${reference}' not found.`);
+    if (found.name === reference && named.length > 1) {
+      const choices = named.map((layer) => `${this.idOf(layer)} (layerIndex ${layer.index + 1})`).join(", ");
+      throw this.refusal("AMBIGUOUS_LAYER", `Ambiguous layer name '${reference}'. Use the layerId of one of them in its place: ${choices}.`);
     }
-    if (byName?.[0] && byIndex && byName[0] !== byIndex) throw new Error("Conflicting layer selectors.");
-    const layer = byName?.[0] ?? byIndex ?? this.layers.find((item) => item.index === this.activeLayerIndex) ?? this.layers[0];
+    return found;
+  }
+
+  private findGroup(reference: string): MockLayer {
+    const group = this.findLayer(reference);
+    if (!group.isGroup) throw new Error(`Layer '${group.name}' is not a group.`);
+    return group;
+  }
+
+  private idOf(layer: MockLayer): string {
+    return layer.uuid ??= randomUUID();
+  }
+
+  private sharesName(layer: MockLayer): boolean {
+    return this.layers.some((other) => other !== layer && other.name === layer.name);
+  }
+
+  /** In the order of the editor: by the first frame, and the longer ones first. */
+  private listTags(): object[] {
+    return [...this.tags].sort((left, right) => left.from - right.from || right.to - left.to).map(({ data: _data, ...tag }) => tag);
+  }
+
+  private describeNewLayer(layer: MockLayer): { layerId: string; warnings?: string[] } {
+    const warning = `Another layer is also named '${layer.name}'. Refer to each one by its layerId.`;
+    return { layerId: this.idOf(layer), ...(this.sharesName(layer) ? { warnings: [warning] } : {}) };
+  }
+
+  /** The cel and the ones linked to it. */
+  private linkedCels(cel: MockCel): MockCel[] {
+    return [...this.cels.values()].filter((other) => other.layerIndex === cel.layerIndex && other.imageId === cel.imageId);
+  }
+
+  /** Frames that show the same linked cel, so that they changed too. */
+  private linkedFrames(layerIndex: number, frameNumber: number): number[] {
+    const cel = this.cels.get(`${layerIndex}:${frameNumber}`);
+    return cel ? this.linkedCels(cel).map((other) => other.frameNumber).filter((other) => other !== frameNumber).sort((left, right) => left - right) : [];
+  }
+
+  private wroteTo(layer: MockLayer, frameNumber: number, changed: boolean): object {
+    const linked = changed ? this.linkedFrames(layer.index, frameNumber) : [];
+    return {
+      layer: layer.name, frameNumber,
+      ...(this.sharesName(layer) ? { layerId: this.idOf(layer) } : {}),
+      ...(linked.length > 0 ? { alsoChangedFrames: linked } : {}),
+    };
+  }
+
+  public resolveAnyLayer(params: Record<string, any>, nameKey = "layerName", indexKey = "layerIndex"): MockLayer {
+    const byName = params[nameKey] === undefined ? undefined : this.findLayer(params[nameKey]);
+    const index = params[indexKey];
+    const byIndex = index === undefined ? undefined : this.layers[index - 1];
+    if (index !== undefined && !byIndex) throw new Error(`Invalid ${indexKey}: ${index}. The sprite has layers 1 to ${this.layers.length}, from the bottom.`);
+    if (byName && byIndex && byName !== byIndex) throw new Error("Conflicting layer selectors.");
+    const layer = byName ?? byIndex ?? this.layers.find((item) => item.index === this.activeLayerIndex) ?? this.layers[0];
     if (!layer) throw new Error("No target layer available.");
     return layer;
   }
@@ -826,19 +848,30 @@ export class MockAsepriteEngine {
       layersCount: this.hasActiveSprite ? this.siblingsOf(null).length : 0,
       framesCount: this.hasActiveSprite ? this.frames.length : 0,
       activeLayer: this.hasActiveSprite && activeLayer ? activeLayer.name : "",
+      activeLayerId: this.hasActiveSprite && activeLayer ? this.idOf(activeLayer) : "",
       activeFrame: this.hasActiveSprite ? this.activeFrameNumber : 1,
       revision: this.hasActiveSprite ? this.revision : 0,
     };
   }
 
+  public clientLeft(client: string): void {
+    if (this.reservation?.client === client) this.reservation = null;
+  }
+
   /** The same refusals that the bridge gives before running a command that comes from a server. */
-  public requireDocument(command: string, params: Record<string, any>, wanted?: BridgeDocumentRef): void {
+  public requireDocument(command: string, params: Record<string, any>, wanted?: BridgeDocumentRef, client = "daemon"): void {
+    this.client = client;
     if (!wanted) {
       if (needsDocument(command, params)) throw this.refusal("DOCUMENT_REQUIRED", `'${command}' must say which sprite it is for. Read the active sprite first.`);
       return;
     }
     if (!this.hasActiveSprite || wanted.id !== this.documentId) {
       throw this.refusal("DOCUMENT_CLOSED", "Nothing was done: the sprite that this was for is not open any more.");
+    }
+    if (this.reservation && Date.now() >= this.reservation.until) this.reservation = null;
+    if (this.reservation && this.reservation.client !== client && needsDocument(command, params)) {
+      const left = Math.ceil((this.reservation.until - Date.now()) / 1000);
+      throw this.refusal("DOCUMENT_RESERVED", `Nothing was done: another conversation is working on this sprite (${this.reservation.reason}). Wait for it, and try again in up to ${left} seconds. Reading still works.`);
     }
     if (wanted.revision !== undefined && wanted.revision !== this.revision) {
       throw this.refusal("REVISION_CHANGED", `Nothing was done: the sprite is at revision ${this.revision}, and this was for revision ${wanted.revision}. Someone changed it. Read it again and decide with what it shows now.`);
@@ -847,18 +880,20 @@ export class MockAsepriteEngine {
 
   /** Runs a command that comes from a server, on the layer and the frame that the server knows as the active ones. */
   public runFor(command: string, params: Record<string, any>, wanted?: BridgeDocumentRef): any {
-    const position = () => ({ documentId: this.documentId, layer: this.layers.find((item) => item.index === this.activeLayerIndex)?.name ?? "", index: this.activeLayerIndex, layers: this.layers.length, frame: this.activeFrameNumber });
+    const position = () => {
+      const layer = this.layers.find((item) => item.index === this.activeLayerIndex);
+      return { layer: layer ? this.idOf(layer) : "", layerName: layer?.name ?? "", frame: this.activeFrameNumber };
+    };
     const user = { activeLayerIndex: this.activeLayerIndex, activeFrameNumber: this.activeFrameNumber };
-    this.activeLayerIndex = this.layers.find((item) => item.name === wanted?.layer)?.index ?? this.activeLayerIndex;
+    this.activeLayerIndex = this.layers.find((item) => this.idOf(item) === wanted?.layer)?.index ?? this.activeLayerIndex;
     this.activeFrameNumber = wanted?.frame ?? this.activeFrameNumber;
     const start = position();
     let moved = false;
     try {
       const result = this.executeCommand(command, params);
       const end = position();
-      moved = end.documentId !== start.documentId || end.frame !== start.frame
-        || (end.layer !== start.layer && (end.index !== start.index || end.layers !== start.layers)); // Otherwise it was only renamed.
-      return this.hasActiveSprite ? { ...result, active: { layer: end.layer, layerName: end.layer, frame: end.frame, moved } } : result;
+      moved = end.layer !== start.layer || end.frame !== start.frame;
+      return this.hasActiveSprite ? { ...result, active: { ...end, moved } } : result;
     } finally {
       if (!moved && wanted) Object.assign(this, user);
     }
@@ -914,8 +949,9 @@ export class MockAsepriteEngine {
           width: this.width,
           height: this.height,
           colorMode: this.colorMode,
-          layers: this.siblingsOf(null).map((layer, position) => ({
-            index: position + 1,
+          layers: this.siblingsOf(null).map((layer) => ({
+            layerId: this.idOf(layer),
+            layerIndex: layer.index + 1,
             name: layer.name,
             isVisible: layer.isVisible,
             isEditable: layer.isEditable && !layer.isLocked,
@@ -926,6 +962,7 @@ export class MockAsepriteEngine {
           })),
           frames: this.frames.map((f) => ({ frameNumber: f.frameNumber, duration: Math.round(f.duration * 1000) })),
           activeLayer: this.layers.find((l) => l.index === this.activeLayerIndex)?.name ?? "",
+          activeLayerId: this.idOf(this.layers.find((l) => l.index === this.activeLayerIndex) ?? this.layers[0]),
           activeFrame: this.activeFrameNumber,
         };
 
@@ -935,23 +972,15 @@ export class MockAsepriteEngine {
         const frameNum = targetFrame.frameNumber;
         let targetLayer: MockLayer | undefined;
         if (params.layerName !== undefined) {
-          const matched = this.layers.filter((l) => l.name === params.layerName);
-          if (matched.length === 0) {
-            throw new Error(`Layer '${params.layerName}' not found.`);
-          }
-          if (matched.length > 1) {
-            throw new Error(`Ambiguous layerName '${params.layerName}': found multiple matching layers.`);
-          }
-          if (matched[0].isGroup) {
-            throw new Error("Cannot render group layer.");
-          }
-          targetLayer = matched[0];
+          targetLayer = this.findLayer(params.layerName);
+          if (targetLayer.isGroup) throw new Error("Cannot render group layer.");
         }
         return {
           width: this.width,
           height: this.height,
           frameNumber: frameNum,
           rgbaBase64: this.frameRgbaBase64(frameNum, targetLayer),
+          ...(targetLayer ? { layer: { layerId: this.idOf(targetLayer), name: targetLayer.name, layerIndex: targetLayer.index + 1 } } : {}),
         };
       }
 
@@ -1077,8 +1106,7 @@ export class MockAsepriteEngine {
           pixelsModified: modifiedCount,
           pixelsChanged: modifiedCount,
           bounds: edit.bounds,
-          layer: targetLayer.name,
-          frameNumber: frameNum,
+          ...this.wroteTo(targetLayer, frameNum, modifiedCount > 0),
         };
         if (params.returnPreview) {
           out.preview = this.preview(frameNum);
@@ -1315,11 +1343,14 @@ export class MockAsepriteEngine {
         };
         let totalPixelsChanged = 0;
         const framesTouchedSet = new Set<number>();
+        const linkedFrames = new Set<number>();
         const actions: Array<() => void> = [];
         for (const [key, target] of targets) {
           const cel = this.cels.get(key);
           const edit = this.planPixelEdit(cel, target.points);
-          const updateCel = (change: (cel: MockCel) => MockCel) => () => { this.cels.set(key, change(this.cels.get(key)!)); };
+          const updateCel = (change: (cel: MockCel) => MockCel) => () => {
+            for (const shown of this.linkedCels(this.cels.get(key)!)) this.cels.set(`${shown.layerIndex}:${shown.frameNumber}`, change(shown));
+          };
           const before = actions.length;
           if (edit.changes.length > 0) {
             totalPixelsChanged += edit.changes.length;
@@ -1336,7 +1367,10 @@ export class MockAsepriteEngine {
             include(cel.bounds);
             actions.push(updateCel((item) => ({ ...item, opacity })));
           }
-          if (actions.length > before) framesTouchedSet.add(target.frameNumber);
+          if (actions.length > before) {
+            framesTouchedSet.add(target.frameNumber);
+            for (const frameNumber of this.linkedFrames(target.layerIndex, target.frameNumber)) linkedFrames.add(frameNumber);
+          }
         }
         for (const [frameNumber, duration] of durations) {
           const frame = this.resolveTargetFrame(frameNumber);
@@ -1356,6 +1390,7 @@ export class MockAsepriteEngine {
           };
         }
         for (const action of actions) action();
+        const others = [...linkedFrames].filter((frameNumber) => !framesTouchedSet.has(frameNumber)).sort((left, right) => left - right);
 
         const primaryFrameNumber = resolvedFramesList[0] ?? this.activeFrameNumber;
         const result = this.finishMutation(
@@ -1365,6 +1400,7 @@ export class MockAsepriteEngine {
             operationsApplied: operations.length,
             framesTouched: framesTouchedSet.size,
             pixelsChanged: totalPixelsChanged,
+            ...(others.length > 0 ? { alsoChangedFrames: others } : {}),
           },
           finalBounds,
           "animation",
@@ -1472,8 +1508,7 @@ export class MockAsepriteEngine {
             pixelsModified: 0,
             pixelsChanged: 0,
             bounds: { x: 0, y: 0, width: 0, height: 0 },
-            layer: targetLayer.name,
-            frameNumber: targetFrame.frameNumber,
+            ...this.wroteTo(targetLayer, targetFrame.frameNumber, false),
           };
         }
 
@@ -1531,7 +1566,7 @@ export class MockAsepriteEngine {
 
         return this.executeCommand("set_pixels", {
           ...params,
-          layerIndex: targetLayer.index,
+          layerIndex: targetLayer.index + 1,
           frameNumber: targetFrame.frameNumber,
           pixels: pixelsToPaint,
         });
@@ -1566,14 +1601,13 @@ export class MockAsepriteEngine {
             pixelsModified: 0,
             pixelsChanged: 0,
             bounds: { x: 0, y: 0, width: 0, height: 0 },
-            layer: targetLayer.name,
-            frameNumber: targetFrame.frameNumber,
+            ...this.wroteTo(targetLayer, targetFrame.frameNumber, false),
           };
         }
 
         return this.executeCommand("set_pixels", {
           ...params,
-          layerIndex: targetLayer.index,
+          layerIndex: targetLayer.index + 1,
           frameNumber: targetFrame.frameNumber,
           pixels: pixelsToPaint,
         });
@@ -1725,12 +1759,53 @@ export class MockAsepriteEngine {
         };
       }
 
+      // Several commands as one, and one writer at a time
+      case "run_together": {
+        const steps: Array<{ command: string; params?: Record<string, any> }> = params.steps;
+        if (steps.length < 1 || steps.length > 4096) throw new Error("Give between 1 and 4096 steps.");
+        for (const [index, step] of steps.entries()) {
+          const problems = canBeStep(step?.command) ? checkCommandParams(step.command, step.params ?? {}) : ["it is not a command that can be done together with others"];
+          if (problems.length > 0) throw this.refusal("INVALID_PARAMS", `Step ${index + 1}: ${problems.join("; ")}.`);
+        }
+        const { revision, snapshotBefore, undoStack, redoStack, changeJournal } = this;
+        const saved = { undoStack: [...undoStack], redoStack: [...redoStack], changeJournal: [...changeJournal] };
+        try {
+          let { activeFrameNumber: frame } = this;
+          const layer = this.layers.find((item) => item.index === this.activeLayerIndex);
+          const results = steps.map((step) => {
+            const result = this.executeCommand(step.command, step.params ?? {});
+            if ((result.createdFrameNumber ?? result.newFrameNumber) <= frame) frame++;
+            return result;
+          });
+          Object.assign(this, saved, { revision });
+          const result = this.finishMutation(params, { results }, { x: 0, y: 0, width: this.width, height: this.height }, "animation", undefined, true);
+          this.activeFrameNumber = Math.min(frame, this.frames.length);
+          if (layer && this.layers.includes(layer)) this.activeLayerIndex = layer.index;
+          return result;
+        } catch (error) {
+          this.restoreSnapshot(snapshotBefore!);
+          Object.assign(this, saved, { revision });
+          throw error;
+        }
+      }
+
+      case "reserve_document":
+        if (params.seconds < 1 || params.seconds > 600) throw new Error("seconds must be between 1 and 600.");
+        this.reservation = { client: this.client, reason: params.reason, until: Date.now() + params.seconds * 1000 };
+        return { success: true, reason: params.reason, seconds: params.seconds };
+
+      case "release_document": {
+        const released = this.reservation !== null;
+        this.reservation = null;
+        return { success: true, released };
+      }
+
       // Layer tools
       case "list_layers":
         return {
           layers: this.layers.map((layer) => ({
-            index: layer.index + 1,
-            flatIndex: layer.index,
+            layerId: this.idOf(layer),
+            layerIndex: layer.index + 1,
             name: layer.name,
             isVisible: layer.isVisible,
             isEditable: layer.isEditable && !layer.isLocked,
@@ -1745,17 +1820,7 @@ export class MockAsepriteEngine {
       case "create_layer": {
         let parentIndex: number | null = null;
         if (params.parentGroup !== undefined && params.parentGroup !== null) {
-          const matched = this.layers.filter((l) => l.name === params.parentGroup);
-          if (matched.length === 0) {
-            throw new Error(`Parent group '${params.parentGroup}' not found.`);
-          }
-          if (matched.length > 1) {
-            throw new Error(`Ambiguous parentGroup '${params.parentGroup}': found multiple matching layers.`);
-          }
-          if (!matched[0].isGroup) {
-            throw new Error(`Layer '${params.parentGroup}' is not a group.`);
-          }
-          parentIndex = matched[0].index;
+          parentIndex = this.findGroup(params.parentGroup).index;
         }
 
         const newLayer: MockLayer = {
@@ -1772,7 +1837,7 @@ export class MockAsepriteEngine {
         };
         this.layers.push(newLayer);
         this.reindexLayers(newLayer);
-        return this.finishMutation(params, { name: newLayer.name, parentGroup: params.parentGroup ?? null }, { x: 0, y: 0, width: this.width, height: this.height }, "layers", this.activeFrameNumber, true);
+        return this.finishMutation(params, { name: newLayer.name, parentGroup: this.parentOf(newLayer)?.name ?? null, ...this.describeNewLayer(newLayer) }, { x: 0, y: 0, width: this.width, height: this.height }, "layers", this.activeFrameNumber, true);
       }
 
       case "load_reference_image":
@@ -1786,8 +1851,9 @@ export class MockAsepriteEngine {
 
       case "rename_layer": {
         const layer = this.resolveAnyLayer({ layerName: params.oldName });
+        const oldName = layer.name;
         layer.name = params.newName;
-        return this.finishMutation(params, { oldName: params.oldName, newName: params.newName }, { x: 0, y: 0, width: this.width, height: this.height }, "layers", this.activeFrameNumber, true);
+        return this.finishMutation(params, { oldName, newName: params.newName, ...this.describeNewLayer(layer) }, { x: 0, y: 0, width: this.width, height: this.height }, "layers", this.activeFrameNumber, true);
       }
 
       case "delete_layer": {
@@ -1801,7 +1867,7 @@ export class MockAsepriteEngine {
         const active = this.layers.find((layer) => layer.index === this.activeLayerIndex);
         this.layers = this.layers.filter((layer) => !isInside(layer));
         this.reindexLayers(active);
-        return this.finishMutation(params, { deleted: params.name }, { x: 0, y: 0, width: this.width, height: this.height }, "layers", this.activeFrameNumber, true);
+        return this.finishMutation(params, { deleted: removed.name }, { x: 0, y: 0, width: this.width, height: this.height }, "layers", this.activeFrameNumber, true);
       }
 
       case "select_layer": {
@@ -1824,16 +1890,15 @@ export class MockAsepriteEngine {
 
       case "move_layer": {
         const layer = this.resolveAnyLayer({ layerName: params.name });
-        const fromIndex = this.siblingsOf(layer.parentIndex).indexOf(layer);
-        const targetIndex = this.placeLayer(layer, params.targetIndex);
+        const fromIndex = this.siblingsOf(layer.parentIndex).indexOf(layer) + 1;
+        const targetIndex = this.placeLayer(layer, params.targetIndex - 1) + 1;
         return this.finishMutation(params, { name: layer.name, fromIndex, targetIndex }, { x: 0, y: 0, width: this.width, height: this.height }, "layers", this.activeFrameNumber, true);
       }
 
       case "create_group": {
         let parentIndex: number | null = null;
         if (params.parentGroup) {
-          const parent = this.resolveAnyLayer({ layerName: params.parentGroup });
-          if (!parent.isGroup) throw new Error("parentGroup must name a group layer.");
+          const parent = this.findGroup(params.parentGroup);
           parentIndex = parent.index;
         }
         const group: MockLayer = {
@@ -1850,7 +1915,7 @@ export class MockAsepriteEngine {
         };
         this.layers.push(group);
         this.reindexLayers(group);
-        return this.finishMutation(params, { group: group.name, parentGroup: params.parentGroup ?? null }, { x: 0, y: 0, width: this.width, height: this.height }, "layers", this.activeFrameNumber, true);
+        return this.finishMutation(params, { group: group.name, parentGroup: this.parentOf(group)?.name ?? null, ...this.describeNewLayer(group) }, { x: 0, y: 0, width: this.width, height: this.height }, "layers", this.activeFrameNumber, true);
       }
 
       // Explicit cel tools
@@ -1859,10 +1924,7 @@ export class MockAsepriteEngine {
         const frame = this.resolveTargetFrame(params.frameNumber);
         const cel = this.cels.get(`${layer.index}:${frame.frameNumber}`);
         if (!cel) return { success: true, hasCel: false, layer: layer.name, frameNumber: frame.frameNumber };
-        const linkedFrames = [...this.cels.values()]
-          .filter((other) => other !== cel && other.layerIndex === cel.layerIndex && other.imageId === cel.imageId)
-          .map((other) => other.frameNumber)
-          .sort((a, b) => a - b);
+        const linkedFrames = this.linkedFrames(layer.index, frame.frameNumber);
         const linkedCels = [...this.cels.values()]
           .filter((other) => other !== cel && other.imageId === cel.imageId)
           .map((other) => ({
@@ -1921,7 +1983,7 @@ export class MockAsepriteEngine {
         const cel = this.cels.get(key);
         if (!cel) throw new Error("Cel not found at target layer and frame.");
         this.cels.delete(key);
-        return this.finishMutation(params, { layer: layer.name, frameNumber: frame.frameNumber }, cel.bounds, "cel", frame.frameNumber);
+        return this.finishMutation(params, this.wroteTo(layer, frame.frameNumber, true), cel.bounds, "cel", frame.frameNumber);
       }
 
       case "set_cel_position": {
@@ -1936,15 +1998,14 @@ export class MockAsepriteEngine {
         const x = hasAbsolute ? (params.x ?? cel.bounds.x) : cel.bounds.x + (params.dx ?? 0);
         const y = hasAbsolute ? (params.y ?? cel.bounds.y) : cel.bounds.y + (params.dy ?? 0);
         if (x === old.x && y === old.y) {
-          return { success: true, changed: false, position: { x, y }, bounds: old };
+          return { success: true, changed: false, ...this.wroteTo(layer, frame.frameNumber, false), position: { x, y }, bounds: old };
         }
-        cel.bounds.x = x;
-        cel.bounds.y = y;
+        for (const shown of this.linkedCels(cel)) Object.assign(shown.bounds, { x, y });
         const minX = Math.min(old.x, x), minY = Math.min(old.y, y);
         const maxX = Math.max(old.x + old.width, x + cel.bounds.width);
         const maxY = Math.max(old.y + old.height, y + cel.bounds.height);
         return this.finishMutation(params, {
-          changed: true, layer: layer.name, frameNumber: frame.frameNumber, position: { x, y },
+          changed: true, ...this.wroteTo(layer, frame.frameNumber, true), position: { x, y },
         }, { x: minX, y: minY, width: maxX - minX, height: maxY - minY }, "cel", frame.frameNumber);
       }
 
@@ -1954,11 +2015,11 @@ export class MockAsepriteEngine {
         const cel = this.cels.get(`${layer.index}:${frame.frameNumber}`);
         if (!cel) throw new Error("Cel not found at target layer and frame.");
         if ((cel.opacity ?? 255) === params.opacity) {
-          return { success: true, changed: false, opacity: params.opacity, bounds: { ...cel.bounds } };
+          return { success: true, changed: false, ...this.wroteTo(layer, frame.frameNumber, false), opacity: params.opacity, bounds: { ...cel.bounds } };
         }
-        cel.opacity = params.opacity;
+        for (const shown of this.linkedCels(cel)) shown.opacity = params.opacity;
         return this.finishMutation(params, {
-          changed: true, layer: layer.name, frameNumber: frame.frameNumber, opacity: params.opacity,
+          changed: true, ...this.wroteTo(layer, frame.frameNumber, true), opacity: params.opacity,
         }, cel.bounds, "cel", frame.frameNumber);
       }
 
@@ -2002,11 +2063,11 @@ export class MockAsepriteEngine {
         const cel = this.cels.get(`${layer.index}:${frame.frameNumber}`);
         if (!cel) throw new Error("Cel not found at target layer and frame.");
         const isLinked = [...this.cels.values()].some((other) => other !== cel && other.imageId === cel.imageId);
-        if (!isLinked) return { success: true, changed: false, linked: false, bounds: { ...cel.bounds } };
+        if (!isLinked) return { success: true, changed: false, ...this.wroteTo(layer, frame.frameNumber, false), linked: false, bounds: { ...cel.bounds } };
         cel.pixels = new Uint32Array(cel.pixels);
         cel.imageId = randomUUID();
         return this.finishMutation(params, {
-          changed: true, layer: layer.name, frameNumber: frame.frameNumber, linked: false,
+          changed: true, ...this.wroteTo(layer, frame.frameNumber, true), linked: false,
         }, cel.bounds, "cel", frame.frameNumber);
       }
 
@@ -2092,8 +2153,8 @@ export class MockAsepriteEngine {
 
       case "list_layer_tree": {
         const visit = (parentIndex: number | null): any[] => this.siblingsOf(parentIndex).map((layer, position) => ({
-          index: layer.index,
-          uuid: `mock-layer-${layer.index}`,
+          layerId: this.idOf(layer),
+          layerIndex: layer.index + 1,
           name: layer.name,
           stackIndex: position + 1,
           isVisible: layer.isVisible,
@@ -2113,8 +2174,7 @@ export class MockAsepriteEngine {
         const layer = this.resolveAnyLayer({ layerName: params.name });
         let parentIndex: number | null = null;
         if (params.parentGroup !== undefined) {
-          const parent = this.resolveAnyLayer({ layerName: params.parentGroup });
-          if (!parent.isGroup) throw new Error("Target parent is not a group.");
+          const parent = this.findGroup(params.parentGroup);
           let cursor: MockLayer | undefined = parent;
           while (cursor) {
             if (cursor === layer) throw new Error("Cannot move a group into itself or one of its descendants.");
@@ -2123,21 +2183,21 @@ export class MockAsepriteEngine {
           parentIndex = parent.index;
         }
         if (layer.parentIndex === parentIndex && (params.targetIndex === undefined || this.siblingsOf(parentIndex).indexOf(layer) + 1 === params.targetIndex)) {
-          return { success: true, changed: false, name: layer.name, parentGroup: params.parentGroup ?? null, bounds: { x: 0, y: 0, width: this.width, height: this.height } };
+          return { success: true, changed: false, name: layer.name, parentGroup: this.parentOf(layer)?.name ?? null, bounds: { x: 0, y: 0, width: this.width, height: this.height } };
         }
         const arrives = layer.parentIndex !== parentIndex;
         layer.parentIndex = parentIndex;
         if (params.targetIndex !== undefined) this.placeLayer(layer, params.targetIndex - 1);
         else if (arrives) this.placeLayer(layer, this.layers.length);
         return this.finishMutation(params, {
-          changed: true, name: layer.name, parentGroup: params.parentGroup ?? null,
+          changed: true, name: layer.name, parentGroup: this.parentOf(layer)?.name ?? null,
           stackIndex: this.siblingsOf(layer.parentIndex).indexOf(layer) + 1,
         }, { x: 0, y: 0, width: this.width, height: this.height }, "layers", this.activeFrameNumber, true);
       }
 
       case "ungroup_layer": {
         const group = this.resolveAnyLayer({ layerName: params.name });
-        if (!group.isGroup) throw new Error(`Layer is not a group: ${params.name}`);
+        if (!group.isGroup) throw new Error(`Layer is not a group: ${group.name}`);
         const children = this.layers.filter((layer) => layer.parentIndex === group.index);
         if (!this.layers.some((layer) => !layer.isGroup)) {
           throw this.refusal("CANNOT_DELETE_LAST_LAYER", `Cannot delete '${group.name}': the sprite would be left without any image layer.`);
@@ -2444,8 +2504,7 @@ export class MockAsepriteEngine {
         const frame = this.resolveTargetFrame(params.frameNumber);
         let parentIndex: number | null = null;
         if (params.parentGroup) {
-          const parent = this.resolveAnyLayer({ layerName: params.parentGroup });
-          if (!parent.isGroup) throw new Error("parentGroup is not a group.");
+          const parent = this.findGroup(params.parentGroup);
           parentIndex = parent.index;
         }
         const nextIndex = this.nextLayerIndex();
@@ -2463,7 +2522,7 @@ export class MockAsepriteEngine {
         });
         this.reindexLayers(this.layers.find((item) => item.index === this.activeLayerIndex));
         return this.finishMutation(params, {
-          name: layer.name, tilesetIndex: params.tilesetIndex, frameNumber: frame.frameNumber,
+          name: layer.name, tilesetIndex: params.tilesetIndex, frameNumber: frame.frameNumber, ...this.describeNewLayer(layer),
         }, { x: 0, y: 0, width: this.width, height: this.height }, "tilemaps", frame.frameNumber, true);
       }
 
@@ -2511,11 +2570,11 @@ export class MockAsepriteEngine {
             maxX = Math.max(maxX, item.x); maxY = Math.max(maxY, item.y);
           }
         }
-        if (changed === 0) return { success: true, changed: false, tilesChanged: 0, bounds: { x: 0, y: 0, width: 0, height: 0 } };
+        if (changed === 0) return { success: true, changed: false, ...this.wroteTo(layer, frame.frameNumber, false), tilesChanged: 0, bounds: { x: 0, y: 0, width: 0, height: 0 } };
         map.values = nextValues;
         if (!existingMap) this.tilemaps.set(mapKey, map);
         return this.finishMutation(params, {
-          changed: true, tilesChanged: changed, layer: layer.name, frameNumber: frame.frameNumber,
+          changed: true, tilesChanged: changed, ...this.wroteTo(layer, frame.frameNumber, true),
         }, {
           x: map.origin.x + minX * tileset.tileWidth, y: map.origin.y + minY * tileset.tileHeight,
           width: (maxX - minX + 1) * tileset.tileWidth, height: (maxY - minY + 1) * tileset.tileHeight,
@@ -2535,7 +2594,7 @@ export class MockAsepriteEngine {
             .sort((left, right) => left.frameNumber - right.frameNumber);
           const layerPath = parentPath === "" ? layer.name : `${parentPath}/${layer.name}`;
           return {
-            uuid: `mock-layer-${layer.index}`,
+            layerId: this.idOf(layer),
             name: layer.name,
             path: layerPath,
             isVisible: layer.isVisible,
@@ -2563,7 +2622,7 @@ export class MockAsepriteEngine {
           height: this.height,
           colorMode: this.colorMode,
           frames,
-          tags: this.tags.map(({ data: _data, ...tag }) => tag),
+          tags: this.listTags(),
           layers,
           totalLayers: this.layers.length,
           totalCels: this.cels.size,
@@ -2590,6 +2649,7 @@ export class MockAsepriteEngine {
             throw new Error(`Invalid afterFrame: ${params.afterFrame}`);
           }
         }
+        if (params.copyFrom !== undefined) this.resolveTargetFrame(params.copyFrom);
         const targetPos = params.afterFrame ? params.afterFrame + 1 : this.frames.length + 1;
         const durMs = params.duration ?? 100;
         const dur = durMs / 1000;
@@ -2612,6 +2672,16 @@ export class MockAsepriteEngine {
           this.frames.push(newFrame);
         }
 
+        const source = params.copyFrom >= targetPos ? params.copyFrom + 1 : params.copyFrom;
+        for (const cel of [...this.cels.values()].filter((item) => item.frameNumber === source)) {
+          this.cels.set(`${cel.layerIndex}:${targetPos}`, {
+            ...structuredCopy(cel), frameNumber: targetPos, pixels: new Uint32Array(cel.pixels), imageId: randomUUID(), ...(params.mirror ? this.mirrored(cel) : {}),
+          });
+        }
+        for (const tag of this.tags) {
+          if (tag.from >= targetPos) tag.from++;
+          if (tag.to >= targetPos || (tag.to === targetPos - 1 && !params.keepTags)) tag.to++;
+        }
         this.activeFrameNumber = targetPos;
 
         return this.finishMutation(params, {
@@ -2795,7 +2865,7 @@ export class MockAsepriteEngine {
         if (from > to) {
           throw new Error("fromFrame must be <= toFrame");
         }
-        const normalizedColor = params.color ? rgbaToHex(hexToRgba(params.color)) : undefined;
+        const normalizedColor = rgbaToHex(hexToRgba(params.color ?? "#000000FF"));
         const direction = params.direction ?? "forward";
         if (!["forward", "reverse", "pingpong", "pingpong_reverse"].includes(direction)) {
           throw new Error(`Invalid tag direction: ${direction}`);
@@ -2817,7 +2887,7 @@ export class MockAsepriteEngine {
 
       case "list_tags":
         return {
-          tags: this.tags.map(({ data: _data, ...tag }) => tag),
+          tags: this.listTags(),
         };
 
       case "update_tag": {
@@ -3026,6 +3096,21 @@ export class MockAsepriteEngine {
           width: this.width * scale,
           height: this.height * scale,
         };
+      }
+
+      case "export_file": {
+        const open = this.filename === params.filePath && this.hasActiveSprite;
+        const file = this.savedDocuments.get(params.filePath);
+        const [shown, unsavedInEditor] = [this.takeSnapshot(), open && this.savedRevision !== this.revision];
+        try {
+          if (file) this.restoreSnapshot(file);
+          const { outputPath, scale, spacing, overwrite } = params;
+          const frameNumbers = this.frames.map((_, index) => index + 1);
+          const { width, height, scale: used } = params.format === "png"
+            ? this.runCommand("export_png", { outputPath, scale, overwrite, frameNumber: 1 })
+            : this.runCommand("export_sprite_sheet", { outputPath, scale, spacing, overwrite, frameNumbers, layout: "grid", columns: Math.min(params.columns ?? frameNumbers.length, 64) });
+          return { success: true, outputPath, width, height, scale: used, frames: frameNumbers.length, unsavedInEditor };
+        } finally { this.restoreSnapshot(shown); }
       }
 
       case "export_sprite_sheet": {

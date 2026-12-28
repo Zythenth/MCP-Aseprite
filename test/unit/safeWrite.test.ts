@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { writeMockFile } from "../../src/mock/mockFiles.js";
-import { checkWrittenFile } from "../../src/security/fileIntegrity.js";
+import { checkBeforeOpening, checkWrittenFile } from "../../src/security/fileIntegrity.js";
 import { writeFilesSafely, writeTextSafely } from "../../src/security/safeWrite.js";
 
 let folder: string;
@@ -30,6 +30,26 @@ describe("files read back from the disk", () => {
     expect(() => checkWrittenFile(at("art.aseprite"), { width: 9 })).toThrow(/width 8 instead of 9/);
     expect(() => checkWrittenFile(at("art.aseprite"), { frames: 4 })).toThrow(/frames 3 instead of 4/);
     expect(() => checkWrittenFile(at("missing.png"))).toThrow(/did not create/);
+  });
+});
+
+describe("files about to be opened", () => {
+  const checked = (bytes: Buffer): void => { fs.writeFileSync(at("art.aseprite"), bytes); checkBeforeOpening(at("art.aseprite")); };
+
+  it("accepts what another program wrote with other sizes, and refuses what the editor would only read in part", () => {
+    writeMockFile(at("art.aseprite"), art);
+    const whole = fs.readFileSync(at("art.aseprite"));
+    expect(() => checked(whole)).not.toThrow();
+    const otherSizes = Buffer.concat([whole, Buffer.alloc(3)]);
+    otherSizes.writeUInt32LE(1, 0);
+    expect(() => checked(otherSizes)).not.toThrow();
+    expect(() => checked(whole.subarray(0, whole.length - 5))).toThrow(/was not opened.*Ask the user/);
+    const unknown = Buffer.concat([whole.subarray(0, 144), Buffer.from("060000000130", "hex"), whole.subarray(144)]);
+    unknown.writeUInt32LE(22, 128);
+    unknown.writeUInt16LE(1, 134);
+    expect(() => checked(unknown)).toThrow(/unknown type \(0x3001\)/);
+    fs.writeFileSync(at("photo.png"), "left to the editor");
+    expect(() => checkBeforeOpening(at("photo.png"))).not.toThrow();
   });
 });
 

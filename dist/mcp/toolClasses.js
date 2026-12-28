@@ -91,6 +91,6 @@ export const isAboutNoSprite = (name) => ABOUT_NO_SPRITE.has(name);
 /** Whether a tool changes or saves the sprite that the client has been working on. */
 export function toolNeedsDocument(name) {
     const kind = toolClass(name);
-    return (kind !== "read" && kind !== "control" && !CHOOSES_DOCUMENT.has(name) && !isAboutNoSprite(name)) || name === "undo_live_painting_stage";
+    return (kind !== "read" && kind !== "control" && !CHOOSES_DOCUMENT.has(name) && !isAboutNoSprite(name)) || name === "undo_live_painting_stage" || name === "begin_live_painting_stage";
 }
 //# sourceMappingURL=toolClasses.js.map

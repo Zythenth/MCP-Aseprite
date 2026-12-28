@@ -111,7 +111,7 @@ export const SCENARIOS: Scenario[] = [
       s("rename_layer", { oldName: "Ink", newName: "Lines" }), s("set_layer_visibility", { name: "Lines", visible: false }),
       s("set_layer_opacity", { name: "Lines", opacity: 128 }), s("set_layer_blend_mode", { layerName: "Lines", blendMode: "multiply" }),
       s("set_layer_blend_mode", { layerName: "Lines", blendMode: "multiply" }), s("select_layer", { name: "Hand" }),
-      s("move_layer", { name: "Lines", targetIndex: 0 }), s("move_layer_to_group", { name: "Lines", parentGroup: "Body" }),
+      s("move_layer", { name: "Lines", targetIndex: 1 }), s("move_layer_to_group", { name: "Lines", parentGroup: "Body" }),
       s("move_layer_to_group", { name: "Lines", parentGroup: "Body" }), s("list_layer_tree"), s("inspect_animation"), s("ungroup_layer", { name: "Arms" }), s("list_layers"),
       s("delete_layer", { name: "Hand" }), s("aseprite_status", {}, ["filename"]), s("delete_layer", { name: "missing" }), s("list_layers"),
     ],
@@ -121,6 +121,63 @@ export const SCENARIOS: Scenario[] = [
     steps: [
       canvas(), s("delete_layer", { name: "missing" }), s("delete_layer", { name: "Layer 1" }), s("create_group", { name: "All" }), s("delete_layer", { name: "Layer 1" }),
       s("move_layer_to_group", { name: "Layer 1", parentGroup: "All" }), s("delete_layer", { name: "All" }), s("create_layer", { name: "Free" }), s("delete_layer", { name: "All" }), s("list_layers"),
+    ],
+  },
+  {
+    name: "indexes and repeated names",
+    steps: [
+      canvas(), s("create_group", { name: "Body" }), s("create_layer", { name: "Ink", parentGroup: "Body" }), s("create_layer", { name: "Top" }), s("list_layers"), s("get_sprite_info"),
+      ...[1, 3, 4].map((layerIndex) => s("set_pixel", { x: layerIndex, y: 0, color: RED, layerIndex })),
+      ...[0, 2, 5].map((layerIndex) => s("set_pixel", { x: layerIndex, y: 0, color: RED, layerIndex })),
+      s("move_layer", { name: "Top", targetIndex: 1 }), s("move_layer", { name: "Top", targetIndex: 9 }), s("move_layer", { name: "Top", targetIndex: 0 }),
+      s("create_layer", { name: "Ink" }), s("set_pixel", { x: 0, y: 1, color: RED, layerName: "Ink" }), s("set_pixel", { x: 0, y: 1, color: RED }), s("rename_layer", { oldName: "Top", newName: "Body" }),
+      s("create_layer", { name: "New", parentGroup: "Body" }), s("create_layer", { name: "New", parentGroup: "Ink" }), s("delete_layer", { name: "Ink" }), s("list_layer_tree"),
+    ],
+  },
+  {
+    name: "linked cels",
+    steps: [
+      canvas(), s("create_frame"), s("create_frame"), s("set_pixel", { x: 1, y: 1, color: RED, frameNumber: 1 }),
+      s("link_cel", { sourceFrame: 1, targetFrame: 2, replaceExisting: true }), s("get_cel", { frameNumber: 2 }),
+      s("set_pixel", { x: 2, y: 1, color: RED, frameNumber: 2 }), s("set_pixel", { x: 2, y: 1, color: RED, frameNumber: 2 }), s("set_cel_position", { frameNumber: 1, dx: 1 }),
+      s("set_cel_opacity", { frameNumber: 1, opacity: 90 }), s("get_cel", { frameNumber: 2 }),
+      s("batch_animation_edits", { operations: [{ op: "set_pixels", frameNumber: 1, pixels: [{ x: 5, y: 5, color: RED }] }, { op: "set_frame_duration", frameNumber: 3, durationMs: 50 }] }),
+      s("batch_animation_edits", { operations: [{ op: "set_cel_position", frameNumber: 1, x: 0, y: 0 }] }), s("get_cel", { frameNumber: 2 }),
+      s("batch_animation_edits", { operations: [1, 2].map((frameNumber) => ({ op: "set_pixels", frameNumber, pixels: [{ x: 6, y: frameNumber, color: RED }] })) }),
+      s("unlink_cel", { frameNumber: 2 }), s("set_pixel", { x: 7, y: 1, color: RED, frameNumber: 2 }), s("inspect_animation"),
+    ],
+  },
+  {
+    name: "tags around new frames",
+    steps: [
+      canvas(), s("create_frame"), s("create_frame"), s("create_frame"), s("set_pixel", { x: 1, y: 1, color: RED, frameNumber: 2 }), s("set_cel_opacity", { frameNumber: 2, opacity: 77 }),
+      s("create_tag", { name: "a", fromFrame: 1, toFrame: 2 }), s("create_tag", { name: "b", fromFrame: 3, toFrame: 4 }), s("create_tag", { name: "all", fromFrame: 1, toFrame: 4 }),
+      s("create_frame", { afterFrame: 2 }), s("list_tags"), s("create_frame", { afterFrame: 3, keepTags: true, copyFrom: 2 }), s("list_tags"), s("get_cel", { frameNumber: 4 }),
+      s("create_frame", { keepTags: true, copyFrom: 4, duration: 70 }), s("list_tags"), s("create_frame"), s("list_tags"), s("create_frame", { copyFrom: 99 }), s("create_frame", { copyFrom: 2, mirror: true }), s("get_pixel_grid"), s("inspect_animation"), s("undo"),
+      s("undo"), s("undo"), s("list_tags"),
+    ],
+  },
+  {
+    name: "several commands as one",
+    steps: [
+      canvas(), s("set_pixel", { x: 0, y: 0, color: RED }),
+      s("run_together", { label: "test", steps: [
+        { command: "create_frame", params: { copyFrom: 1 } }, { command: "create_layer", params: { name: "Top" } },
+        { command: "set_pixel", params: { layerName: "Top", frameNumber: 2, x: 3, y: 3, color: RED } }, { command: "create_tag", params: { name: "t", fromFrame: 1, toFrame: 2 } },
+      ] }, ["results"]),
+      s("inspect_animation"), s("get_pixel_grid", { layerName: "Top", frameNumber: 2 }), s("get_changes_since", { documentId: "@SPRITE@", sinceRevision: 2 }), s("undo"), s("inspect_animation"), s("redo"), s("inspect_animation"),
+      s("run_together", { label: "fails", steps: [{ command: "create_frame", params: {} }, { command: "set_pixel", params: { x: 5, y: 5, color: RED } }, { command: "set_pixel", params: { layerName: "missing", x: 0, y: 0, color: RED } }] }),
+      s("inspect_animation"), s("get_pixel_grid"), s("undo"), s("inspect_animation"),
+      s("run_together", { label: "no", steps: [{ command: "undo", params: {} }] }), s("run_together", { label: "no", steps: [{ command: "save_sprite_copy", params: { filePath: "@DIR@/no.aseprite" } }] }),
+      s("run_together", { label: "no", steps: [] }), s("run_together", { label: "no", steps: [{ command: "create_layer", params: { colour: 1 } }] }),
+      s("reserve_document", { seconds: 5, reason: "test" }), s("set_pixel", { x: 1, y: 0, color: RED }), s("release_document"), s("release_document"), s("reserve_document", { seconds: 0, reason: "test" }),
+    ],
+  },
+  {
+    name: "the user while several commands run",
+    steps: [
+      canvas(), s("create_frame"), s("create_layer", { name: "Top" }), s("select_frame", { frameNumber: 2 }), s("select_layer", { name: "Top" }),
+      s("run_together", { label: "test", steps: [{ command: "create_frame", params: { afterFrame: 1 } }, { command: "create_frame", params: { afterFrame: 3 } }, { command: "create_layer", params: { name: "New" } }] }, ["results"]), s("aseprite_status"),
     ],
   },
   {
@@ -232,12 +289,13 @@ export const SCENARIOS: Scenario[] = [
       s("create_frame", {}), s("export_sprite_sheet", { outputPath: "@DIR@/sheet.png", fromFrame: 1, toFrame: 2 }),
       s("export_sprite_sheet", { outputPath: "@DIR@/grid.png", frameNumbers: [1, 2, 1], layout: "grid", columns: 2, spacing: 1 }),
       s("render_animation_gif", { frameNumbers: [1, 2], scale: 2 }, ["gifBase64", "sizeBytes", "outputPath"]), s("open_sprite", { filePath: "@DIR@/again.aseprite" }, ["filename"]), s("open_sprite", { filePath: "@DIR@/again.aseprite" }), s("select_document", { documentId: "@SPRITE@" }), s("select_document", { documentId: "another" }), s("aseprite_status", {}, ["filename"]),
+      s("export_file", { filePath: "@DIR@/copy.aseprite", outputPath: "@DIR@/copy.png", format: "png", scale: 3 }, ["unsavedInEditor"]), s("export_file", { filePath: "@DIR@/again.aseprite", outputPath: "@DIR@/copy.png", format: "spritesheet" }),
+      s("set_pixel", { x: 2, y: 2, color: RED, frameNumber: 1 }), s("export_file", { filePath: "@DIR@/again.aseprite", outputPath: "@DIR@/copy.png", format: "spritesheet", overwrite: true }), s("aseprite_status", {}, ["filename"]),
     ],
   },
 ];
 
 /** Commands with a reason not to run in the shared scenarios. */
 export const OUTSIDE_SCENARIOS: Record<string, string> = {
-  link_cel: "depends on the timeline window, which the simulated editor does not have; test/real/layers.real.test.ts covers it",
   show_human_approval: "waits for a person; only the simulated editor covers it so far",
 };

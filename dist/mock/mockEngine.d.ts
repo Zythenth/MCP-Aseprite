@@ -31,7 +31,10 @@ export interface MockCel {
     data?: string;
 }
 export interface MockLayer {
+    /** Position from the bottom, from 0. Commands count from 1. */
     index: number;
+    /** Given as soon as the layer is in the sprite. */
+    uuid?: string;
     name: string;
     isVisible: boolean;
     isEditable: boolean;
@@ -153,6 +156,8 @@ export declare class MockAsepriteEngine {
     /** Colors that the running command could not write as asked, in the color mode of the sprite. */
     private approximatedColors;
     private snapshotBefore;
+    private client;
+    private reservation;
     private savedDocuments;
     constructor(width?: number, height?: number);
     reset(width?: number, height?: number): void;
@@ -183,6 +188,7 @@ export declare class MockAsepriteEngine {
     private refuseExistingFile;
     private writeFile;
     private sheet;
+    private mirrored;
     private keepSavedCopy;
     private restoreSnapshot;
     getCompositeBuffer(frameNumber?: number): Uint32Array;
@@ -198,14 +204,28 @@ export declare class MockAsepriteEngine {
     private requirePixelLayer;
     private resolvePixelLayer;
     resolveTargetFrame(rawFrame: any): MockFrame;
+    /** By name, or by the identifier that every reading gives. */
+    private findLayer;
+    private findGroup;
+    private idOf;
+    private sharesName;
+    /** In the order of the editor: by the first frame, and the longer ones first. */
+    private listTags;
+    private describeNewLayer;
+    /** The cel and the ones linked to it. */
+    private linkedCels;
+    /** Frames that show the same linked cel, so that they changed too. */
+    private linkedFrames;
+    private wroteTo;
     resolveAnyLayer(params: Record<string, any>, nameKey?: string, indexKey?: string): MockLayer;
     private refusal;
     private recordChange;
     private finishMutation;
     private selectionBounds;
     getStatus(): AsepriteStatusResult;
+    clientLeft(client: string): void;
     /** The same refusals that the bridge gives before running a command that comes from a server. */
-    requireDocument(command: string, params: Record<string, any>, wanted?: BridgeDocumentRef): void;
+    requireDocument(command: string, params: Record<string, any>, wanted?: BridgeDocumentRef, client?: string): void;
     /** Runs a command that comes from a server, on the layer and the frame that the server knows as the active ones. */
     runFor(command: string, params: Record<string, any>, wanted?: BridgeDocumentRef): any;
     executeCommand(command: string, params: Record<string, any>): any;

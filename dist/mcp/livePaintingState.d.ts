@@ -1,5 +1,5 @@
-import type { BridgeState } from "../bridge/state.js";
 import type { ImageBuffer } from "../image/png.js";
+import { type KnownLayer } from "./knownLayer.js";
 export declare const LIVE_PAINTING_STAGES: readonly ["sketch", "blocks", "silhouette", "line", "base_colors", "shadows", "details", "polish"];
 export type LivePaintingStageName = (typeof LIVE_PAINTING_STAGES)[number];
 export type LivePaintingSpeed = "slow" | "normal" | "fast";
@@ -12,7 +12,7 @@ export interface LivePaintingSnapshot {
     description?: string;
     comment?: string;
     frameNumber: number;
-    layerName?: string;
+    layer?: KnownLayer;
     revision: number;
     capturedAt: string;
     image: ImageBuffer;
@@ -25,12 +25,13 @@ export interface LivePaintingStage {
     startedAt: string;
     completedAt?: string;
     mutationTool?: string;
+    /** False when the undo history of the editor no longer has this stage. */
+    canUndo?: boolean;
     snapshotId?: string;
 }
 export interface LivePaintingRun {
     id: string;
     title: string;
-    sessionId: string;
     spriteIdentifier: string;
     createdRevision: number;
     status: LivePaintingStatus;
@@ -40,6 +41,8 @@ export interface LivePaintingRun {
     stages: LivePaintingStage[];
     activeStage: LivePaintingStage | null;
     createdAt: string;
+    /** When the sprite was opened again, after being closed in the middle. */
+    reopenedAt?: string;
     cancelledAt?: string;
     completedAt?: string;
 }
@@ -57,17 +60,25 @@ export interface LivePaintingSummary {
     activeStage: LivePaintingStage | null;
     nextStage: LivePaintingStageName | null;
     snapshotCount: number;
-    sessionId: string;
     spriteIdentifier: string;
 }
 export declare class LivePaintingState {
+    private readonly elsewhere;
     private run;
     private snapshots;
-    constructor(state: BridgeState);
+    /** `elsewhere` tells about a process that waits in another sprite. */
+    constructor(elsewhere?: () => string);
     clear(): void;
+    isEmpty(): boolean;
+    snapshot(): unknown;
+    restore(data: any): void;
+    /** The sprite was closed and opened again: what was not saved and its undo history are gone. */
+    documentReopened(): void;
+    /** Title of the process, unless there is none or it ended. */
+    unfinishedTitle(): string | undefined;
+    lastSnapshot(): LivePaintingSnapshot | undefined;
     start(input: {
         title: string;
-        sessionId: string;
         spriteIdentifier: string;
         revision: number;
         speed: LivePaintingSpeed;

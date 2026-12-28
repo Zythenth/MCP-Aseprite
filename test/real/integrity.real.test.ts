@@ -325,6 +325,16 @@ describe.skipIf(!hasRealEditor)("artwork integrity in the real editor", () => {
     expect((await editor.sprite()).filename).toBe(active);
   });
 
+  it("a damaged sprite is refused before the editor opens a window about it", async () => {
+    const [whole, cut] = ["whole.aseprite", "cut.aseprite"].map((name) => path.join(editor.workspace, name));
+    await editor.lua(`app.sprite:saveCopyAs(${JSON.stringify(whole)}) return ""`);
+    fs.writeFileSync(cut, fs.readFileSync(whole).subarray(0, -40));
+    const refused = await editor.call("open_sprite", { filePath: cut });
+    expect(refused.json.error).toContain("damaged");
+    expect(refused.ms).toBeLessThan(1000);
+    expect(await editor.ok("open_sprite", { filePath: whole })).toMatchObject({ filename: whole });
+  });
+
   it("a new sprite explains how to be saved, and one opened through a link saves its real file", async () => {
     expect((await editor.call("save_sprite")).json.error).toMatch(/never saved.*save_project/);
     const file = path.join(editor.workspace, "linked.aseprite");

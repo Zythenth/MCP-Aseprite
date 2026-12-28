@@ -28,10 +28,8 @@ import { registerBatchExportTools } from "./tools/batchExport.js";
 import { registerLivePaintingTools } from "./tools/livePainting.js";
 import { registerDirectionalActionTools } from "./tools/directionalActions.js";
 import { registerLibraryTools } from "./tools/library.js";
-import { ReviewState } from "./reviewState.js";
-import { AnimationWorkflowState } from "./animationWorkflowState.js";
+import { DocumentWork, workFolder } from "./documentWork.js";
 import { ApprovalState } from "./approvalState.js";
-import { LivePaintingState } from "./livePaintingState.js";
 import { DocumentSession } from "./documentSession.js";
 import { createPolicyToolRegistrar } from "./toolPolicy.js";
 import type { Toolset } from "../config.js";
@@ -43,15 +41,15 @@ import { logger } from "../logger.js";
 export function createMcpServer(
   dispatcher?: CommandDispatcher,
   stateTracker?: BridgeState,
-  options: { readOnly?: boolean; toolsets?: Toolset[] } = {}
+  options: { readOnly?: boolean; toolsets?: Toolset[]; workFolder?: string | null } = {}
 ): McpServer {
   const documents = new DocumentSession(dispatcher || new CommandDispatcher());
   const activeDispatcher = documents.dispatcher;
   const activeStateTracker = stateTracker || new BridgeState();
-  const reviewState = new ReviewState();
-  const workflowState = new AnimationWorkflowState(activeStateTracker);
+  const work = new DocumentWork(activeStateTracker, options.workFolder === undefined ? workFolder() : options.workFolder, () => documents.documentOfCall);
+  const { reviews: reviewState, workflow: workflowState, livePainting: livePaintingState } = work;
+  const others = () => ({ suspended: work.suspended(), notKept: work.problem() });
   const approvalState = new ApprovalState();
-  const livePaintingState = new LivePaintingState(activeStateTracker);
   const readOnly = options.readOnly ?? config.readOnly;
   const enabledToolsets = new Set(options.toolsets ?? [...config.toolsets]);
 
@@ -68,14 +66,14 @@ export function createMcpServer(
       instructions: PIXEL_ART_WORKFLOW_INSTRUCTIONS,
     }
   );
-  const toolRegistrar = createPolicyToolRegistrar(server, readOnly, livePaintingState, documents);
+  const toolRegistrar = createPolicyToolRegistrar(server, readOnly, work, documents);
 
   // Register Core and Specialized Tools
   registerStatusTool(toolRegistrar, activeDispatcher, activeStateTracker);
   if (enabledToolsets.has("visual")) registerVisualTools(toolRegistrar, activeDispatcher);
   if (enabledToolsets.has("editing")) {
     registerEditingTools(toolRegistrar, activeDispatcher);
-    registerLivePaintingTools(toolRegistrar, activeDispatcher, activeStateTracker, livePaintingState);
+    registerLivePaintingTools(toolRegistrar, activeDispatcher, activeStateTracker, livePaintingState, others);
   }
   if (enabledToolsets.has("files")) registerFileTools(toolRegistrar, activeDispatcher, activeStateTracker, workflowState, approvalState);
   if (enabledToolsets.has("files")) registerEngineExportTools(toolRegistrar, activeDispatcher, activeStateTracker);
@@ -91,12 +89,12 @@ export function createMcpServer(
   if (enabledToolsets.has("animation")) {
     registerAnimationInspectionTools(toolRegistrar, activeDispatcher, activeStateTracker, workflowState);
     registerBatchTools(toolRegistrar, activeDispatcher, activeStateTracker);
-    registerWorkflowTools(toolRegistrar, activeDispatcher, activeStateTracker, workflowState);
+    registerWorkflowTools(toolRegistrar, activeDispatcher, activeStateTracker, workflowState, others);
     registerPixelMotionTools(toolRegistrar, activeDispatcher, activeStateTracker);
     registerApprovalTools(toolRegistrar, activeDispatcher, activeStateTracker, approvalState);
     registerDirectionalActionTools(toolRegistrar, activeDispatcher, activeStateTracker);
   }
-  if (enabledToolsets.has("pixel-art")) registerPixelArtTools(toolRegistrar, activeDispatcher, activeStateTracker, reviewState);
+  if (enabledToolsets.has("pixel-art")) registerPixelArtTools(toolRegistrar, activeDispatcher, reviewState);
   if (enabledToolsets.has("library")) registerLibraryTools(toolRegistrar, activeDispatcher);
   if (enabledToolsets.has("review")) registerReviewTools(toolRegistrar, activeDispatcher, activeStateTracker, reviewState);
 

@@ -1,8 +1,11 @@
 import { z } from "zod";
+import { layerName } from "../parameters.js";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CommandDispatcher } from "../../bridge/dispatcher.js";
 import type { BridgeState } from "../../bridge/state.js";
-import { composeFilmstrip } from "../../image/animation.js";
+import { findLayer, type KnownLayer } from "../knownLayer.js";
+import type { SuspendedWork } from "../documentWork.js";
+import { compareFrames, composeFilmstrip } from "../../image/animation.js";
 import { decodeBridgeCanvas } from "../../image/bridgeCanvas.js";
 import { encodeRgbaToPngBase64 } from "../../image/png.js";
 import {
@@ -16,12 +19,11 @@ import { bridgeToolError, confirmationError } from "./common.js";
 const stageSchema = z.enum(LIVE_PAINTING_STAGES);
 const speedSchema = z.enum(["slow", "normal", "fast"]);
 
-function requireConnectedSprite(state: BridgeState): { sessionId: string; spriteIdentifier: string } {
+function requireConnectedSprite(state: BridgeState): { spriteIdentifier: string } {
   if (!state.isConnected()) throw new Error("A connected Aseprite bridge session is required for live painting.");
-  const sessionId = state.getSessionId();
   const sprite = state.getActiveSprite();
-  if (!sessionId || !sprite?.filename) throw new Error("An active Aseprite sprite is required for live painting.");
-  return { sessionId, spriteIdentifier: sprite.filename };
+  if (!sprite?.filename) throw new Error("An active Aseprite sprite is required for live painting.");
+  return { spriteIdentifier: sprite.filename };
 }
 
 async function refreshStatus(dispatcher: CommandDispatcher, state: BridgeState): Promise<void> {
@@ -37,18 +39,25 @@ async function captureCanvas(dispatcher: CommandDispatcher, state: BridgeState, 
   const result = await dispatcher.send<any>("get_canvas", { frameNumber: frameNumber, layerName }, 10_000);
   return {
     frameNumber: result.frameNumber,
-    layerName,
+    layer: result.layer as KnownLayer | undefined,
     revision: typeof result.revision === "number" ? result.revision : state.getRevision(),
     image: decodeBridgeCanvas(result),
   };
 }
 
+/** Of silence. Each change renews it. */
+const STAGE_SECONDS = 120;
+
 export function registerLivePaintingTools(
   server: McpServer,
   dispatcher: CommandDispatcher,
   state: BridgeState,
-  livePainting: LivePaintingState
+  livePainting: LivePaintingState,
+  others: () => { suspended: SuspendedWork[]; notKept?: string } = () => ({ suspended: [] })
 ): void {
+  /** The reservation also ends by itself, so a failure here changes nothing for this tool. */
+  const release = async (): Promise<void> => { await dispatcher.send("release_document", {}, 5_000).catch(() => undefined); };
+
   server.tool(
     "start_live_painting",
     "Starts an observable live pixel-art process. It captures the initial canvas, then only one atomic Aseprite mutation is allowed per declared stage so each completed stage can be safely undone and reviewed.",
@@ -58,7 +67,7 @@ export function registerLivePaintingTools(
       commentaryMode: z.boolean().optional().default(false).describe("Require a short explanation for every stage"),
       stages: z.array(stageSchema).min(1).max(LIVE_PAINTING_STAGES.length).optional().default([...LIVE_PAINTING_STAGES]),
       frameNumber: z.number().int().positive().optional().describe("Frame captured as the initial visual state"),
-      layerName: z.string().min(1).max(256).optional().describe("Optional isolated layer for the initial visual state"),
+      layerName: layerName().optional(),
     },
     async (params) => {
       try {
@@ -74,6 +83,8 @@ export function registerLivePaintingTools(
           stageOrder: params.stages as LivePaintingStageName[],
           initialSnapshot: initial,
         });
+        // The stage that was open in the process before this one will not be completed.
+        await release();
         const snapshot = livePainting.getReplayImages()[0];
         return {
           content: [
@@ -91,7 +102,7 @@ export function registerLivePaintingTools(
     "get_live_painting_status",
     "Returns live painting controls, current stage, next stage, and the recommended delay for the selected speed.",
     {},
-    async () => textResult({ active: Boolean(livePainting.getSummary()), livePainting: livePainting.getSummary() })
+    async () => textResult({ active: Boolean(livePainting.getSummary()), livePainting: livePainting.getSummary(), ...others() })
   );
 
   server.tool(
@@ -104,9 +115,12 @@ export function registerLivePaintingTools(
     },
     async (params) => {
       try {
+        // Until the stage ends, or this server does, nobody else changes the sprite.
+        await dispatcher.send("reserve_document", { seconds: STAGE_SECONDS, reason: `painting stage '${params.stage}'` }, 5_000);
         const stage = livePainting.beginStage({ name: params.stage, description: params.description, comment: params.comment });
         return textResult({ success: true, stage, recommendedDelayMs: livePainting.getSummary()!.recommendedDelayMs });
       } catch (error) {
+        if (!livePainting.getSummary()?.activeStage) await release();
         return bridgeToolError(error);
       }
     }
@@ -117,12 +131,13 @@ export function registerLivePaintingTools(
     "Captures the current Aseprite canvas as a PNG snapshot after the active stage. The returned image is the visual proof for this stage.",
     {
       frameNumber: z.number().int().positive().optional(),
-      layerName: z.string().min(1).max(256).optional(),
+      layerName: layerName().optional(),
     },
     async (params) => {
       try {
         const captured = await captureCanvas(dispatcher, state, params.frameNumber, params.layerName);
         const stage = livePainting.completeStage(captured);
+        await release();
         const snapshot = livePainting.getSnapshot(stage.snapshotId!);
         if (!snapshot) throw new Error("Live painting snapshot was not retained.");
         return {
@@ -142,18 +157,31 @@ export function registerLivePaintingTools(
     "Pauses a live painting process. While paused, all Aseprite mutations are blocked until it is continued or cancelled.",
     {},
     async () => {
-      try { return textResult({ success: true, livePainting: livePainting.pause() }); }
+      try {
+        const summary = livePainting.pause();
+        await release();
+        return textResult({ success: true, livePainting: summary });
+      }
       catch (error) { return bridgeToolError(error); }
     }
   );
 
   server.tool(
     "continue_live_painting",
-    "Continues a paused live painting process.",
+    "Continues a paused live painting process, and says whether the sprite is still as in the last snapshot.",
     {},
     async () => {
-      try { return textResult({ success: true, livePainting: livePainting.continue() }); }
-      catch (error) { return bridgeToolError(error); }
+      try {
+        const last = livePainting.lastSnapshot();
+        const layer = last?.layer && await findLayer(dispatcher, last.layer);
+        const now = last && await captureCanvas(dispatcher, state, last.frameNumber, layer?.layerId);
+        const summary = livePainting.continue();
+        const matchesLastSnapshot = !last || !now || (now.image.width === last.image.width && now.image.height === last.image.height && compareFrames(last.image, now.image, 0).changedPixels === 0);
+        return textResult({
+          success: true, livePainting: summary, matchesLastSnapshot,
+          ...(matchesLastSnapshot ? {} : { warnings: ["The sprite is not as in the last snapshot: it was changed, or closed without saving. Look at it before the next stage."] }),
+        });
+      } catch (error) { return bridgeToolError(error); }
     }
   );
 
@@ -173,7 +201,11 @@ export function registerLivePaintingTools(
     { confirm: z.boolean() },
     async (params) => {
       if (!params.confirm) return confirmationError("cancel_live_painting");
-      try { return textResult({ success: true, artworkRetained: true, livePainting: livePainting.cancel() }); }
+      try {
+        const summary = livePainting.cancel();
+        await release();
+        return textResult({ success: true, artworkRetained: true, livePainting: summary });
+      }
       catch (error) { return bridgeToolError(error); }
     }
   );

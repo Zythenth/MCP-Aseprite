@@ -7,11 +7,11 @@ export interface HumanApproval {
   decision: ApprovalDecision;
   feedback: string;
   revision: number;
-  sessionId: string | null;
+  documentId: string | null;
   approvedAt: string;
 }
 
-/** In-memory approval receipts. A receipt is valid only for the reviewed document revision. */
+/** In-memory approval receipts. A receipt is valid only for the document and the revision that were reviewed. */
 export class ApprovalState {
   private readonly approvals = new Map<string, HumanApproval>();
 
@@ -25,12 +25,12 @@ export class ApprovalState {
     return receipt;
   }
 
-  public validate(approvalId: string | undefined, sessionId: string | null, revision: number): HumanApproval {
+  public validate(approvalId: string | undefined, documentId: string | null, revision: number): HumanApproval {
     if (!approvalId) throw new Error("Final export requires humanApprovalId from request_human_approval.");
     const receipt = this.approvals.get(approvalId);
     if (!receipt) throw new Error("humanApprovalId is unknown in this MCP session.");
     if (receipt.decision !== "approved") throw new Error(`Final export blocked by human decision: ${receipt.decision}.`);
-    if (receipt.sessionId !== sessionId || receipt.revision !== revision) {
+    if (receipt.documentId !== documentId || receipt.revision !== revision) {
       throw new Error("Human approval is stale because the Aseprite document or revision changed; request approval again.");
     }
     return receipt;

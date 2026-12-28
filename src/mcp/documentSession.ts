@@ -72,6 +72,11 @@ export class DocumentSession {
     return revision === undefined ? null : { ...seen, id, revision };
   }
 
+  /** The sprite that the running tool is about, once it read or changed something. */
+  public get documentOfCall(): string | null {
+    return this.calls.getStore()?.document?.id ?? null;
+  }
+
   public get lastDocumentId(): string | null {
     return this.last;
   }

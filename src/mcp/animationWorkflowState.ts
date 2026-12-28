@@ -1,11 +1,10 @@
 /**
  * src/mcp/animationWorkflowState.ts
- * In-memory typed and bounded animation workflow state tied to BridgeState
- * session, active sprite, and revision tracking.
+ * Animation workflow of one sprite: references, plan, key poses, reviews and the evidence that
+ * each of them rests on, which is only good for the revision it was taken from.
  */
 
 import { randomUUID } from "node:crypto";
-import type { BridgeState } from "../bridge/state.js";
 import { parseHexColor, rgbaToHex } from "../image/pixelArt.js";
 
 export const ANIMATION_WORKFLOW_22_CATEGORIES = [
@@ -270,7 +269,6 @@ export interface LoadedReferenceEvidence {
   transparency: TransparencySummary;
   observedPalette: string[];
   palette?: Record<string, unknown>;
-  sessionId: string;
   recordedAt: string;
 }
 
@@ -357,72 +355,53 @@ export const MAX_REGISTERED_TEMPORAL_ANALYSES = 32;
 
 export class AnimationWorkflowState {
   private activeWorkflow: AnimationWorkflowData | null = null;
-  private currentSessionId: string | null = null;
-  /** The sprite that everything here is about, whatever name its file gets. */
-  private currentDocumentId: string | null = null;
-  private currentRevision: number = 1;
   private registeredPreviews = new Map<string, PreviewEvidence>();
   private loadedReferences = new Map<string, LoadedReferenceEvidence>();
   private registeredTemporalAnalyses = new Map<string, TemporalAnalysisEvidence>();
 
-  constructor(stateTracker?: BridgeState) {
-    if (stateTracker) {
-      this.attachToStateTracker(stateTracker);
-    }
-  }
+  /** `elsewhere` tells about a workflow that waits in another sprite. */
+  constructor(
+    private readonly document: { getRevision(): number } = { getRevision: () => 1 },
+    private readonly elsewhere: () => string = () => ""
+  ) {}
 
-  public attachToStateTracker(stateTracker: BridgeState): void {
-    this.currentSessionId = stateTracker.getSessionId();
-    this.currentDocumentId = stateTracker.getDocumentId();
-    this.currentRevision = stateTracker.getRevision();
-
-    stateTracker.on("connection_change", (data: { connected: boolean }) => {
-      if (!data.connected) {
-        this.clearWorkflow("Bridge disconnected");
-      }
-    });
-
-    stateTracker.on("hello", (data: { sessionId: string; revision: number }) => {
-      if (this.currentSessionId && this.currentSessionId !== data.sessionId) {
-        this.clearWorkflow("Session changed");
-      }
-      this.currentSessionId = data.sessionId;
-      this.currentRevision = data.revision;
-    });
-
-    stateTracker.on("sprite_change", () => {
-      // Invalidate even if filename matches
-      this.clearWorkflow("Sprite changed");
-      this.currentDocumentId = stateTracker.getDocumentId();
-    });
-
-    stateTracker.on("revision_change", (data: { revision: number }) => {
-      this.currentRevision = data.revision;
-    });
-
-    stateTracker.on("sync_change", (data: { sessionId: string; revision: number }) => {
-      this.currentRevision = data.revision;
-    });
-  }
-
-  public setContext(sessionId: string | null, documentId: string | null, revision: number): void {
-    if (this.currentSessionId && sessionId && this.currentSessionId !== sessionId) {
-      this.clearWorkflow("Session changed");
-    }
-    if (this.currentDocumentId && documentId && this.currentDocumentId !== documentId) {
-      this.clearWorkflow("Sprite changed");
-    }
-    this.currentSessionId = sessionId;
-    this.currentDocumentId = documentId;
-    this.currentRevision = revision;
+  private get currentRevision(): number {
+    return this.document.getRevision();
   }
 
   public getRevision(): number {
     return this.currentRevision;
   }
 
-  public getSessionId(): string | null {
-    return this.currentSessionId;
+  public isEmpty(): boolean {
+    return this.activeWorkflow === null && this.registeredPreviews.size + this.loadedReferences.size + this.registeredTemporalAnalyses.size === 0;
+  }
+
+  public snapshot(): unknown {
+    return {
+      activeWorkflow: this.activeWorkflow, registeredPreviews: this.registeredPreviews,
+      loadedReferences: this.loadedReferences, registeredTemporalAnalyses: this.registeredTemporalAnalyses,
+    };
+  }
+
+  public restore(data: any): void {
+    const maps = [data?.registeredPreviews, data?.loadedReferences, data?.registeredTemporalAnalyses];
+    if (!maps.every((map) => map instanceof Map) || (data.activeWorkflow !== null && !data.activeWorkflow?.workflowId)) throw new Error("the animation workflow is damaged");
+    this.activeWorkflow = data.activeWorkflow;
+    this.registeredPreviews = data.registeredPreviews;
+    this.loadedReferences = data.loadedReferences;
+    this.registeredTemporalAnalyses = data.registeredTemporalAnalyses;
+  }
+
+  /** The sprite was closed and opened again. Its revisions are others now, so the evidence taken from them is void. */
+  public documentReopened(): void {
+    this.registeredPreviews.clear();
+    this.registeredTemporalAnalyses.clear();
+    if (!this.activeWorkflow) return;
+    this.activeWorkflow.createdRevision = this.currentRevision;
+    this.activeWorkflow.keyPoseReview = undefined;
+    this.activeWorkflow.selfReview = undefined;
+    this.activeWorkflow.qaSubmissions = [];
   }
 
   public clearWorkflow(_reason?: string): void {
@@ -570,7 +549,7 @@ export class AnimationWorkflowState {
 
   public recordReferenceAnalysis(analysis: Omit<ReferenceAnalysis, "recordedAt">): ReferenceAnalysis {
     if (!this.activeWorkflow) {
-      throw new Error("No active animation workflow. Call create_animation_workflow first.");
+      throw new Error(`No active animation workflow. Call create_animation_workflow first.${this.elsewhere()}`);
     }
 
     const ref = this.getLoadedReference(analysis.hash) || this.getLoadedReference(analysis.referenceIdOuPath);
@@ -578,10 +557,6 @@ export class AnimationWorkflowState {
       throw new Error(
         `Cannot record reference analysis: no loaded reference matches hash '${analysis.hash}' or identifier '${analysis.referenceIdOuPath}' in the current session. Use load_reference_image first.`
       );
-    }
-
-    if (ref.sessionId !== this.currentSessionId) {
-      throw new Error("Loaded reference does not belong to the current session.");
     }
 
     if (analysis.hash !== ref.hash) {
@@ -631,7 +606,7 @@ export class AnimationWorkflowState {
 
   public recordPlan(plan: Omit<AnimationPlan, "recordedAt">): AnimationPlan {
     if (!this.activeWorkflow) {
-      throw new Error("No active animation workflow. Call create_animation_workflow first.");
+      throw new Error(`No active animation workflow. Call create_animation_workflow first.${this.elsewhere()}`);
     }
 
     // Coherence validations
@@ -744,7 +719,7 @@ export class AnimationWorkflowState {
     description?: string;
   }): KeyPoseMark {
     if (!this.activeWorkflow) {
-      throw new Error("No active animation workflow. Call create_animation_workflow first.");
+      throw new Error(`No active animation workflow. Call create_animation_workflow first.${this.elsewhere()}`);
     }
     if (!this.activeWorkflow.plan) {
       throw new Error("Cannot mark key pose without a recorded animation plan.");
@@ -798,7 +773,7 @@ export class AnimationWorkflowState {
     findings?: FindingInput[];
   }): KeyPoseReview {
     if (!this.activeWorkflow) {
-      throw new Error("No active animation workflow. Call create_animation_workflow first.");
+      throw new Error(`No active animation workflow. Call create_animation_workflow first.${this.elsewhere()}`);
     }
     if (!this.activeWorkflow.plan || this.activeWorkflow.plan.keyPoses.length === 0) {
       throw new Error("Cannot review key poses without a recorded animation plan containing planned poses.");
@@ -871,7 +846,7 @@ export class AnimationWorkflowState {
     findings?: FindingInput[];
   }): SelfReviewRecord {
     if (!this.activeWorkflow) {
-      throw new Error("No active animation workflow. Call create_animation_workflow first.");
+      throw new Error(`No active animation workflow. Call create_animation_workflow first.${this.elsewhere()}`);
     }
 
     if (params.revision !== this.currentRevision) {
@@ -939,7 +914,7 @@ export class AnimationWorkflowState {
   public validateAndAddFindingsBatch(findings?: FindingInput[]): AnimationFinding[] {
     if (!findings || findings.length === 0) return [];
     if (!this.activeWorkflow) {
-      throw new Error("No active animation workflow. Call create_animation_workflow first.");
+      throw new Error(`No active animation workflow. Call create_animation_workflow first.${this.elsewhere()}`);
     }
 
     const totalAfter = this.activeWorkflow.findings.size + findings.length;
@@ -984,7 +959,7 @@ export class AnimationWorkflowState {
 
   public addFinding(findingInput: FindingInput): AnimationFinding {
     if (!this.activeWorkflow) {
-      throw new Error("No active animation workflow. Call create_animation_workflow first.");
+      throw new Error(`No active animation workflow. Call create_animation_workflow first.${this.elsewhere()}`);
     }
     if (this.activeWorkflow.findings.has(findingInput.id)) {
       throw new Error(`Finding with ID '${findingInput.id}' already exists.`);
@@ -1006,7 +981,7 @@ export class AnimationWorkflowState {
 
   public resolveFinding(findingId: string, resolution: { status: "resolved" | "accepted"; reason: string }): AnimationFinding {
     if (!this.activeWorkflow) {
-      throw new Error("No active animation workflow. Call create_animation_workflow first.");
+      throw new Error(`No active animation workflow. Call create_animation_workflow first.${this.elsewhere()}`);
     }
     const finding = this.activeWorkflow.findings.get(findingId);
     if (!finding) {
@@ -1040,7 +1015,7 @@ export class AnimationWorkflowState {
     findings?: FindingInput[];
   }): AnimationQaRecord {
     if (!this.activeWorkflow) {
-      throw new Error("No active animation workflow. Call create_animation_workflow first.");
+      throw new Error(`No active animation workflow. Call create_animation_workflow first.${this.elsewhere()}`);
     }
 
     if (params.revision !== this.currentRevision) {

@@ -3,11 +3,11 @@ import { z } from "zod";
 import type { CommandDispatcher } from "../../bridge/dispatcher.js";
 import type { BridgeState } from "../../bridge/state.js";
 import { bridgeToolError, bridgeToolResult, confirmationError, requireBridgeCapability } from "./common.js";
-import { hexColor } from "../parameters.js";
+import { hexColor, layerName, layerIndex } from "../parameters.js";
 
 const layerSelector = {
-  layerName: z.string().min(1).max(128).optional().describe("Target layer name; mutually exclusive with layerIndex"),
-  layerIndex: z.number().int().min(0).optional().describe("Target flattened layer index; mutually exclusive with layerName"),
+  layerName: layerName().optional(),
+  layerIndex: layerIndex().optional(),
 };
 
 const frameSelector = {
@@ -72,11 +72,11 @@ export function registerCelTools(server: McpServer, dispatcher: CommandDispatche
   });
 
   server.tool("link_cel", "Creates a target cel in the same image layer that shares image data with a source cel.", {
-    sourceLayerName: z.string().min(1).max(128).optional(),
-    sourceLayerIndex: z.number().int().min(0).optional(),
+    sourceLayerName: layerName("Source layer").optional(),
+    sourceLayerIndex: layerIndex("Source layer").optional(),
     sourceFrame: z.number().int().positive(),
-    targetLayerName: z.string().min(1).max(128).optional(),
-    targetLayerIndex: z.number().int().min(0).optional(),
+    targetLayerName: layerName("Target layer").optional(),
+    targetLayerIndex: layerIndex("Target layer").optional(),
     targetFrame: z.number().int().positive(),
     replaceExisting: z.boolean().optional().default(false),
     returnPreview: z.boolean().optional().default(false),
@@ -95,11 +95,11 @@ export function registerCelTools(server: McpServer, dispatcher: CommandDispatche
   });
 
   server.tool("copy_cel", "Copies a cel independently to another image layer/frame, preserving its position and opacity.", {
-    sourceLayerName: z.string().min(1).max(128).optional(),
-    sourceLayerIndex: z.number().int().min(0).optional(),
+    sourceLayerName: layerName("Source layer").optional(),
+    sourceLayerIndex: layerIndex("Source layer").optional(),
     sourceFrame: z.number().int().positive(),
-    targetLayerName: z.string().min(1).max(128).optional(),
-    targetLayerIndex: z.number().int().min(0).optional(),
+    targetLayerName: layerName("Target layer").optional(),
+    targetLayerIndex: layerIndex("Target layer").optional(),
     targetFrame: z.number().int().positive(),
     replaceExisting: z.boolean().optional().default(false),
     returnPreview: z.boolean().optional().default(false),
@@ -111,11 +111,11 @@ export function registerCelTools(server: McpServer, dispatcher: CommandDispatche
   });
 
   server.tool("move_cel", "Moves a cel between frames in the same layer, preserving identity and metadata. Movement between layers is not supported.", {
-    sourceLayerName: z.string().min(1).max(128).optional(),
-    sourceLayerIndex: z.number().int().min(0).optional(),
+    sourceLayerName: layerName("Source layer").optional(),
+    sourceLayerIndex: layerIndex("Source layer").optional(),
     sourceFrame: z.number().int().positive(),
-    targetLayerName: z.string().min(1).max(128).optional(),
-    targetLayerIndex: z.number().int().min(0).optional(),
+    targetLayerName: layerName("Target layer").optional(),
+    targetLayerIndex: layerIndex("Target layer").optional(),
     targetFrame: z.number().int().positive(),
     replaceExisting: z.boolean().optional().default(false),
     returnPreview: z.boolean().optional().default(false),

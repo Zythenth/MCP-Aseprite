@@ -3,6 +3,7 @@
  * Local WebSocket server strictly bound to 127.0.0.1:32123
  * Manages socket lifecycle, loopback IP security checks, and keepalive heartbeat.
  */
+import { randomUUID } from "node:crypto";
 import { WebSocketServer, WebSocket } from "ws";
 import { createServer } from "node:http";
 import { logger } from "../logger.js";
@@ -41,6 +42,7 @@ export class BridgeWebSocketServer {
     allowedRemoteIps;
     accessLimits;
     peerAccess = new WeakMap();
+    peerIds = new WeakMap();
     dispatcher;
     state;
     constructor(dispatcher, state, options = {}) {
@@ -264,6 +266,7 @@ export class BridgeWebSocketServer {
                     promoted = true;
                     role = "peer";
                     this.peerSockets.add(socket);
+                    this.peerIds.set(socket, randomUUID());
                     this.peerAccess.set(socket, combineAccessRules(handshake.access, this.accessLimits));
                     const acknowledgement = {
                         event: "peer_ack",
@@ -326,7 +329,7 @@ export class BridgeWebSocketServer {
             const reasonStr = reason ? reason.toString("utf-8") : "";
             logger.info(`Bridge connection closed (code: ${code}, reason: '${reasonStr || "normal"}')`);
             if (role === "peer") {
-                this.peerSockets.delete(socket);
+                this.forgetPeer(socket);
             }
             else if (this.activeSocket === socket) {
                 this.activeSocket = null;
@@ -339,7 +342,7 @@ export class BridgeWebSocketServer {
             cleanupCandidate();
             logger.error(`Bridge socket error: ${err.message}`);
             if (role === "peer") {
-                this.peerSockets.delete(socket);
+                this.forgetPeer(socket);
             }
             else if (this.activeSocket === socket) {
                 this.activeSocket = null;
@@ -485,7 +488,7 @@ export class BridgeWebSocketServer {
             return;
         }
         void this.dispatcher
-            .send(request.command, request.params, request.timeoutMs, { access, document: request.document })
+            .send(request.command, request.params, request.timeoutMs, { access, document: request.document, client: this.peerIds.get(socket) })
             .then((result) => {
             this.sendPeerResponse(socket, { id: request.id, success: true, result });
         })
@@ -503,6 +506,11 @@ export class BridgeWebSocketServer {
                 },
             });
         });
+    }
+    /** What the client had reserved in the editor is free for the others at once. */
+    forgetPeer(socket) {
+        if (this.peerSockets.delete(socket))
+            this.dispatcher.notify("client_left", { client: this.peerIds.get(socket) });
     }
     sendPeerResponse(socket, response) {
         if (socket.readyState === WebSocket.OPEN)
@@ -555,7 +563,7 @@ export class BridgeWebSocketServer {
             for (const peer of this.peerSockets) {
                 if (peer.isAlive === false) {
                     peer.terminate();
-                    this.peerSockets.delete(peer);
+                    this.forgetPeer(peer);
                 }
                 else {
                     peer.isAlive = false;

@@ -4,6 +4,10 @@ import { HEX_COLOR, closestName } from "../bridge/contracts/validate.js";
 export const hexColor = (): z.ZodString =>
   z.string().regex(HEX_COLOR, "Use a hex color: #RGB, #RGBA, #RRGGBB or #RRGGBBAA, for example #FF8800FF");
 
+/** Every tool that takes a layer takes any of these. */
+export const layerName = (role = "Layer") => z.string().min(1).max(256).describe(`${role}: its name, or its layerId`);
+export const layerIndex = (role = "Layer") => z.number().int().min(1).describe(`${role} by its layerIndex, which counts from 1 at the bottom`);
+
 /** One name for each concept. The older ones are still accepted, with a warning. */
 const FORMER_NAMES: Record<string, readonly string[]> = {
   frameNumber: ["frameIndex", "frame"],

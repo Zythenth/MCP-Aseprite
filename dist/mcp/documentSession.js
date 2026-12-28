@@ -58,6 +58,10 @@ export class DocumentSession {
         const revision = expectedRevision ?? seen?.revision;
         return revision === undefined ? null : { ...seen, id, revision };
     }
+    /** The sprite that the running tool is about, once it read or changed something. */
+    get documentOfCall() {
+        return this.calls.getStore()?.document?.id ?? null;
+    }
     get lastDocumentId() {
         return this.last;
     }

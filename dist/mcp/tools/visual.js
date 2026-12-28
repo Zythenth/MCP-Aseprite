@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { layerName, layerIndex } from "../parameters.js";
 import { encodeRgbaToPngBase64 } from "../../image/png.js";
 import { scaleNearestNeighbor } from "../../image/scaling.js";
 import { applyCheckerboardBackdrop } from "../../image/checkerboard.js";
@@ -88,7 +89,7 @@ export function registerVisualTools(server, dispatcher) {
         frameNumber: z.number().int().positive().optional().describe("Frame number to render (1-indexed, defaults to active frame)"),
         scale: z.number().int().min(1).max(32).optional().default(1).describe("Nearest-neighbor integer scale multiplier (e.g. 8 for 8x zoom)"),
         checkerboard: z.boolean().optional().default(false).describe("Overlay checkerboard backdrop behind transparent pixels"),
-        layerName: z.string().optional().describe("Optional specific layer name to render instead of composite"),
+        layerName: layerName().optional(),
     }, async (params) => {
         try {
             const res = await dispatcher.send("get_canvas", {
@@ -141,8 +142,8 @@ export function registerVisualTools(server, dispatcher) {
     // 3. get_pixel_grid
     server.tool("get_pixel_grid", "Returns exact pixel values from the canvas or cel in absolute canvas coordinates (0,0 is top-left). Supports hex, rgba, indexed, or token-saving compact format.", {
         frameNumber: z.number().int().positive().optional().describe("Frame number (1-indexed)"),
-        layerName: z.string().optional().describe("Layer name to inspect (defaults to active layer)"),
-        layerIndex: z.number().int().min(0).optional().describe("Layer index to inspect"),
+        layerName: layerName().optional(),
+        layerIndex: layerIndex().optional(),
         format: z.enum(["hex", "rgba", "indexed", "compact"]).optional().default("hex").describe("Pixel output format"),
         region: z.object({
             x: z.number().int().min(0),

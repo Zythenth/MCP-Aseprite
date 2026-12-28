@@ -105,5 +105,5 @@ export const isAboutNoSprite = (name: string): boolean => ABOUT_NO_SPRITE.has(na
 /** Whether a tool changes or saves the sprite that the client has been working on. */
 export function toolNeedsDocument(name: string): boolean {
   const kind = toolClass(name);
-  return (kind !== "read" && kind !== "control" && !CHOOSES_DOCUMENT.has(name) && !isAboutNoSprite(name)) || name === "undo_live_painting_stage";
+  return (kind !== "read" && kind !== "control" && !CHOOSES_DOCUMENT.has(name) && !isAboutNoSprite(name)) || name === "undo_live_painting_stage" || name === "begin_live_painting_stage";
 }

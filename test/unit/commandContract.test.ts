@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { writeMockFile } from "../../src/mock/mockFiles.js";
 import { COMMAND_CONTRACTS, needsDocument } from "../../src/bridge/contracts/commands.js";
 import { checkCommandParams, checkCommandResult } from "../../src/bridge/contracts/validate.js";
 import { refuseCommand } from "../../src/bridge/accessRules.js";
@@ -17,7 +18,7 @@ const commands = Object.keys(COMMAND_CONTRACTS);
 
 /** Tools that work on the state of the server or on files, without asking the editor for anything. */
 const WITHOUT_EDITOR = [
-  "add_lint_waiver", "assess_directional_mirroring", "begin_live_painting_stage", "cancel_live_painting", "continue_live_painting",
+  "assess_directional_mirroring",
   "create_animation_workflow", "delete_lint_waiver", "delete_review_checkpoint", "find_reference_images", "finish_live_painting",
   "generate_palette_ramp", "get_animation_workflow", "get_live_painting_snapshot", "get_live_painting_status", "list_lint_waivers",
   "list_live_painting_snapshots", "list_review_checkpoints", "load_reference_image", "mark_key_pose", "pause_live_painting", "plan_directional_animation",
@@ -30,7 +31,7 @@ async function runExamples(harness: TestHarness, call: (name: string, args?: Rec
   const walk = { action: "walk", directions: 4, frames: 4, fps: 8, stridePx: 2, style: "test" };
   fs.mkdirSync(harness.file("in"));
   fs.mkdirSync(harness.file("out"));
-  fs.writeFileSync(harness.file("in/art.aseprite"), "simulated");
+  writeMockFile(harness.file("in/art.aseprite"), { width: 8, height: 8, frames: 1 });
   await call("new_sprite", { width: 16, height: 16 });
   await call("set_pixel", { x: 4, y: 4, color: "#FF0000FF" });
   await call("create_frame");

@@ -5,6 +5,7 @@
 import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CommandDispatcher } from "../../bridge/dispatcher.js";
+import type { SuspendedWork } from "../documentWork.js";
 import type { BridgeState } from "../../bridge/state.js";
 import { AnimationWorkflowState } from "../animationWorkflowState.js";
 export declare const transparencySummarySchema: z.ZodObject<{
@@ -88,5 +89,8 @@ export declare const findingInputSchema: z.ZodObject<{
         y: number;
     } | undefined;
 }>;
-export declare function registerWorkflowTools(server: McpServer, _dispatcher: CommandDispatcher, stateTracker: BridgeState, workflowState: AnimationWorkflowState): void;
+export declare function registerWorkflowTools(server: McpServer, _dispatcher: CommandDispatcher, stateTracker: BridgeState, workflowState: AnimationWorkflowState, others?: () => {
+    suspended: SuspendedWork[];
+    notKept?: string;
+}): void;
 //# sourceMappingURL=workflow.d.ts.map

@@ -18,7 +18,7 @@ export function registerApprovalTools(server, dispatcher, stateTracker, approval
                 decision: result.decision,
                 feedback: result.feedback ?? "",
                 revision,
-                sessionId: stateTracker.getSessionId(),
+                documentId: stateTracker.getDocumentId(),
             });
             return { content: [{ type: "text", text: JSON.stringify({ success: true, ...receipt }) }] };
         }
