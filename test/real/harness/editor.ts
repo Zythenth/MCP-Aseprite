@@ -283,8 +283,49 @@ export class RealEditor {
       `Scripts: ${await attempt(async () => `answered ${await this.lua("return tostring(app.version) .. ' ' .. app.fs.userConfigPath", 3000)}`)}`,
       `User folder: ${await attempt(() => files(this.config))}`,
       `Output: ${await attempt(() => fs.readFileSync(path.join(this.home, "aseprite.log"), "utf8").slice(-2000))}`,
+      ...(this.isAlive ? [] : [`Other ways to start it:\n${await attempt(() => this.tryOtherWays())}`]),
       ...(process.platform === "win32" ? [`Screen: ${await attempt(() => this.smallScreen())}`] : []),
     ].join("\n");
+  }
+
+  private static ways: Promise<string> | undefined;
+
+  /** Starts an editor that ended by itself in other ways, once for each file of tests, to tell what it does not accept. */
+  private tryOtherWays(): Promise<string> {
+    return RealEditor.ways ??= (async () => {
+      const usual = Object.fromEntries(Object.entries(process.env).filter(([, value]) => value !== undefined)) as Record<string, string>;
+      const changed = Object.keys(this.env).filter((name) => this.env[name] !== usual[name]);
+      const without = (name: string): Record<string, string> => {
+        const { [name]: _, ...rest } = this.env;
+        return usual[name] === undefined ? rest : { ...rest, [name]: usual[name] };
+      };
+      const attempt = (action: () => string): string => { try { return action(); } catch (error) { return String(error).slice(0, 500); } };
+      const start = (name: string, env: Record<string, string>, args: string[] = [], cwd = process.cwd()) => {
+        const since = Date.now(), way = { name, output: "", ended: "", child: spawn(ASEPRITE_BIN, args, { env, cwd, stdio: ["ignore", "pipe", "pipe"] }) };
+        for (const stream of [way.child.stdout!, way.child.stderr!]) stream.on("data", (data) => { way.output = `${way.output}${data}`.slice(-600); });
+        way.child.once("error", (error) => { way.ended = String(error); });
+        way.child.once("exit", (code, signal) => { way.ended = `ended (${code ?? signal}) after ${Date.now() - since} ms`; });
+        return way;
+      };
+      type Way = ReturnType<typeof start>;
+      const finish = async (ways: Way[], ms: number): Promise<string[]> => {
+        for (const deadline = Date.now() + ms; Date.now() < deadline && ways.some(({ ended }) => !ended);) await sleep(50);
+        const results = ways.map(({ name, ended, output }) => `- ${name}: ${ended || `running after ${ms} ms`} ${output}`);
+        for (const { child } of ways) child.kill("SIGKILL");
+        return results;
+      };
+      // Alone, because every editor writes the same log from the start.
+      const results = await finish([start("the same again, telling more", this.env, ["--verbose"])], 5000);
+      for (const file of fs.readdirSync(this.config).filter((entry) => /\.(log|dmp)$/i.test(entry))) results.push(`${file}: ${attempt(() => /dmp$/i.test(file) ? `${fs.statSync(path.join(this.config, file)).size} bytes` : fs.readFileSync(path.join(this.config, file), "utf8").slice(-3000))}`);
+      results.push(...await finish([
+        start("with the environment of the computer", usual), start("from the folder of the program", this.env, [], path.dirname(ASEPRITE_BIN)),
+        ...changed.map((name) => start(`without ${name}`, without(name))),
+      ], 6000));
+      if (process.platform === "win32") {
+        results.push(`Windows says: ${attempt(() => execFileSync("powershell", ["-NoProfile", "-Command", "Get-WinEvent -MaxEvents 6 -FilterHashtable @{LogName='Application'; Level=1,2,3} | ForEach-Object { $_.ProviderName + ': ' + $_.Message.Substring(0, [Math]::Min(500, $_.Message.Length)) }"], { encoding: "utf8", timeout: 8000 }))}`);
+      }
+      return results.join("\n");
+    })();
   }
 
   /** The desktop of Windows in a few shades of gray, as a PNG in base64 that fits in a log. */
