@@ -32,6 +32,8 @@ export declare class BridgeWebSocketServer {
     private activeSocket;
     private readonly peerSockets;
     private readonly pendingHandshakes;
+    /** Every connection that has not proved who it is, the oldest first. */
+    private readonly unproven;
     private heartbeatTimer;
     private readonly host;
     private readonly port;

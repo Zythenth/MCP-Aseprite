@@ -18,6 +18,24 @@ const reasonOf = (error) => error instanceof Error ? error.message : String(erro
 function temporaryBeside(target) {
     return path.join(path.dirname(target), `.mcp-${randomBytes(8).toString("hex")}.tmp${path.extname(target)}`);
 }
+const DAY_MS = 24 * 60 * 60 * 1000;
+/**
+ * A program closed by force in the middle of a save leaves its hidden temporary behind, as big as
+ * the project. No save takes a day, so one this old belongs to nobody. The name is ours alone.
+ */
+function removeAbandoned(folder) {
+    try {
+        for (const name of fs.readdirSync(folder)) {
+            if (!/^\.mcp-[0-9a-f]{16}\.tmp(\.\w+)?$/.test(name))
+                continue;
+            const file = path.join(folder, name);
+            const found = fs.lstatSync(file, { throwIfNoEntry: false });
+            if (found?.isFile() && Date.now() - found.mtimeMs > DAY_MS)
+                fs.rmSync(file, { force: true });
+        }
+    }
+    catch { /* Tidying never stands in the way of a save. */ }
+}
 function requireSafeFolder(target) {
     const folder = path.dirname(target);
     // A folder swapped for a link after the check would take the file somewhere else.
@@ -85,7 +103,10 @@ export async function writeFilesSafely(targets, write, expected = () => ({})) {
         }
     }
     const temporaries = targets.map((target) => temporaryBeside(target.path));
+    for (const folder of new Set(targets.map((target) => path.dirname(target.path))))
+        removeAbandoned(folder);
     const published = [];
+    const replaced = [];
     try {
         const result = await write(temporaries);
         const files = targets.map((target, index) => {
@@ -100,8 +121,7 @@ export async function writeFilesSafely(targets, write, expected = () => ({})) {
         });
         for (const [index, target] of targets.entries()) {
             await publish(temporaries[index], target);
-            if (!target.overwrite)
-                published.push(target.path);
+            (target.overwrite ? replaced : published).push(target.path);
         }
         return { result, files };
     }
@@ -109,7 +129,10 @@ export async function writeFilesSafely(targets, write, expected = () => ({})) {
         // Only files that did not exist before are removed here.
         for (const file of published)
             fs.rmSync(file, { force: true });
-        throw error;
+        if (replaced.length === 0)
+            throw error;
+        const kept = targets.map((target) => target.path).filter((file) => !replaced.includes(file) && !published.includes(file));
+        throw new FileWriteError("PARTLY_WRITTEN", `${reasonOf(error)} Already written: ${replaced.join(", ")}. Not written: ${[...kept, ...published].join(", ")}. Repeat the same call to finish.`);
     }
     finally {
         for (const temporary of temporaries)

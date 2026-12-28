@@ -7,6 +7,7 @@
 import { createHash } from "node:crypto";
 import { WebSocketServer, WebSocket } from "ws";
 import { createServer, type IncomingMessage, type Server } from "node:http";
+import type { Socket } from "node:net";
 import { logger } from "../logger.js";
 import { ownBuild, parseBuild } from "./build.js";
 import {
@@ -99,6 +100,8 @@ export class BridgeWebSocketServer {
   private activeSocket: AliveWebSocket | null = null;
   private readonly peerSockets = new Set<AliveWebSocket>();
   private readonly pendingHandshakes = new Set<AliveWebSocket>();
+  /** Every connection that has not proved who it is, the oldest first. */
+  private readonly unproven = new Set<Socket>();
   private heartbeatTimer: NodeJS.Timeout | null = null;
   private readonly host: string;
   private readonly port: number;
@@ -153,7 +156,17 @@ export class BridgeWebSocketServer {
         });
         http.maxConnections = BridgeWebSocketServer.MAX_TCP_CONNECTIONS;
         // The limits above start with the first byte. The WebSocket library clears this one when it takes over.
-        http.on("connection", (socket) => socket.setTimeout(this.handshakeTimeoutMs, () => socket.destroy()));
+        http.on("connection", (socket) => {
+          socket.setTimeout(this.handshakeTimeoutMs, () => socket.destroy());
+          this.unproven.add(socket);
+          socket.once("close", () => this.unproven.delete(socket));
+          // A handshake takes milliseconds. When there is no room, whoever has been silent the longest leaves, not whoever arrives.
+          if (this.unproven.size > BridgeWebSocketServer.MAX_PENDING_HANDSHAKES) {
+            const [oldest] = this.unproven;
+            this.unproven.delete(oldest);
+            oldest.destroy();
+          }
+        });
         this.http = http;
         this.wss = new WebSocketServer({
           server: http,
@@ -351,6 +364,7 @@ export class BridgeWebSocketServer {
           }
 
           cleanupCandidate();
+          this.unproven.delete(req.socket);
           promoted = true;
           role = "peer";
           this.peerSockets.add(socket);
@@ -382,6 +396,7 @@ export class BridgeWebSocketServer {
         }
 
         cleanupCandidate();
+        this.unproven.delete(req.socket);
         promoted = true;
         role = "bridge";
         this.activeSocket = socket;

@@ -36,6 +36,8 @@ export class BridgeWebSocketServer {
     activeSocket = null;
     peerSockets = new Set();
     pendingHandshakes = new Set();
+    /** Every connection that has not proved who it is, the oldest first. */
+    unproven = new Set();
     heartbeatTimer = null;
     host;
     port;
@@ -88,7 +90,17 @@ export class BridgeWebSocketServer {
                 });
                 http.maxConnections = BridgeWebSocketServer.MAX_TCP_CONNECTIONS;
                 // The limits above start with the first byte. The WebSocket library clears this one when it takes over.
-                http.on("connection", (socket) => socket.setTimeout(this.handshakeTimeoutMs, () => socket.destroy()));
+                http.on("connection", (socket) => {
+                    socket.setTimeout(this.handshakeTimeoutMs, () => socket.destroy());
+                    this.unproven.add(socket);
+                    socket.once("close", () => this.unproven.delete(socket));
+                    // A handshake takes milliseconds. When there is no room, whoever has been silent the longest leaves, not whoever arrives.
+                    if (this.unproven.size > BridgeWebSocketServer.MAX_PENDING_HANDSHAKES) {
+                        const [oldest] = this.unproven;
+                        this.unproven.delete(oldest);
+                        oldest.destroy();
+                    }
+                });
                 this.http = http;
                 this.wss = new WebSocketServer({
                     server: http,
@@ -274,6 +286,7 @@ export class BridgeWebSocketServer {
                         return;
                     }
                     cleanupCandidate();
+                    this.unproven.delete(req.socket);
                     promoted = true;
                     role = "peer";
                     this.peerSockets.add(socket);
@@ -301,6 +314,7 @@ export class BridgeWebSocketServer {
                     return;
                 }
                 cleanupCandidate();
+                this.unproven.delete(req.socket);
                 promoted = true;
                 role = "bridge";
                 this.activeSocket = socket;

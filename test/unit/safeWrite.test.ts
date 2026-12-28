@@ -149,6 +149,29 @@ describe("writing through temporary files", () => {
     expect(fs.readdirSync(folder)).toEqual(["a.txt"]);
   });
 
+  it("says which files changed when the last step fails between two of them", async () => {
+    for (const name of ["a.txt", "b.txt"]) fs.writeFileSync(at(name), "old");
+    const failed = writeFilesSafely(targets(true), async (files) => {
+      for (const file of files) fs.writeFileSync(file, "new");
+      fs.rmSync(at("b.txt"));
+      fs.mkdirSync(at("b.txt"));
+    });
+    await expect(failed).rejects.toMatchObject({ code: "PARTLY_WRITTEN", message: expect.stringMatching(/Already written: \S+a\.txt\. Not written: \S+b\.txt\./) });
+    expect(fs.readFileSync(at("a.txt"), "utf8")).toBe("new");
+    expect(fs.readdirSync(folder)).toEqual(["a.txt", "b.txt"]);
+  });
+
+  it("removes what a save closed by force left there long ago, and nothing else", async () => {
+    const abandoned = ".mcp-0123456789abcdef.tmp.aseprite", recent = ".mcp-fedcba9876543210.tmp.aseprite";
+    const others = [".mcp-notes.tmp", ".mcp-0123456789abcdef.aseprite", "art.tmp", `my${abandoned}`];
+    for (const name of [abandoned, recent, ...others]) fs.writeFileSync(at(name), "x");
+    fs.mkdirSync(at(".mcp-1111111111111111.tmp"));
+    const longAgo = new Date(Date.now() - 48 * 60 * 60 * 1000);
+    for (const name of [abandoned, ".mcp-1111111111111111.tmp", ...others]) fs.utimesSync(at(name), longAgo, longAgo);
+    await writeTextSafely({ path: at("a.txt"), overwrite: false }, "text");
+    expect(fs.readdirSync(folder).sort()).toEqual(["a.txt", recent, ".mcp-1111111111111111.tmp", ...others].sort());
+  });
+
   it("does not replace a file created by someone else in the meantime", async () => {
     await expect(writeFilesSafely(targets(false), async (files) => {
       for (const file of files) fs.writeFileSync(file, "mine");

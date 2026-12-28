@@ -251,6 +251,26 @@ describe("authentication of the local connection", () => {
     expect(log).toContain("Unexpected error in a bridge connection");
   });
 
+  it("who knows the token gets in at once while others hold the port in silence", async () => {
+    await server.close();
+    server = new BridgeWebSocketServer(dispatcher, state, { host: "127.0.0.1", port: 0, token: TOKEN, handshakeTimeoutMs: 5000 });
+    await server.start();
+    const before = await connect();
+    expect(await before.authenticate("client", TOKEN, clientIdentity())).toMatchObject({ event: "peer_ack" });
+    const silent: net.Socket[] = [];
+    try {
+      for (let round = 0; round < 3; round++) {
+        for (let index = 0; index < 300; index++) silent.push(net.connect(server.getPort(), "127.0.0.1").on("error", () => {}));
+        const started = performance.now();
+        expect(await (await connect()).authenticate("client", TOKEN, clientIdentity())).toMatchObject({ event: "peer_ack" });
+        expect(performance.now() - started).toBeLessThan(1500);
+      }
+      expect(server.getPeerCount(), "nobody who had proved it was dropped").toBe(4);
+    } finally {
+      for (const socket of silent) socket.destroy();
+    }
+  });
+
   it("programs that open the port and say nothing are few and are dropped", async () => {
     const silent: net.Socket[] = [];
     let closed = 0;
