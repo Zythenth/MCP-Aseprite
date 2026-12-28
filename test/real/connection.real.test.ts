@@ -137,16 +137,23 @@ describe.skipIf(!hasRealEditor)("connection of the real editor", () => {
   it("the extension comes back on its own when the daemon is restarted", async () => {
     editor = await RealEditor.start();
     await editor.ok("new_sprite", { width: 4, height: 4 });
-    editor.daemon!.kill("SIGKILL");
-    await new Promise((resolve) => editor!.daemon!.once("exit", resolve));
-    await editor.startDaemon();
-    const since = Date.now();
-    await editor.waitConnected();
-    const took = Date.now() - since;
-    console.log(`The extension came back ${took} ms after the daemon.`);
-    expect((await editor.ok("aseprite_status")).hasActiveSprite).toBe(true);
+    const slowest = { took: 0, steps: "" };
+    for (let round = 0; round < 3; round++) {
+      let took = 0;
+      const steps = await editor.watchConnection(async () => {
+        editor!.daemon!.kill("SIGKILL");
+        await new Promise((resolve) => editor!.daemon!.once("exit", resolve));
+        await editor!.startDaemon();
+        const since = Date.now();
+        await editor!.waitConnected();
+        took = Date.now() - since;
+      });
+      console.log(`The extension came back ${took} ms after the daemon.\n${steps}`);
+      expect((await editor.ok("aseprite_status")).hasActiveSprite).toBe(true);
+      if (took > slowest.took) Object.assign(slowest, { took, steps });
+    }
     // It tries every second. On Windows a try with nobody there takes two seconds more.
-    expect(took).toBeLessThan(3_000 * SLACK);
+    expect(slowest.took, slowest.steps).toBeLessThan(3_000 * SLACK);
   });
 
   it("closing the window does not end the bridge, and the menu brings it back in a corner", async () => {

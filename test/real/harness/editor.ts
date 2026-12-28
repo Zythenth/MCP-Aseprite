@@ -289,6 +289,32 @@ export class RealEditor {
     }
   }
 
+  /** Runs an action and tells, with the time of each one, what the extension did to connect meanwhile. */
+  public async watchConnection(action: () => Promise<void>): Promise<string> {
+    const since = Date.now();
+    const steps: string[] = [];
+    // The values are kept aside, so that writing them calls the function that takes note.
+    await this.lua(`local state, kept, watched = _G.__ASEPRITE_MCP_BRIDGE, {}, { statusText = "", reconnectTimer = "next try in ", reconnectTries = "tries ", connectionGeneration = "connection " }
+      probeSteps = {}
+      for key in pairs(watched) do kept[key] = rawget(state, key) rawset(state, key, nil) end
+      setmetatable(state, { __index = kept, __newindex = function(own, key, value)
+        if not watched[key] then return rawset(own, key, value) end
+        kept[key] = value
+        if value ~= nil then table.insert(probeSteps, watched[key] .. (type(value) == "userdata" and value.interval or tostring(value))) end
+      end })`);
+    const read = async (): Promise<void> => {
+      const said = await this.lua("local said = table.concat(probeSteps, \"; \") probeSteps = {} return said");
+      if (said) steps.push(`${Date.now() - since} ms: ${said}`);
+    };
+    let over = false;
+    const done = action().finally(() => { over = true; });
+    while (!over) { await read(); await sleep(50); }
+    await done;
+    await read();
+    await this.lua("local state = _G.__ASEPRITE_MCP_BRIDGE local kept = getmetatable(state).__index setmetatable(state, nil) for key, value in pairs(kept) do state[key] = value end");
+    return steps.join("\n");
+  }
+
   /** What is known about an editor that did not connect. */
   private async describe(): Promise<string> {
     const attempt = async (action: () => string | Promise<string>): Promise<string> => { try { return await action(); } catch (error) { return String(error); } };
