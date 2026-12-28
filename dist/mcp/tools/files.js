@@ -1,4 +1,5 @@
 // src/mcp/tools/files.ts
+import { checkBeforeOpening } from "../../security/fileIntegrity.js";
 import fs from "node:fs";
 import path from "node:path";
 import { createHash } from "node:crypto";
@@ -188,6 +189,7 @@ export function registerFileTools(server, dispatcher, stateTracker, workflowStat
     }, async (params) => {
         try {
             const canonicalPath = validateOpenPath(params.filePath, undefined, true);
+            checkBeforeOpening(canonicalPath);
             const res = await dispatcher.send("open_sprite", { filePath: canonicalPath, asAnimation: params.asAnimation ?? false }, 15000);
             return {
                 content: [{ type: "text", text: JSON.stringify(res, null, 2) }],

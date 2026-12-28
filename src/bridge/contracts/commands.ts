@@ -245,6 +245,12 @@ export const COMMAND_CONTRACTS = {
   export_png: command("file", { outputPath: "path:write!", frameNumber: "int", scale: "int", overwrite: "bool" }, {
     success: "bool!", outputPath: "string!", frameNumber: "int!", scale: "int!", width: "int!", height: "int!",
   }),
+  // Reads the sprite from the disk and closes it again, without touching what is open in the editor.
+  export_file: command("file", {
+    filePath: "path:read!", outputPath: "path:write!", format: "enum:png,spritesheet!", columns: "int", spacing: "int", scale: "int", overwrite: "bool",
+  }, {
+    success: "bool!", outputPath: "string!", width: "int!", height: "int!", scale: "int!", frames: "int!", unsavedInEditor: "bool!",
+  }),
   export_sprite_sheet: command("file", {
     outputPath: "path:write!", frameNumbers: "array", tagName: "string", fromFrame: "int", toFrame: "int", layerNames: "array",
     layout: "enum:horizontal,vertical,grid", columns: "int", spacing: "int", scale: "int", overwrite: "bool",
@@ -278,7 +284,7 @@ export function canBeStep(name: string): boolean {
 const NAVIGATION: ReadonlySet<string> = new Set(["open_sprite", "select_document", "select_layer", "select_frame"]);
 
 /** These choose a sprite, or name the one they are for in their own parameters. */
-const WITHOUT_DOCUMENT: ReadonlySet<string> = new Set(["new_sprite", "open_sprite", "select_document", "mark_sprite_saved"]);
+const WITHOUT_DOCUMENT: ReadonlySet<string> = new Set(["new_sprite", "open_sprite", "select_document", "mark_sprite_saved", "export_file"]);
 
 /** Commands that must say which sprite, and which revision of it, they were written for. */
 export function needsDocument(name: string, params: Record<string, unknown> = {}): boolean {

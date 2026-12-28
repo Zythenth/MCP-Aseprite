@@ -3,7 +3,7 @@ import type { CommandDispatcher } from "../bridge/dispatcher.js";
 import type { FileSummary } from "../security/fileIntegrity.js";
 import { writeFilesSafely, type WriteTarget } from "../security/safeWrite.js";
 
-type ExportCommand = "export_png" | "export_sprite_sheet" | "render_animation_gif";
+type ExportCommand = "export_png" | "export_file" | "export_sprite_sheet" | "render_animation_gif";
 
 export interface EditorExport {
   command: ExportCommand;

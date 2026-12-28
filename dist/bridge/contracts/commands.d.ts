@@ -110,6 +110,7 @@ export declare const COMMAND_CONTRACTS: {
     save_sprite_copy: CommandContract;
     mark_sprite_saved: CommandContract;
     export_png: CommandContract;
+    export_file: CommandContract;
     export_sprite_sheet: CommandContract;
     render_animation_gif: CommandContract;
     load_reference_image: CommandContract;

@@ -1602,6 +1602,7 @@ local COMMAND_CONTRACT = {
   save_sprite_copy = { access = "file", needsDocument = true, params = { filePath = "path:write!", expectedFilePath = "string" } },
   mark_sprite_saved = { access = "file", params = { filePath = "path:read!", documentId = "string!", expectedRevision = "int!" } },
   export_png = { access = "file", needsDocument = true, params = { outputPath = "path:write!", frameNumber = "int", scale = "int", overwrite = "bool" } },
+  export_file = { access = "file", params = { filePath = "path:read!", outputPath = "path:write!", format = "enum:png,spritesheet!", columns = "int", spacing = "int", scale = "int", overwrite = "bool" } },
   export_sprite_sheet = { access = "file", needsDocument = true, params = { outputPath = "path:write!", frameNumbers = "array", tagName = "string", fromFrame = "int", toFrame = "int", layerNames = "array", layout = "enum:horizontal,vertical,grid", columns = "int", spacing = "int", scale = "int", overwrite = "bool" } },
   render_animation_gif = { access = "file", needsDocument = true, params = { frameNumbers = "array!", tagName = "string", scale = "int", loop = "bool", outputPath = "path:write", overwrite = "bool" } },
   load_reference_image = { access = "read", readOnly = true, params = { filePath = "path:read!" } },
@@ -4847,6 +4848,41 @@ handlers.export_sprite_sheet = function(params)
     spacing = spacing,
     width = outputWidth,
     height = outputHeight
+  }
+end
+
+handlers.export_file = function(params)
+  local unsaved = false
+  for _, open in ipairs(app.sprites) do
+    if open.isModified and documents.samePath(open.filename, params.filePath) then unsaved = true end
+  end
+  local shown, layer, frame = app.sprite, app.layer, app.frame
+  local opened, spr = pcall(function() return Sprite{ fromFile = params.filePath } end)
+  if not opened or not spr or spr == shown then
+    fail("OPEN_FAILED", "The editor could not open '" .. params.filePath .. "'. The file may be damaged or of an unsupported version.")
+  end
+  local frames = {}
+  for number = 1, #spr.frames do frames[number] = number end
+  local ok, result = pcall(function()
+    app.sprite = spr
+    if params.format == "png" then
+      return handlers.export_png({ outputPath = params.outputPath, frameNumber = 1, scale = params.scale, overwrite = params.overwrite })
+    end
+    return handlers.export_sprite_sheet({
+      outputPath = params.outputPath, frameNumbers = frames, layout = "grid", columns = math.min(params.columns or #frames, 64),
+      spacing = params.spacing, scale = params.scale, overwrite = params.overwrite
+    })
+  end)
+  spr:close()
+  if shown then
+    app.sprite = shown
+    if layer then app.layer = layer end
+    if frame then app.frame = frame end
+  end
+  if not ok then error(result, 0) end
+  return {
+    success = true, outputPath = result.outputPath, width = result.width, height = result.height,
+    scale = result.scale, frames = #frames, unsavedInEditor = unsaved
   }
 end
 

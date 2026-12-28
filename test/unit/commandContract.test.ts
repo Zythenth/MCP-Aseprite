@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { writeMockFile } from "../../src/mock/mockFiles.js";
 import { COMMAND_CONTRACTS, needsDocument } from "../../src/bridge/contracts/commands.js";
 import { checkCommandParams, checkCommandResult } from "../../src/bridge/contracts/validate.js";
 import { refuseCommand } from "../../src/bridge/accessRules.js";
@@ -30,7 +31,7 @@ async function runExamples(harness: TestHarness, call: (name: string, args?: Rec
   const walk = { action: "walk", directions: 4, frames: 4, fps: 8, stridePx: 2, style: "test" };
   fs.mkdirSync(harness.file("in"));
   fs.mkdirSync(harness.file("out"));
-  fs.writeFileSync(harness.file("in/art.aseprite"), "simulated");
+  writeMockFile(harness.file("in/art.aseprite"), { width: 8, height: 8, frames: 1 });
   await call("new_sprite", { width: 16, height: 16 });
   await call("set_pixel", { x: 4, y: 4, color: "#FF0000FF" });
   await call("create_frame");

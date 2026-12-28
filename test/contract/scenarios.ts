@@ -289,6 +289,8 @@ export const SCENARIOS: Scenario[] = [
       s("create_frame", {}), s("export_sprite_sheet", { outputPath: "@DIR@/sheet.png", fromFrame: 1, toFrame: 2 }),
       s("export_sprite_sheet", { outputPath: "@DIR@/grid.png", frameNumbers: [1, 2, 1], layout: "grid", columns: 2, spacing: 1 }),
       s("render_animation_gif", { frameNumbers: [1, 2], scale: 2 }, ["gifBase64", "sizeBytes", "outputPath"]), s("open_sprite", { filePath: "@DIR@/again.aseprite" }, ["filename"]), s("open_sprite", { filePath: "@DIR@/again.aseprite" }), s("select_document", { documentId: "@SPRITE@" }), s("select_document", { documentId: "another" }), s("aseprite_status", {}, ["filename"]),
+      s("export_file", { filePath: "@DIR@/copy.aseprite", outputPath: "@DIR@/copy.png", format: "png", scale: 3 }, ["unsavedInEditor"]), s("export_file", { filePath: "@DIR@/again.aseprite", outputPath: "@DIR@/copy.png", format: "spritesheet" }),
+      s("set_pixel", { x: 2, y: 2, color: RED, frameNumber: 1 }), s("export_file", { filePath: "@DIR@/again.aseprite", outputPath: "@DIR@/copy.png", format: "spritesheet", overwrite: true }), s("aseprite_status", {}, ["filename"]),
     ],
   },
 ];

@@ -93,7 +93,7 @@ describe("the sprite of each tool call", () => {
   it("the editor refuses any program that does not say which sprite it means", async () => {
     await expect(harness.dispatcher.send("set_pixel", paint)).rejects.toMatchObject({ code: "DOCUMENT_REQUIRED" });
     const free = Object.entries(COMMAND_CONTRACTS).filter(([name, { access }]) => access !== "read" && !needsDocument(name)).map(([name]) => name);
-    expect(free.sort()).toEqual(["mark_sprite_saved", "new_sprite", "open_sprite", "render_animation_gif", "select_document"]);
+    expect(free.sort()).toEqual(["export_file", "mark_sprite_saved", "new_sprite", "open_sprite", "render_animation_gif", "select_document"]);
     for (const document of [null, "id", { id: 1 }, { id: "x".repeat(65) }, { id: "a", revision: "1" }]) {
       expect(isBridgeRequestMessage({ id: "1", command: "set_pixel", params: {}, document }), JSON.stringify(document)).toBe(false);
     }

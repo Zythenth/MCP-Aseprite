@@ -4,7 +4,7 @@ import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CommandDispatcher } from "../../bridge/dispatcher.js";
 import { getAllowedRoots, isPathWithinRoots, resolveProjectPath, resolveProjectRoot, validateDirectoryPath, validateExportPngPath } from "../../security/fileAccess.js";
-import type { AnimationInspection } from "../animationSelection.js";
+import { checkBeforeOpening } from "../../security/fileIntegrity.js";
 import { bridgeToolError } from "./common.js";
 import { exportFromEditor } from "../editorFiles.js";
 
@@ -33,24 +33,18 @@ function safeRelativeStem(inputDirectory: string, sourcePath: string): string {
   return noExtension;
 }
 
-/** The name of an open document can go through a link, or point to a file that is gone. */
-function realPathOf(file: string): string {
-  try { return fs.realpathSync(file); } catch { return path.resolve(file); }
-}
-
 export function registerBatchExportTools(server: McpServer, dispatcher: CommandDispatcher): void {
   server.tool(
     "batch_export_sprites",
-    "Exports every .ase/.aseprite under an approved directory as PNG frames or spritesheets at one or more integer scales. Existing files are never overwritten unless explicitly requested, and the original saved document is restored.",
+    "Exports every .ase/.aseprite under an approved directory as PNG frames or spritesheets at one or more integer scales. Existing files are never overwritten unless explicitly requested. The sprites open in the editor are not touched.",
     {
       inputDirectory: z.string().min(1),
       outputDirectory: z.string().min(1),
       format: z.enum(["png", "spritesheet"]).default("png"),
       scales: z.array(z.number().int().min(1).max(8)).min(1).max(8).default([1]),
-      columns: z.number().int().min(1).max(128).optional(),
+      columns: z.number().int().min(1).max(64).optional(),
       spacing: z.number().int().min(0).max(64).default(0),
       overwrite: z.boolean().default(false),
-      restoreOriginal: z.literal(true).default(true).describe("Required safeguard: restore the originally active saved document after the batch"),
     },
     async (args) => {
       try {
@@ -58,14 +52,6 @@ export function registerBatchExportTools(server: McpServer, dispatcher: CommandD
         const projectRoot = resolveProjectRoot(undefined, roots);
         const inputDirectory = validateDirectoryPath(args.inputDirectory, roots, true, projectRoot);
         const outputDirectory = validateDirectoryPath(args.outputDirectory, roots, true, projectRoot);
-        const originalStatus = await dispatcher.send<{ filename?: string; hasActiveSprite?: boolean }>("aseprite_status", {}, 10_000);
-        const originalPath = originalStatus.filename?.trim();
-        if (originalStatus.hasActiveSprite && !originalPath) {
-          throw new Error("Batch export refuses to replace an unsaved active document. Save it first, then retry.");
-        }
-        if (originalPath && !isPathWithinRoots(realPathOf(originalPath), roots)) {
-          throw new Error("The active document is outside the allowed folders, so it could not be opened again after the batch. Close it or allow its folder, then retry.");
-        }
         const sources = await findSpriteFiles(inputDirectory);
         if (!sources.length) throw new Error("No .ase or .aseprite files found in inputDirectory.");
         const planned: Array<{ sourcePath: string; scale: number; outputPath: string }> = [];
@@ -83,36 +69,30 @@ export function registerBatchExportTools(server: McpServer, dispatcher: CommandD
           const conflicts = planned.filter((item) => fs.existsSync(item.outputPath));
           if (conflicts.length) throw new Error(`Refusing to overwrite ${conflicts.length} existing batch output(s), starting with ${conflicts[0].outputPath}.`);
         }
-        const completed: Array<{ sourcePath: string; outputPath: string; scale: number; frames: number }> = [];
-        try {
-          for (const sourcePath of sources) {
-            await dispatcher.send("open_sprite", { filePath: sourcePath }, 20_000);
-            const info = await dispatcher.send<{ frames?: Array<{ frameNumber: number }> }>("get_sprite_info", {}, 10_000);
-            const frameNumbers = info.frames?.map((frame) => frame.frameNumber) ?? [1];
-            for (const item of planned.filter((candidate) => candidate.sourcePath === sourcePath)) {
-              const folder = resolveProjectPath(path.dirname(item.outputPath), roots, projectRoot);
-              await fs.promises.mkdir(folder, { recursive: true });
-              const validatedPath = validateExportPngPath(item.outputPath, args.overwrite, roots, true, projectRoot);
-              const target = { path: validatedPath, overwrite: args.overwrite };
-              if (args.format === "png") {
-                await exportFromEditor(dispatcher, [{ command: "export_png", params: { frameNumber: frameNumbers[0], scale: item.scale }, target, timeoutMs: 30_000 }]);
-              } else {
-                const inspection = await dispatcher.send<AnimationInspection>("inspect_animation", {}, 10_000);
-                await exportFromEditor(dispatcher, [{ command: "export_sprite_sheet", target, timeoutMs: 60_000, params: {
-                  frameNumbers: inspection.frames.map((frame) => frame.frameNumber),
-                  layout: "grid",
-                  columns: Math.min(args.columns ?? inspection.frames.length, inspection.frames.length),
-                  spacing: args.spacing,
-                  scale: item.scale,
-                } }]);
-              }
-              completed.push({ sourcePath, outputPath: validatedPath, scale: item.scale, frames: frameNumbers.length });
-            }
+        // Before the first file is written, so that a damaged one does not leave half a batch.
+        for (const sourcePath of sources) checkBeforeOpening(sourcePath);
+        const outputs: Array<{ sourcePath: string; outputPath: string; scale: number; frames: number }> = [];
+        const unsaved = new Set<string>();
+        for (const { sourcePath, scale, outputPath } of planned) {
+          try {
+            const folder = resolveProjectPath(path.dirname(outputPath), roots, projectRoot);
+            await fs.promises.mkdir(folder, { recursive: true });
+            const target = { path: validateExportPngPath(outputPath, args.overwrite, roots, true, projectRoot), overwrite: args.overwrite };
+            const [exported] = await exportFromEditor(dispatcher, [{
+              command: "export_file", target, timeoutMs: 60_000,
+              params: { filePath: sourcePath, format: args.format, scale, columns: args.columns, spacing: args.spacing },
+            }]);
+            outputs.push({ sourcePath, outputPath: target.path, scale, frames: exported.frames });
+            if (exported.unsavedInEditor) unsaved.add(sourcePath);
+          } catch (error) {
+            if (error instanceof Error && outputs.length) error.message += ` The batch stopped at '${sourcePath}'. ${outputs.length} of ${planned.length} files were written before it.`;
+            throw error;
           }
-        } finally {
-          if (originalPath) await dispatcher.send("open_sprite", { filePath: originalPath }, 20_000);
         }
-        return { content: [{ type: "text", text: JSON.stringify({ success: true, inputDirectory, outputDirectory, format: args.format, filesProcessed: sources.length, outputs: completed, originalDocumentRestored: Boolean(originalPath) }, null, 2) }] };
+        return { content: [{ type: "text", text: JSON.stringify({
+          success: true, inputDirectory, outputDirectory, format: args.format, filesProcessed: sources.length, outputs,
+          ...(unsaved.size ? { warnings: [`These are open with changes that were not saved. The files have what is on the disk: ${[...unsaved].join(", ")}`] } : {}),
+        }, null, 2) }] };
       } catch (error) {
         return bridgeToolError(error);
       }

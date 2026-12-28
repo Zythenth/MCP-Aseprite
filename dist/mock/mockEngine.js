@@ -2904,6 +2904,24 @@ export class MockAsepriteEngine {
                     height: this.height * scale,
                 };
             }
+            case "export_file": {
+                const open = this.filename === params.filePath && this.hasActiveSprite;
+                const file = this.savedDocuments.get(params.filePath);
+                const [shown, unsavedInEditor] = [this.takeSnapshot(), open && this.savedRevision !== this.revision];
+                try {
+                    if (file)
+                        this.restoreSnapshot(file);
+                    const { outputPath, scale, spacing, overwrite } = params;
+                    const frameNumbers = this.frames.map((_, index) => index + 1);
+                    const { width, height, scale: used } = params.format === "png"
+                        ? this.runCommand("export_png", { outputPath, scale, overwrite, frameNumber: 1 })
+                        : this.runCommand("export_sprite_sheet", { outputPath, scale, spacing, overwrite, frameNumbers, layout: "grid", columns: Math.min(params.columns ?? frameNumbers.length, 64) });
+                    return { success: true, outputPath, width, height, scale: used, frames: frameNumbers.length, unsavedInEditor };
+                }
+                finally {
+                    this.restoreSnapshot(shown);
+                }
+            }
             case "export_sprite_sheet": {
                 this.refuseExistingFile(params.outputPath, params.overwrite);
                 if (params.frameNumbers && (params.tagName || params.fromFrame !== undefined || params.toFrame !== undefined)) {
