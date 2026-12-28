@@ -52,6 +52,7 @@ export interface AnimationInspection {
     totalCels?: number;
     totalDurationMs?: number;
     revision?: number;
+    documentId?: string | null;
 }
 export interface AnimationSelectionInput {
     tagName?: string;

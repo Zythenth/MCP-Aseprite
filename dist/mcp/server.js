@@ -27,7 +27,7 @@ import { registerBatchExportTools } from "./tools/batchExport.js";
 import { registerLivePaintingTools } from "./tools/livePainting.js";
 import { registerDirectionalActionTools } from "./tools/directionalActions.js";
 import { registerLibraryTools } from "./tools/library.js";
-import { DocumentWork, workFolder } from "./documentWork.js";
+import { approvalFolder, DocumentWork, workFolder } from "./documentWork.js";
 import { ApprovalState } from "./approvalState.js";
 import { DocumentSession } from "./documentSession.js";
 import { createPolicyToolRegistrar } from "./toolPolicy.js";
@@ -36,13 +36,14 @@ import { PIXEL_ART_WORKFLOW_INSTRUCTIONS } from "./instructions.js";
 import { config } from "../config.js";
 import { logger } from "../logger.js";
 export function createMcpServer(dispatcher, stateTracker, options = {}) {
-    const documents = new DocumentSession(dispatcher || new CommandDispatcher());
+    const editor = dispatcher || new CommandDispatcher();
+    const documents = new DocumentSession(editor);
     const activeDispatcher = documents.dispatcher;
     const activeStateTracker = stateTracker || new BridgeState();
     const work = new DocumentWork(activeStateTracker, options.workFolder === undefined ? workFolder() : options.workFolder, () => documents.documentOfCall);
     const { reviews: reviewState, workflow: workflowState, livePainting: livePaintingState } = work;
     const others = () => ({ suspended: work.suspended(), notKept: work.problem() });
-    const approvalState = new ApprovalState();
+    const approvalState = new ApprovalState(options.approvalFolder === undefined ? approvalFolder() : options.approvalFolder, editor, options.approvalWaitMs);
     const readOnly = options.readOnly ?? config.readOnly;
     const enabledToolsets = new Set(options.toolsets ?? [...config.toolsets]);
     const server = new McpServer({

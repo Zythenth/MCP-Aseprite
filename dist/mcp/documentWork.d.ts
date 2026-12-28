@@ -16,6 +16,8 @@ export interface SuspendedWork {
 }
 /** Folder of the work in progress, or null when nothing is kept after the server ends. */
 export declare function workFolder(env?: NodeJS.ProcessEnv): string | null;
+/** Folder of what people were asked to approve, and of their answers, beside the work in progress. */
+export declare function approvalFolder(env?: NodeJS.ProcessEnv): string | null;
 export declare class DocumentWork {
     private readonly state;
     private readonly folder;

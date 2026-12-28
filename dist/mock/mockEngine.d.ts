@@ -131,6 +131,13 @@ export declare class MockAsepriteEngine {
     activeFrameNumber: number;
     revision: number;
     undoStack: MockTransaction[];
+    /** The window where a person decides, which only `pressApproval` answers. */
+    approvalOnScreen: {
+        approvalId: string;
+        contentHash: string;
+        review: any;
+    } | null;
+    readonly approvalAnswers: Map<string, any>;
     redoStack: MockTransaction[];
     changeJournal: PixelJournalEntry[];
     palette: Uint32Array;
@@ -160,6 +167,8 @@ export declare class MockAsepriteEngine {
     private reservation;
     private savedDocuments;
     constructor(width?: number, height?: number);
+    /** What a person does with the window. Without a decision, they close it. */
+    pressApproval(decision?: "approved" | "changes_requested" | "rejected", feedback?: string, reason?: string): void;
     reset(width?: number, height?: number): void;
     getCelPixel(cel: MockCel, canvasX: number, canvasY: number): number;
     /** The color that the sprite can hold: a palette entry, a gray, or the color itself. */

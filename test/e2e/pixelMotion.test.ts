@@ -10,6 +10,7 @@ import { startMockBridge, stopMockBridge, type MockBridgeInstance } from "../../
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { whenAsked } from "../harness/person.js";
 
 function text(result: any): any {
   return JSON.parse(result.content.find((entry: any) => entry.type === "text").text);
@@ -94,10 +95,10 @@ describe("pixel-motion MCP tools", () => {
     expect(blocked.isError).toBe(true);
     expect(text(blocked).error).toContain("humanApprovalId");
 
-    const approval: any = await client.callTool({
+    const [approval]: any[] = await Promise.all([client.callTool({
       name: "request_human_approval",
-      arguments: { summary: "Confirm the final animation export.", frameNumber: 1 },
-    });
+      arguments: { summary: "Confirm the final animation export." },
+    }), whenAsked(mockBridge.engine, "approved")]);
     expect(approval.isError).toBeUndefined();
     expect(text(approval).decision).toBe("approved");
 

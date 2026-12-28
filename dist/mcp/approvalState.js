@@ -1,28 +1,135 @@
-import { randomUUID } from "node:crypto";
-/** In-memory approval receipts. A receipt is valid only for the document and the revision that were reviewed. */
+import path from "node:path";
+import { APPROVAL_FORMAT, createRequest } from "../approval/approvalRequest.js";
+import { ApprovalStore } from "../approval/approvalStore.js";
+import { agentText, ApprovalWindow, plainText } from "../approval/approvalWindow.js";
+import { hashPixels } from "../image/pixelHash.js";
+import { decodePngBufferSync } from "../image/png.js";
+import { buildFrameSheet, cutFrameSheet, sheetColumns } from "../library/artHash.js";
+export class ApprovalError extends Error {
+    code;
+    constructor(code, message) {
+        super(message);
+        this.code = code;
+    }
+}
+const ALL_CHOICES = [
+    { decision: "rejected", label: "Recusar" }, { decision: "changes_requested", label: "Pedir mudanças" }, { decision: "approved", label: "Aprovar" },
+];
+/**
+ * What people decided about art of the open sprites. A receipt is worth only for the pixels, the durations and the
+ * order that were on the screen. Counters of changes play no part in it.
+ */
 export class ApprovalState {
-    approvals = new Map();
-    record(input) {
-        const receipt = {
-            ...input,
-            approvalId: randomUUID(),
-            approvedAt: new Date().toISOString(),
-        };
-        this.approvals.set(receipt.approvalId, receipt);
-        return receipt;
+    store;
+    window;
+    /** The window is about what was frozen and not about the active sprite, so `editor` is the one that names no document. */
+    constructor(folder, editor, waitMs) {
+        this.store = new ApprovalStore(folder);
+        this.window = new ApprovalWindow(editor, waitMs);
     }
-    validate(approvalId, documentId, revision) {
+    async ask(art, about, startedAt = Date.now()) {
+        const request = createRequest(art, about);
+        this.store.add(request, buildFrameSheet(art.frames.map(({ image }) => image)).png);
+        return this.show(request.approvalId, startedAt);
+    }
+    /** Shows again what still waits. What was decided is only told. */
+    async show(approvalId, startedAt = Date.now()) {
+        const approval = this.find(approvalId);
+        if (approval.answer)
+            return { approval, window: { state: "decided", answer: { ...approval.answer, reason: null } } };
+        const { request } = approval;
+        if (!showsWhatWasFrozen(approval))
+            throw new ApprovalError("APPROVAL_DAMAGED", "The picture of this request is not of the art that was sent to be approved, so it was not shown. Ask again without an approvalId.");
+        const window = await this.window.ask(reviewOf(approval), ({ decision, feedback }) => {
+            this.store.answer({ format: APPROVAL_FORMAT, approvalId, contentHash: request.contentHash, decision, feedback, decidedAt: new Date().toISOString() });
+        }, startedAt);
+        return { approval: this.find(approvalId), window };
+    }
+    list(document) {
+        return this.store.list().filter(({ request }) => isSameDocument(request.document, document));
+    }
+    /** The receipt, when a person approved exactly what is about to be exported. */
+    requireApproved(approvalId, { document, frames, sequence }) {
         if (!approvalId)
-            throw new Error("Final export requires humanApprovalId from request_human_approval.");
-        const receipt = this.approvals.get(approvalId);
-        if (!receipt)
-            throw new Error("humanApprovalId is unknown in this MCP session.");
-        if (receipt.decision !== "approved")
-            throw new Error(`Final export blocked by human decision: ${receipt.decision}.`);
-        if (receipt.documentId !== documentId || receipt.revision !== revision) {
-            throw new Error("Human approval is stale because the Aseprite document or revision changed; request approval again.");
+            throw new ApprovalError("APPROVAL_REQUIRED", "Final export requires humanApprovalId from request_human_approval.");
+        const approval = this.find(approvalId), { request, answer } = approval;
+        if (!answer)
+            throw new ApprovalError("APPROVAL_PENDING", "Nobody decided about this art yet. Call request_human_approval with this approvalId when the user is ready.");
+        if (answer.decision !== "approved")
+            throw new ApprovalError("NOT_APPROVED", `Final export blocked by human decision: ${answer.decision}.${answer.feedback ? ` They said: ${JSON.stringify(answer.feedback)}` : ""}`);
+        if (!isSameDocument(request.document, document))
+            throw new ApprovalError("APPROVAL_OF_OTHER_ART", `This approval is about '${path.basename(request.document.filename)}', which is another sprite.`);
+        const shown = new Map(request.frames.map((frame) => [frame.frameNumber, frame]));
+        const missing = frames.filter(({ frameNumber }) => !shown.has(frameNumber)).map(({ frameNumber }) => frameNumber);
+        if (missing.length)
+            throw new ApprovalError("APPROVAL_OF_OTHER_ART", `The person did not see frame(s) ${missing.join(", ")}. Ask for approval of what will be exported.`);
+        const changed = frames.filter(({ frameNumber, durationMs, image }) => shown.get(frameNumber).durationMs !== durationMs || shown.get(frameNumber).pixels !== hashPixels(image));
+        if (changed.length)
+            throw new ApprovalError("APPROVAL_STALE", `Frame(s) ${changed.map(({ frameNumber }) => frameNumber).join(", ")} changed after the person approved them. Ask for approval again.`);
+        if (sequence.length > 1 && !request.animations.some(({ frameNumbers }) => frameNumbers.join() === sequence.join())) {
+            throw new ApprovalError("APPROVAL_OF_OTHER_ART", `The person saw these animations: ${request.animations.map(({ name }) => name).join(", ")}. The one to export plays other frames or another order.`);
         }
-        return receipt;
+        return receiptOf(approval);
     }
+    find(approvalId) {
+        const approval = this.store.get(approvalId);
+        if (!approval)
+            throw new ApprovalError("APPROVAL_UNKNOWN", "There is no approval request with this id on this computer.");
+        return approval;
+    }
+}
+/** The same open sprite, or the same file when it was opened again. */
+function isSameDocument(left, right) {
+    return left.documentId === right.documentId || (path.isAbsolute(left.filename) && left.filename === right.filename);
+}
+export function receiptOf({ request, answer }) {
+    if (!answer)
+        return null;
+    const { approvalId, decision, feedback, decidedAt, contentHash } = answer;
+    return {
+        approvalId, decision, feedback, decidedAt, contentHash,
+        shown: { filename: request.document.filename, frames: listNumbers(request.frames.map(({ frameNumber }) => frameNumber)), animations: request.animations.map(({ name }) => name) },
+    };
+}
+/** `1-4,7` */
+export function listNumbers(numbers) {
+    const runs = [];
+    for (const number of numbers)
+        if (runs.length && runs.at(-1)[1] === number - 1)
+            runs.at(-1)[1] = number;
+        else
+            runs.push([number, number]);
+    return runs.map(([from, to]) => from === to ? `${from}` : `${from}-${to}`).join(",");
+}
+/** The picture was on disk, where something else may have written. */
+function showsWhatWasFrozen({ request, sheet }) {
+    try {
+        const { width, height, frames } = request;
+        return cutFrameSheet(decodePngBufferSync(sheet), frames.length, sheetColumns(frames.length), width, height)
+            .every((image, index) => hashPixels(image) === frames[index].pixels);
+    }
+    catch {
+        return false;
+    }
+}
+const TIMELINE = /^(?:linha do tempo|quadro \d+)$/;
+function reviewOf({ request, sheet }) {
+    const { width, height, frames, animations, document } = request;
+    const position = new Map(frames.map(({ frameNumber }, index) => [frameNumber, index + 1]));
+    const duration = new Map(frames.map(({ frameNumber, durationMs }) => [frameNumber, durationMs]));
+    const many = (count, one, more) => `${count} ${count === 1 ? one : more}`;
+    const name = plainText(path.basename(document.filename));
+    return {
+        approvalId: request.approvalId, contentHash: request.contentHash, title: "Aprovação de arte",
+        facts: [`Arquivo "${name.length > 48 ? `${name.slice(0, 45)}...` : name}": ${width}x${height}, ${many(frames.length, "quadro", "quadros")}, ${many(animations.length, "animação", "animações")}`],
+        notes: agentText([request.title, request.summary].filter(Boolean).join(": ")),
+        choices: ALL_CHOICES,
+        art: {
+            sheetPng: sheet.toString("base64"), columns: sheetColumns(frames.length), frameWidth: width, frameHeight: height,
+            animations: animations.map(({ name: animation, frameNumbers }) => ({
+                name: TIMELINE.test(animation) ? animation : `tag "${plainText(animation).slice(0, 24)}"`, frames: frameNumbers.map((frame) => position.get(frame)), durationsMs: frameNumbers.map((frame) => duration.get(frame)),
+            })),
+        },
+    };
 }
 //# sourceMappingURL=approvalState.js.map

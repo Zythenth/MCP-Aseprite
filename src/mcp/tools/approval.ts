@@ -1,46 +1,111 @@
+import path from "node:path";
 import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import type { ArtToShow } from "../../approval/approvalRequest.js";
+import type { StoredApproval } from "../../approval/approvalStore.js";
+import type { WindowState } from "../../approval/approvalWindow.js";
 import type { CommandDispatcher } from "../../bridge/dispatcher.js";
 import type { BridgeState } from "../../bridge/state.js";
-import { ApprovalState, type ApprovalDecision } from "../approvalState.js";
+import { decodeBridgeCanvas } from "../../image/bridgeCanvas.js";
+import type { ImageBuffer } from "../../image/png.js";
+import { resolveAnimationPlayback, type AnimationInspection } from "../animationSelection.js";
+import { ApprovalError, listNumbers, receiptOf, type ApprovalState } from "../approvalState.js";
 import { bridgeToolError } from "./common.js";
 
-export function registerApprovalTools(
-  server: McpServer,
-  dispatcher: CommandDispatcher,
-  stateTracker: BridgeState,
-  approvalState: ApprovalState
-): void {
+const MAX_ANIMATIONS = 16;
+/** All frames together. The sheet goes to the editor in one message. */
+const MAX_PIXELS = 16_777_216;
+
+/** Frames of one moment. If the sprite changes meanwhile, there is nothing to judge or to export. */
+export async function readFrames(dispatcher: CommandDispatcher, inspection: AnimationInspection, frameNumbers: readonly number[]): Promise<Array<{ frameNumber: number; durationMs: number; image: ImageBuffer }>> {
+  const frames = [];
+  for (const frameNumber of [...new Set(frameNumbers)].sort((left, right) => left - right)) {
+    const canvas = await dispatcher.send<any>("get_canvas", { frameNumber }, 10_000);
+    if (canvas.revision !== inspection.revision || canvas.documentId !== inspection.documentId) throw new ApprovalError("REVISION_CHANGED", "The sprite changed while its frames were being read. Nothing was done; try again.");
+    frames.push({ frameNumber, durationMs: inspection.frames[frameNumber - 1].durationMs, image: decodeBridgeCanvas(canvas) });
+  }
+  return frames;
+}
+
+const NEXT: Record<WindowState["state"], string> = {
+  decided: "",
+  open: "The window is still open in Aseprite. Tell the user, and call request_human_approval with this approvalId to hear the answer.",
+  waiting: "Another request is on the screen. Call request_human_approval with this approvalId later.",
+  later: "The user closed the window without deciding. Do not open it again until they say so. This approvalId brings it back.",
+};
+
+export function approvalFailure(error: unknown): any {
+  if (!(error instanceof ApprovalError)) return bridgeToolError(error);
+  return { content: [{ type: "text" as const, text: JSON.stringify({ success: false, code: error.code, error: error.message }) }], isError: true };
+}
+
+function describe(approval: StoredApproval): object {
+  const { request } = approval;
+  return receiptOf(approval) ?? {
+    approvalId: request.approvalId, decision: "pending", requestedAt: request.requestedAt,
+    shown: { filename: request.document.filename, frames: listNumbers(request.frames.map(({ frameNumber }) => frameNumber)), animations: request.animations.map(({ name }) => name) },
+  };
+}
+
+export function registerApprovalTools(server: McpServer, dispatcher: CommandDispatcher, stateTracker: BridgeState, approvals: ApprovalState): void {
   server.tool(
     "request_human_approval",
-    "Shows a blocking native Aseprite review dialog with a rendered frame preview. Final exports require an approved, current receipt from this tool.",
+    "Shows the art to the user in Aseprite, enlarged and moving, and only a press of theirs decides. Without tagNames or frameNumber it shows every tag, or the whole timeline. The approval is worth for the pixels, durations and order that were shown, and changing any of them ends it. If the answer is 'pending', call again with the approvalId. Final exports need an approved one.",
     {
-      title: z.string().min(1).max(128).default("Aprovação de exportação"),
-      summary: z.string().min(1).max(2048),
-      frameNumber: z.number().int().positive().optional(),
+      approvalId: z.string().uuid().optional().describe("A request that still waits. The other fields are ignored"),
+      title: z.string().max(128).optional().default("").describe("Name of what is being judged"),
+      summary: z.string().max(2048).optional().default("").describe("What you want the user to look at. It appears as text of the AI"),
+      tagNames: z.array(z.string().min(1).max(128)).min(1).max(MAX_ANIMATIONS).optional().describe("Animations to show side by side, such as one per direction"),
+      frameNumber: z.number().int().positive().optional().describe("Shows only this frame"),
     },
-    async (args) => {
+    async ({ approvalId, title, summary, tagNames, frameNumber }) => {
+      const startedAt = Date.now();
       try {
         if (!stateTracker.isConnected()) throw new Error("A connected Aseprite bridge is required for human approval.");
-        const result = await dispatcher.send<{ decision: ApprovalDecision; feedback?: string; revision?: number }>(
-          "show_human_approval",
-          args,
-          5 * 60_000
-        );
-        if (!["approved", "changes_requested", "rejected"].includes(result.decision)) {
-          throw new Error("Aseprite returned an invalid human approval decision.");
+        let asked: Awaited<ReturnType<ApprovalState["ask"]>>;
+        if (approvalId) asked = await approvals.show(approvalId);
+        else {
+          const inspection = await dispatcher.send<AnimationInspection>("inspect_animation", {}, 10_000);
+          const { art, document } = await freeze(dispatcher, stateTracker, inspection, tagNames, frameNumber);
+          asked = await approvals.ask(art, { document, title, summary }, startedAt);
         }
-        const revision = typeof result.revision === "number" ? result.revision : stateTracker.getRevision();
-        const receipt = approvalState.record({
-          decision: result.decision,
-          feedback: result.feedback ?? "",
-          revision,
-          documentId: stateTracker.getDocumentId(),
-        });
-        return { content: [{ type: "text", text: JSON.stringify({ success: true, ...receipt }) }] };
-      } catch (error) {
-        return bridgeToolError(error);
-      }
+        const { approval, window } = asked;
+        return { content: [{ type: "text" as const, text: JSON.stringify({ success: true, ...describe(approval), ...(window.state === "decided" ? {} : { window: window.state, next: NEXT[window.state] }),
+          ...(path.isAbsolute(approval.request.document.filename) ? {} : { note: "The sprite was never saved, so this is worth only until it is closed in Aseprite." }) }) }] };
+      } catch (error) { return approvalFailure(error); }
     }
   );
+
+  server.tool(
+    "list_human_approvals",
+    "What the user decided about the active sprite, and what still waits for them, the newest first. It stays after Aseprite or this server is restarted.",
+    { limit: z.number().int().min(1).max(50).optional().default(10) },
+    async ({ limit }) => {
+      try {
+        const inspection = await dispatcher.send<AnimationInspection>("inspect_animation", {}, 10_000);
+        const found = approvals.list(documentOf(stateTracker, inspection));
+        return { content: [{ type: "text" as const, text: JSON.stringify({ success: true, approvals: found.slice(0, limit).map(describe), total: found.length }) }] };
+      } catch (error) { return approvalFailure(error); }
+    }
+  );
+}
+
+export function documentOf(stateTracker: BridgeState, inspection: AnimationInspection): { documentId: string; filename: string } {
+  const active = stateTracker.getDocumentId(), documentId = inspection.documentId ?? active ?? "";
+  return { documentId, filename: documentId === active ? stateTracker.getActiveSprite()?.filename ?? "" : "" };
+}
+
+async function freeze(dispatcher: CommandDispatcher, stateTracker: BridgeState, inspection: AnimationInspection, tagNames: string[] | undefined, frameNumber: number | undefined): Promise<{ art: ArtToShow; document: { documentId: string; filename: string } }> {
+  if (tagNames && frameNumber !== undefined) throw new ApprovalError("INVALID_PARAMS", "Give tagNames or frameNumber, not both.");
+  if (frameNumber !== undefined && frameNumber > inspection.frames.length) throw new ApprovalError("INVALID_PARAMS", `The sprite has ${inspection.frames.length} frame(s).`);
+  const names = tagNames ?? inspection.tags.map(({ name }) => name);
+  if (names.length > MAX_ANIMATIONS) throw new ApprovalError("INVALID_PARAMS", `The window shows up to ${MAX_ANIMATIONS} animations at once, and the sprite has ${names.length} tags. Choose some in tagNames.`);
+  const animations = frameNumber !== undefined ? [{ name: `quadro ${frameNumber}`, frameNumbers: [frameNumber] }]
+    : names.length ? [...new Set(names)].map((tagName) => ({ name: tagName, frameNumbers: resolveAnimationPlayback(inspection, { tagName }).frameNumbers }))
+    : [{ name: inspection.frames.length > 1 ? "linha do tempo" : "quadro 1", frameNumbers: inspection.frames.map((frame) => frame.frameNumber) }];
+  const used = new Set(animations.flatMap((animation) => animation.frameNumbers));
+  if (used.size * inspection.width * inspection.height > MAX_PIXELS) throw new ApprovalError("TOO_LARGE", `The window takes up to ${MAX_PIXELS.toLocaleString("en")} pixels in all frames together. Show fewer animations at a time.`);
+  const document = documentOf(stateTracker, inspection);
+  const frames = await readFrames(dispatcher, inspection, [...used]);
+  return { art: { width: inspection.width, height: inspection.height, frames, animations }, document };
 }

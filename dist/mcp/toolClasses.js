@@ -62,7 +62,7 @@ const TOOLS_BY_CLASS = {
         "get_filmstrip", "compare_frames", "create_animation_workflow", "get_animation_workflow",
         "record_reference_analysis", "record_animation_plan", "mark_key_pose", "review_key_poses", "record_self_review",
         "submit_animation_qa", "resolve_animation_finding", "validate_animation_completion", "reset_animation_workflow",
-        "request_human_approval", "plan_directional_animation", "analyze_directional_animation",
+        "request_human_approval", "list_human_approvals", "plan_directional_animation", "analyze_directional_animation",
         "assess_directional_mirroring", "lint_pixel_art", "analyze_palette", "find_perceptual_palette_color",
         "generate_palette_ramp", "create_review_checkpoint", "list_review_checkpoints", "compare_review_checkpoint",
         "delete_review_checkpoint", "add_lint_waiver", "list_lint_waivers", "delete_lint_waiver",

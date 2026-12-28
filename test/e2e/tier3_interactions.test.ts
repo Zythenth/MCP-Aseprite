@@ -26,6 +26,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import os from "node:os";
 import { encodeRgbaToPngBuffer } from "../../src/image/png.js";
+import { whenAsked } from "../harness/person.js";
 
 function text(result: any): any {
   if (!result || !result.content) return undefined;
@@ -738,10 +739,10 @@ describe("Tier 3: Cross-Feature Interactions", () => {
     expect(text(delWaiverRes).success).toBe(true);
 
     // 5. Request native human approval
-    const approvalRes: any = await client.callTool({
+    const [approvalRes]: any[] = await Promise.all([client.callTool({
       name: "request_human_approval",
       arguments: { summary: "Approve sword sparkle design choice", frameNumber: 1 },
-    });
+    }), whenAsked(mockBridge.engine, "approved")]);
     expect(approvalRes.isError).toBeFalsy();
     const approvalData = text(approvalRes);
     expect(approvalData.decision).toBe("approved");

@@ -5,7 +5,6 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BridgeState } from "../../src/bridge/state.js";
-import { ApprovalState } from "../../src/mcp/approvalState.js";
 import { DocumentWork, workFolder } from "../../src/mcp/documentWork.js";
 
 const HERO = "/art/hero.aseprite";
@@ -234,12 +233,4 @@ describe("the work in progress of each sprite", () => {
     expect(workFolder({ ASEPRITE_MCP_WORK_DIR: "/tmp/elsewhere" })).toBe(path.resolve("/tmp/elsewhere"));
     expect(workFolder({ ASEPRITE_MCP_WORK_DIR: "" })).toBeNull();
   });
-});
-
-it("a human approval is for one sprite, even when another one is at the same revision", () => {
-  const approvals = new ApprovalState();
-  const { approvalId } = approvals.record({ decision: "approved", feedback: "", revision: 3, documentId: "doc-a" });
-  expect(() => approvals.validate(approvalId, "doc-b", 3)).toThrow("stale");
-  expect(() => approvals.validate(approvalId, "doc-a", 4)).toThrow("stale");
-  expect(approvals.validate(approvalId, "doc-a", 3)).toMatchObject({ approvalId });
 });

@@ -1,0 +1,47 @@
+import { createHash, randomUUID } from "node:crypto";
+import { z } from "zod";
+import { hashPixels } from "../image/pixelHash.js";
+export const APPROVAL_FORMAT = 1;
+export const DECISIONS = ["approved", "changes_requested", "rejected"];
+const hash = z.string().regex(/^[0-9a-f]{64}$/);
+/** What was frozen for a person to judge. It never changes: other art is another request. */
+export const requestSchema = z.object({
+    format: z.literal(APPROVAL_FORMAT),
+    approvalId: z.string().uuid(),
+    requestedAt: z.string(),
+    document: z.object({ documentId: z.string(), filename: z.string() }),
+    title: z.string(),
+    summary: z.string(),
+    width: z.number().int().positive(),
+    height: z.number().int().positive(),
+    /** The frames that were shown, by their number in the sprite. */
+    frames: z.array(z.object({ frameNumber: z.number().int().positive(), durationMs: z.number().int().positive(), pixels: hash })).min(1),
+    /** What was playing in the window, in order of playback. */
+    animations: z.array(z.object({ name: z.string(), frameNumbers: z.array(z.number().int().positive()).min(1) })).min(1),
+    contentHash: hash,
+});
+export const answerSchema = z.object({
+    format: z.literal(APPROVAL_FORMAT),
+    approvalId: z.string().uuid(),
+    contentHash: hash,
+    decision: z.enum(DECISIONS),
+    feedback: z.string(),
+    decidedAt: z.string(),
+});
+/** Identity of what the window shows: pixels, durations and the order in which they play. */
+export function hashShown({ width, height, frames, animations }) {
+    return createHash("sha256").update(JSON.stringify({
+        width, height,
+        frames: frames.map(({ frameNumber, durationMs, pixels }) => [frameNumber, durationMs, pixels]),
+        animations: animations.map(({ name, frameNumbers }) => [name, frameNumbers]),
+    })).digest("hex");
+}
+export function createRequest(art, about, now = new Date()) {
+    const shown = {
+        width: art.width, height: art.height,
+        frames: art.frames.map(({ frameNumber, durationMs, image }) => ({ frameNumber, durationMs, pixels: hashPixels(image) })),
+        animations: art.animations.map(({ name, frameNumbers }) => ({ name, frameNumbers: [...frameNumbers] })),
+    };
+    return requestSchema.parse({ format: APPROVAL_FORMAT, approvalId: randomUUID(), requestedAt: now.toISOString(), ...about, ...shown, contentHash: hashShown(shown) });
+}
+//# sourceMappingURL=approvalRequest.js.map

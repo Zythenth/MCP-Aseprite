@@ -7,6 +7,8 @@ export declare function createMcpServer(dispatcher?: CommandDispatcher, stateTra
     readOnly?: boolean;
     toolsets?: Toolset[];
     workFolder?: string | null;
+    approvalFolder?: string | null;
+    approvalWaitMs?: number;
 }): McpServer;
 export declare function startMcpServer(server: McpServer, transport?: Transport): Promise<void>;
 export declare function stopMcpServer(server: McpServer): Promise<void>;

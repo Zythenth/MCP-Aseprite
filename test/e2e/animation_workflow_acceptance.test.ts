@@ -133,7 +133,7 @@ describe("Animation workflow E2E acceptance", () => {
         }
         const file = answerFileCommand(command, params, { width: 2, height: 1, frames: 2, revision });
         if (file) return file;
-        if (command === "show_human_approval") return { decision: "approved", feedback: "Approved in test", revision };
+        if (command === "show_human_approval") return { state: "decided", decision: "approved", feedback: "Approved in test", contentHash: params.contentHash };
         throw new Error(`Unexpected command: ${command}`);
       },
     };
@@ -141,7 +141,7 @@ describe("Animation workflow E2E acceptance", () => {
     registerWorkflowTools(server, dispatcher, state, workflowState);
     registerAnimationInspectionTools(server, dispatcher, state, workflowState);
     registerBatchTools(server, dispatcher, state);
-    const approvalState = new ApprovalState();
+    const approvalState = new ApprovalState(null, dispatcher);
     registerApprovalTools(server, dispatcher, state, approvalState);
     registerFileTools(server, dispatcher, state, workflowState, approvalState);
     const call = async (name: string, args: any = {}) => tools.get(name)!(args);
@@ -252,7 +252,7 @@ describe("Animation workflow E2E acceptance", () => {
     const saved = await call("save_project", { filePath: "hero_final.aseprite" });
     expect(saved.isError).toBeUndefined();
 
-    const approval = textPayload(await call("request_human_approval", { summary: "Final workflow export", frameNumber: 1 }));
+    const approval = textPayload(await call("request_human_approval", { title: "", summary: "Final workflow export", frameNumber: 1 }));
     expect(approval.decision).toBe("approved");
 
     const finalExport = await call("export_animation", {

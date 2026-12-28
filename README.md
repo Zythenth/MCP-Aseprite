@@ -20,7 +20,7 @@ Observar -> analisar -> editar -> inspecionar novamente -> corrigir
 - **Inspeção visual rica**: previews em PNG com escala nearest-neighbor, réguas de coordenadas e grades customizáveis.
 - **Leitura precisa de pixels**: formatos hexadecimal (`#RRGGBBAA`), RGBA, indexado e compacto otimizado para economia de tokens.
 - **Edição em lote e Undo atômico**: operações em lote agrupadas em uma única entrada de histórico de Undo.
-- **145 ferramentas MCP tipadas**: pixels, formas, referências locais, arquivos, camadas/grupos, frames/tags, cels, slices, seleções, tilesets/tilemaps, preview animado, revisão visual, análise de pixel art, tween, smear, aprovação humana, pintura ao vivo, ações direcionais e exportação para engines.
+- **146 ferramentas MCP tipadas**: pixels, formas, referências locais, arquivos, camadas/grupos, frames/tags, cels, slices, seleções, tilesets/tilemaps, preview animado, revisão visual, análise de pixel art, tween, smear, aprovação humana, pintura ao vivo, ações direcionais e exportação para engines.
 - **Estrutura nativa do Aseprite**: cels vinculados, grupos aninhados, pivôs/nine-patch, blend modes, merge/flatten e exportação avançada por tag, intervalo e camada.
 - **Cada mudança no sprite certo**: toda resposta diz de qual sprite aberto ela fala (`documentId`) e em qual versão (`revision`). Se você troca de aba, fecha o arquivo ou pinta algo no meio do caminho, a ferramenta seguinte é recusada sem alterar nada, até o agente olhar de novo. Clicar em outra camada ou em outro frame não atrapalha: a pintura continua onde o agente viu, e a resposta diz a camada e o frame.
 - **Ciclo visual incremental**: preview opcional após mutações, filmstrip, onion skin, comparação exata entre frames, checkpoints e histórico de alterações por revisão.
@@ -196,7 +196,7 @@ Se uma das partes ainda for antiga, a conexão é recusada, e `aseprite_status` 
 
 - `ASEPRITE_READ_ONLY=1` não registra ferramentas que alteram o sprite ou gravam arquivos. Inspeção, análise, abertura de documento e escolha de camada e frame permanecem disponíveis. O daemon também recusa os comandos que alteram ou gravam.
 - `ASEPRITE_TOOLSETS` recebe uma lista separada por vírgulas. Valores aceitos: `core`, `visual`, `editing`, `files`, `shapes`, `layers`, `frames`, `palette`, `cels`, `slices`, `selection`, `tiles`, `animation`, `pixel-art`, `review` e `library`.
-- `ASEPRITE_MCP_WORK_DIR` muda a pasta do trabalho em andamento, que é `~/.aseprite-mcp/work`. Vazia, nada é guardado em disco. A pasta tem imagens do sprite, só o seu usuário a lê, e o que fica 30 dias sem uso é apagado. Se algo não puder ser guardado, `get_live_painting_status` e `get_animation_workflow` dizem em `notKept`.
+- `ASEPRITE_MCP_WORK_DIR` muda a pasta do trabalho em andamento, que é `~/.aseprite-mcp/work`. Vazia, nada é guardado em disco. A pasta tem imagens do sprite, só o seu usuário a lê, e o que fica 30 dias sem uso é apagado. Nenhuma ferramenta grava nela nem em `~/.aseprite-mcp`, mesmo dentro de uma pasta liberada. Se algo não puder ser guardado, `get_live_painting_status` e `get_animation_workflow` dizem em `notKept`.
 - `core` (`aseprite_status`) é sempre incluído. O valor ausente, vazio ou `all` ativa todos os conjuntos.
 
 Exemplo enxuto para um agente revisor:
@@ -332,7 +332,7 @@ No Windows via PowerShell:
 
 ## Resumo das Ferramentas MCP
 
-O conjunto completo contém **145 ferramentas únicas**. Para reduzir o contexto enviado ao modelo, exponha somente os toolsets necessários.
+O conjunto completo contém **146 ferramentas únicas**. Para reduzir o contexto enviado ao modelo, exponha somente os toolsets necessários.
 
 ### Convenções dos parâmetros
 
@@ -412,7 +412,8 @@ Só com [`ASEPRITE_LIBRARY_ROOT`](#5-biblioteca-de-arte-aseprite_library_root).
 - Qualquer mutação invalida previews e revisões anteriores. Achados críticos abertos, achados altos não tratados, QA ausente/reprovada ou evidência obsoleta impedem a conclusão.
 - `create_pixel_art_tween` gera intermediários entre duas poses-chave movendo clusters 4-conectados da mesma cor; não mistura alfa, redimensiona ou suaviza pixels. Os frames produzidos exigem inspeção com `get_canvas`, preview temporal e QA.
 - `create_smear_frame` insere um único frame de smear nítido entre keyframes normais, calculando a direção a partir dos limites ocupados e preservando as poses original e final.
-- `request_human_approval` abre um diálogo nativo no Aseprite com preview, `Aprovar`, `Pedir alterações` e `Rejeitar`. O recibo aprovado pode ser exigido antes de um export final.
+- `request_human_approval` abre uma janela no Aseprite com a arte ampliada e em movimento, uma direção ao lado da outra, e os botões `Aprovar`, `Pedir mudanças`, `Recusar` e `Decidir depois`. Só o clique da pessoa decide: nenhuma ferramenta tem um parâmetro para isso, e fechar no X é decidir depois. O que o agente escreveu aparece separado, como texto da IA.
+- O recibo vale para os pixels, as durações e a ordem que estavam na tela. Mudar um pixel invalida; prévia, salvamento e troca de aba não. `export_animation` com `final: true` confere isso de novo antes de gravar. `list_human_approvals` mostra o que foi decidido e o que ainda espera, também depois de reiniciar o servidor ou o Aseprite.
 
 ### Ações direcionais
 

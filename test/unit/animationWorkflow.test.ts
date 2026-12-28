@@ -11,7 +11,8 @@ import { registerWorkflowTools } from "../../src/mcp/tools/workflow.js";
 import { registerAnimationInspectionTools } from "../../src/mcp/tools/animation.js";
 import { registerFileTools } from "../../src/mcp/tools/files.js";
 import { ApprovalState } from "../../src/mcp/approvalState.js";
-import { encodeRgbaToPngBuffer } from "../../src/image/png.js";
+import { encodeRgbaToPngBase64, encodeRgbaToPngBuffer } from "../../src/image/png.js";
+import { registerApprovalTools } from "../../src/mcp/tools/approval.js";
 import { createPolicyToolRegistrar, MUTATING_TOOLS } from "../../src/mcp/toolPolicy.js";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CommandDispatcher } from "../../src/bridge/dispatcher.js";
@@ -597,14 +598,17 @@ describe("Animation Workflow State and Tools - Full Contract Verification", () =
               revision: 1,
             };
           }
+          if (command === "get_canvas") return { success: true, frameNumber: params.frameNumber, width: 32, height: 48, pngBase64: encodeRgbaToPngBase64(new Uint8Array(32 * 48 * 4), 32, 48).base64, revision: 1 };
+          if (command === "show_human_approval") return { state: "decided", decision: "approved", feedback: "", contentHash: params.contentHash };
           if (command === "export_png") return answerFileCommand(command, params, { width: 32, height: 48, frames: 4 });
           throw new Error(`Unexpected command: ${command}`);
         },
       } as unknown as CommandDispatcher;
 
       try {
-        const approvalState = new ApprovalState();
-        const approval = approvalState.record({ decision: "approved", feedback: "QA accepted", revision: 1, documentId: stateTracker.getDocumentId() });
+        const approvalState = new ApprovalState(null, fakeDispatcher);
+        registerApprovalTools(fakeServer, fakeDispatcher, stateTracker, approvalState);
+        const approval = JSON.parse((await registeredTools.get("request_human_approval")({ title: "", summary: "QA accepted", frameNumber: 1 })).content[0].text);
         registerFileTools(fakeServer, fakeDispatcher, stateTracker, workflowState, approvalState);
         const exportAnimation = registeredTools.get("export_animation");
         const success = await exportAnimation({

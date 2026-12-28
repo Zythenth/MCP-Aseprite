@@ -58,6 +58,12 @@ export function workFolder(env: NodeJS.ProcessEnv = process.env): string | null 
   return configured.trim() === "" ? null : path.resolve(configured);
 }
 
+/** Folder of what people were asked to approve, and of their answers, beside the work in progress. */
+export function approvalFolder(env: NodeJS.ProcessEnv = process.env): string | null {
+  const work = workFolder(env);
+  return work === null ? null : env.ASEPRITE_MCP_WORK_DIR === undefined ? path.join(path.dirname(work), "approvals") : path.join(work, "approvals");
+}
+
 export class DocumentWork {
   /** These always answer for the active sprite. */
   public readonly livePainting = ofActive(() => this.current().livePainting);

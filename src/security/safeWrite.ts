@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { belongsToLibrary, OWNED_BY_LIBRARY } from "../library/ownership.js";
+import { belongsToServer, OWNED_BY_SERVER } from "./ownFolders.js";
 import { checkWrittenFile, type FileSummary } from "./fileIntegrity.js";
 
 export interface WriteTarget {
@@ -83,6 +84,7 @@ export async function writeFilesSafely<T>(
 ): Promise<{ result: T; files: FileSummary[] }> {
   for (const target of targets) {
     if (!target.byLibrary && belongsToLibrary(target.path)) throw new FileWriteError("ART_LIBRARY", `Nothing was written to '${target.path}': ${OWNED_BY_LIBRARY}`);
+    if (belongsToServer(target.path)) throw new FileWriteError("SERVER_FOLDER", `Nothing was written to '${target.path}': ${OWNED_BY_SERVER}`);
     try { fs.accessSync(path.dirname(target.path), fs.constants.W_OK); } catch {
       throw new FileWriteError("NOT_WRITABLE", `Nothing was written: the folder '${path.dirname(target.path)}' does not allow writing.`);
     }

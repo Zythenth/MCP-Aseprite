@@ -114,6 +114,7 @@ export declare const COMMAND_CONTRACTS: {
     export_sprite_sheet: CommandContract;
     render_animation_gif: CommandContract;
     load_reference_image: CommandContract;
+    /** With `review`, opens the window. Without it, tells what became of it: `decided` only after a person pressed a button. */
     show_human_approval: CommandContract;
 };
 export type CommandName = keyof typeof COMMAND_CONTRACTS;

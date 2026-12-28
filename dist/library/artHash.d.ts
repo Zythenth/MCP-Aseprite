@@ -15,6 +15,7 @@ export interface FrameSheet {
     columns: number;
     rows: number;
 }
+export declare const sheetColumns: (frames: number) => number;
 /** All frames in one image, side by side and without gaps. */
 export declare function buildFrameSheet(frames: ReadonlyArray<ImageBuffer>): FrameSheet;
 export declare function cutFrameSheet(sheet: ImageBuffer, count: number, columns: number, width: number, height: number): ImageBuffer[];

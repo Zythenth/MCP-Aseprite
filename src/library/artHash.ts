@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { encodeRgbaToPngBuffer, type ImageBuffer } from "../image/png.js";
+import { visiblePixels } from "../image/pixelHash.js";
 import type { FrameTag } from "./cards.js";
 import { LibraryError } from "./libraryConfig.js";
 
@@ -22,20 +23,18 @@ export function hashArtwork({ frames, durationsMs, tags }: Artwork): string {
   const hash = createHash("sha256");
   const names = tags.map(({ name, from, to, direction, repeats }) => ({ name, from, to, direction, repeats }));
   hash.update(JSON.stringify({ width: first.width, height: first.height, durationsMs, tags: names }));
-  for (const frame of frames) {
-    const pixels = Buffer.from(frame.data);
-    for (let index = 0; index < pixels.length; index += 4) if (pixels[index + 3] === 0) pixels.fill(0, index, index + 3);
-    hash.update(pixels);
-  }
+  for (const frame of frames) hash.update(visiblePixels(frame));
   return hash.digest("hex");
 }
 
 export interface FrameSheet { png: Buffer; columns: number; rows: number }
 
+export const sheetColumns = (frames: number): number => Math.ceil(Math.sqrt(frames));
+
 /** All frames in one image, side by side and without gaps. */
 export function buildFrameSheet(frames: ReadonlyArray<ImageBuffer>): FrameSheet {
   const { width, height } = frames[0];
-  const columns = Math.ceil(Math.sqrt(frames.length));
+  const columns = sheetColumns(frames.length);
   const rows = Math.ceil(frames.length / columns);
   const data = new Uint8Array(columns * width * rows * height * 4);
   frames.forEach((frame, index) => {

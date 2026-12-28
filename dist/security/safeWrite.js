@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { belongsToLibrary, OWNED_BY_LIBRARY } from "../library/ownership.js";
+import { belongsToServer, OWNED_BY_SERVER } from "./ownFolders.js";
 import { checkWrittenFile } from "./fileIntegrity.js";
 export class FileWriteError extends Error {
     code;
@@ -80,6 +81,8 @@ export async function writeFilesSafely(targets, write, expected = () => ({})) {
     for (const target of targets) {
         if (!target.byLibrary && belongsToLibrary(target.path))
             throw new FileWriteError("ART_LIBRARY", `Nothing was written to '${target.path}': ${OWNED_BY_LIBRARY}`);
+        if (belongsToServer(target.path))
+            throw new FileWriteError("SERVER_FOLDER", `Nothing was written to '${target.path}': ${OWNED_BY_SERVER}`);
         try {
             fs.accessSync(path.dirname(target.path), fs.constants.W_OK);
         }

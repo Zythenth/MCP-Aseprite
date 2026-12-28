@@ -233,6 +233,9 @@ export class MockAsepriteEngine {
   public revision = 1;
 
   public undoStack: MockTransaction[] = [];
+  /** The window where a person decides, which only `pressApproval` answers. */
+  public approvalOnScreen: { approvalId: string; contentHash: string; review: any } | null = null;
+  public readonly approvalAnswers = new Map<string, any>();
   public redoStack: MockTransaction[] = [];
   public changeJournal: PixelJournalEntry[] = [];
   public palette: Uint32Array = new Uint32Array(256);
@@ -257,6 +260,14 @@ export class MockAsepriteEngine {
 
   constructor(width = 32, height = 32) {
     this.reset(width, height);
+  }
+
+  /** What a person does with the window. Without a decision, they close it. */
+  public pressApproval(decision?: "approved" | "changes_requested" | "rejected", feedback = "", reason?: string): void {
+    if (!this.approvalOnScreen) throw new Error("No window waits for a person.");
+    const { approvalId, contentHash } = this.approvalOnScreen;
+    this.approvalOnScreen = null;
+    this.approvalAnswers.set(approvalId, decision ? { state: "decided", decision, feedback, reason, contentHash } : { state: "later", contentHash });
   }
 
   public reset(width = 32, height = 32): void {
@@ -3021,13 +3032,16 @@ export class MockAsepriteEngine {
         };
       }
 
-      case "show_human_approval":
-        return {
-          decision: params.mockDecision ?? "approved",
-          feedback: params.mockFeedback ?? "Mock approval",
-          frameNumber: this.resolveTargetFrame(params.frameNumber).frameNumber,
-          previewShown: true,
-        };
+      case "show_human_approval": {
+        const { approvalId, contentHash, review } = params;
+        if (this.approvalOnScreen?.approvalId === approvalId) return { state: "open" };
+        const answer = this.approvalAnswers.get(approvalId);
+        if (!review) return answer ?? { state: "unknown" };
+        if (answer?.state === "decided") return answer;
+        if (this.approvalOnScreen) return { state: "busy", openApprovalId: this.approvalOnScreen.approvalId };
+        this.approvalOnScreen = { approvalId, contentHash, review };
+        return { state: "open" };
+      }
 
       // File / Canvas tools
       case "open_sprite": {

@@ -22,6 +22,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import os from "node:os";
 import { encodeRgbaToPngBuffer } from "../../src/image/png.js";
+import { whenAsked } from "../harness/person.js";
 
 function text(result: any): any {
   if (!result || !result.content) return undefined;
@@ -545,10 +546,10 @@ describe("Tier 4: Real-World Application Scenarios", () => {
     expect(qaRes.isError).toBeFalsy();
 
     // 12. Request native human approval
-    const approvalRes: any = await client.callTool({
+    const [approvalRes]: any[] = await Promise.all([client.callTool({
       name: "request_human_approval",
       arguments: { summary: "Approve finalized hero_dash animation", frameNumber: 1 },
-    });
+    }), whenAsked(mockBridge.engine, "approved")]);
     expect(approvalRes.isError).toBeFalsy();
     const approval = text(approvalRes);
     expect(approval.decision).toBe("approved");

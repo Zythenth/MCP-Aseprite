@@ -10,6 +10,7 @@ import { decodePngBase64Sync, decodePngBufferSync } from "../../image/png.js";
 import { analyzeImagePalette } from "../../image/pixelArt.js";
 import { resolveAnimationPlayback, } from "../animationSelection.js";
 import { bridgeToolError, bridgeToolResult } from "./common.js";
+import { approvalFailure, documentOf, readFrames } from "./approval.js";
 import { gifTimingNote } from "./animation.js";
 import { exportFromEditor, saveActiveSprite } from "../editorFiles.js";
 const MAX_REFERENCE_FILE_BYTES = 64 * 1024 * 1024;
@@ -674,9 +675,9 @@ export function registerFileTools(server, dispatcher, stateTracker, workflowStat
             if (isFinal && !approvalState) {
                 throw new Error("Final export approval gate is unavailable; restart the MCP server with the bundled tools.");
             }
-            const humanApproval = isFinal
-                ? approvalState.validate(params.humanApprovalId, stateTracker.getDocumentId(), stateTracker.getRevision())
-                : undefined;
+            // Said before the work of reading every frame.
+            if (isFinal && !params.humanApprovalId)
+                throw new Error("Final export requires humanApprovalId from request_human_approval.");
             const capabilities = stateTracker.getCapabilities();
             if (!capabilities.animationInspection) {
                 throw new Error("The connected Aseprite bridge cannot inspect animations. Reinstall the bundled Lua bridge.");
@@ -686,6 +687,10 @@ export function registerFileTools(server, dispatcher, stateTracker, workflowStat
             if (playback.frameNumbers.length > MAX_ANIMATION_EXPORT_FRAMES) {
                 throw new Error(`Animation export is limited to ${MAX_ANIMATION_EXPORT_FRAMES} playback frames.`);
             }
+            const humanApproval = isFinal ? approvalState.requireApproved(params.humanApprovalId, {
+                document: documentOf(stateTracker, inspection), sequence: params.format === "png" ? playback.frameNumbers.slice(0, 1) : playback.frameNumbers,
+                frames: await readFrames(dispatcher, inspection, params.format === "png" ? playback.frameNumbers.slice(0, 1) : playback.frameNumbers),
+            }) : undefined;
             const roots = getAllowedRoots();
             const projectRoot = resolveProjectRoot(undefined, roots);
             const overwrite = params.overwrite ?? false;
@@ -777,7 +782,7 @@ export function registerFileTools(server, dispatcher, stateTracker, workflowStat
                         }, null, 2) }] };
         }
         catch (error) {
-            return bridgeToolError(error);
+            return approvalFailure(error);
         }
     });
 }
