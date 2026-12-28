@@ -3,6 +3,7 @@
  * Local WebSocket server strictly bound to 127.0.0.1:32123
  * Manages socket lifecycle, loopback IP security checks, and keepalive heartbeat.
  */
+import { daemonAccessRules } from "./accessRules.js";
 import type { CommandDispatcher } from "./dispatcher.js";
 import type { BridgeState } from "./state.js";
 export interface WsServerOptions {
@@ -15,6 +16,8 @@ export interface WsServerOptions {
     handshakeTimeoutMs?: number;
     allowRemote?: boolean;
     allowedRemoteIps?: string[];
+    /** Limits for every connection. By default, the ones in the environment of the daemon. */
+    accessLimits?: ReturnType<typeof daemonAccessRules>;
 }
 export declare class BridgeWebSocketServer {
     private static readonly MAX_PENDING_HANDSHAKES;
@@ -36,6 +39,8 @@ export declare class BridgeWebSocketServer {
     private readonly handshakeTimeoutMs;
     private readonly allowRemote;
     private readonly allowedRemoteIps;
+    private readonly accessLimits;
+    private readonly peerAccess;
     private readonly dispatcher;
     private readonly state;
     constructor(dispatcher: CommandDispatcher, state: BridgeState, options?: WsServerOptions);

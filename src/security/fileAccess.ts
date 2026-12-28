@@ -11,7 +11,8 @@ export const ALLOWED_REFERENCE_EXTENSIONS = [".png", ".jpg", ".jpeg", ".webp"] a
 /**
  * Resolves and canonicalizes configured allowed root directories.
  * Parses paths separated by path.delimiter (; on Windows, : on POSIX).
- * If undefined or empty, defaults to process.cwd().
+ * If undefined or empty, defaults to process.cwd(), or to no folder at all when the client
+ * started the server at the root of a disk or in a folder of the system.
  * Rejects invalid, relative, or non-directory paths explicitly.
  */
 export function resolveAllowedRoots(rawEnv?: string): string[] {
@@ -19,7 +20,7 @@ export function resolveAllowedRoots(rawEnv?: string): string[] {
     const cwd = process.cwd();
     try {
       const realCwd = fs.realpathSync(cwd);
-      return [realCwd];
+      return isSystemFolder(realCwd) ? [] : [realCwd];
     } catch (err: any) {
       throw new Error(`Failed to resolve default allowed root (process.cwd): ${err.message}`);
     }
@@ -38,6 +39,10 @@ export function resolveAllowedRoots(rawEnv?: string): string[] {
   for (const entry of rawEntries) {
     if (!path.isAbsolute(entry)) {
       throw new Error(`Configured allowed path is not absolute: '${entry}'`);
+    }
+
+    if (path.resolve(entry) === "/") {
+      throw new Error("'/' cannot be an allowed path: it is the whole computer. Choose the folder of your sprites.");
     }
 
     let stat: fs.Stats;
@@ -64,6 +69,20 @@ export function resolveAllowedRoots(rawEnv?: string): string[] {
   }
 
   return roots;
+}
+
+const NO_ALLOWED_ROOTS = "No folder is allowed yet. Set ASEPRITE_ALLOWED_PATHS to the folder of your sprites in the configuration of the MCP client.";
+
+/** Folders that nobody chose as a project: some clients start servers there. */
+export function isSystemFolder(folder: string, platform: NodeJS.Platform = process.platform, env: NodeJS.ProcessEnv = process.env): boolean {
+  const paths = platform === "win32" ? path.win32 : path.posix;
+  const real = paths.resolve(folder);
+  if (paths.dirname(real) === real) return true;
+  const system = platform === "win32"
+    ? [env.SystemRoot, env.ProgramFiles, env["ProgramFiles(x86)"], env.ProgramData].filter((item): item is string => Boolean(item))
+    : ["/bin", "/boot", "/dev", "/etc", "/lib", "/proc", "/sbin", "/sys", "/usr", "/var/lib", "/System", "/Library", "/Applications"];
+  const plain = (value: string) => platform === "win32" ? paths.resolve(value).toLowerCase() : value;
+  return system.some((item) => plain(real) === plain(item) || plain(real).startsWith(plain(item) + paths.sep));
 }
 
 /**
@@ -109,7 +128,7 @@ export function resolveProjectRoot(
   rawEnv: string | undefined = process.env.ASEPRITE_PROJECT_ROOT,
   roots: string[] = getAllowedRoots()
 ): string {
-  if (roots.length === 0) throw new Error("No allowed roots configured.");
+  if (roots.length === 0) throw new Error(NO_ALLOWED_ROOTS);
   const configured = rawEnv?.trim();
   const candidate = configured && configured.length > 0 ? configured : roots[0];
   if (!path.isAbsolute(candidate)) {
@@ -149,6 +168,8 @@ function canonicalizeCandidate(candidate: string, roots: string[]): string {
   let ancestor = candidate;
   const missingParts: string[] = [];
   while (!fs.existsSync(ancestor)) {
+    // A link to nowhere would be followed when the file is created.
+    if (fs.lstatSync(ancestor, { throwIfNoEntry: false })) throw new Error("Access denied: path resolves outside allowed roots.");
     const parent = path.dirname(ancestor);
     if (parent === ancestor) throw new Error(`Unable to resolve an existing ancestor for '${candidate}'.`);
     missingParts.unshift(path.basename(ancestor));
@@ -180,7 +201,7 @@ export function resolveProjectPath(
     throw new Error("File path is required.");
   }
   if (roots.length === 0) {
-    throw new Error("No allowed roots configured.");
+    throw new Error(NO_ALLOWED_ROOTS);
   }
 
   const canonicalProjectRoot = resolveProjectRoot(projectRoot, roots);

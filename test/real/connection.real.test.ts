@@ -1,10 +1,14 @@
 /** Who may talk to the real editor, and who the real editor talks to. */
 import { execFileSync } from "node:child_process";
+import fs from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { WebSocketServer } from "ws";
+import { CommandDispatcher } from "../../src/bridge/dispatcher.js";
 import { createProof } from "../../src/bridge/handshake.js";
 import { BRIDGE_PROTOCOL_VERSION } from "../../src/bridge/protocol.js";
+import { BridgeState } from "../../src/bridge/state.js";
+import { BridgeWebSocketServer } from "../../src/bridge/wsServer.js";
 import { RawConnection, bridgeIdentity, clientIdentity } from "../harness/rawConnection.js";
 import { REPO, RealEditor, hasRealEditor, sleep } from "./harness/editor.js";
 
@@ -80,6 +84,51 @@ describe.skipIf(!hasRealEditor)("connection of the real editor", () => {
     await editor.ok("new_sprite", { width: 4, height: 4 });
     expect(editor.daemonLog()).toContain("Invalid bridge authentication");
     expect(editor.daemonLog()).not.toContain(editor.token);
+  });
+
+  it("another program with the token keeps to the rules that it states, on the real disk", async () => {
+    editor = await RealEditor.start();
+    await editor.ok("new_sprite", { width: 4, height: 4 });
+    const ask = async (access: object, command: string, params: object): Promise<any> => {
+      const program = await RawConnection.open(editor!.port);
+      await program.authenticate("client", editor!.token, clientIdentity({ access }));
+      program.send({ id: "raw", command, params });
+      let answer = await program.next();
+      while (answer && answer.id !== "raw") answer = await program.next();
+      program.socket.terminate();
+      return answer;
+    };
+    const outside = path.join(editor.home, "outside.png");
+    const folders = [editor.workspace];
+    expect(await ask({ readOnly: false, folders }, "export_png", { outputPath: outside })).toMatchObject({ error: { code: "PATH_NOT_ALLOWED" } });
+    expect(await ask({ readOnly: true, folders }, "export_png", { outputPath: path.join(editor.workspace, "a.png") })).toMatchObject({ error: { code: "READ_ONLY" } });
+    expect(await ask({ readOnly: true, folders }, "set_pixel", { x: 0, y: 0, color: "#FF0000FF" })).toMatchObject({ error: { code: "READ_ONLY" } });
+    expect(await ask({ readOnly: false, folders }, "export_png", { outputPath: path.join(editor.workspace, "a.png") })).toMatchObject({ success: true });
+    expect(fs.existsSync(outside)).toBe(false);
+  });
+
+  it("the extension checks the rules again before writing, without counting on the daemon", async () => {
+    editor = await RealEditor.start({ withDaemon: false, withServer: false });
+    execFileSync(process.execPath, [path.join(REPO, "dist/bridge/setupToken.js")], { env: editor.env });
+    const dispatcher = new CommandDispatcher();
+    const daemon = new BridgeWebSocketServer(dispatcher, new BridgeState(), { host: "127.0.0.1", port: editor.port, token: editor.token });
+    await daemon.start();
+    try {
+      const deadline = Date.now() + 25_000;
+      while (!dispatcher.isConnected() && Date.now() < deadline) await sleep(100);
+      const free = { readOnly: false, folders: [editor.workspace] };
+      const inside = path.join(editor.workspace, "a.png");
+      await dispatcher.send("new_sprite", { width: 4, height: 4 }, 8000, free);
+      await expect(dispatcher.send("export_png", { outputPath: inside }, 8000)).rejects.toMatchObject({ code: "READ_ONLY" });
+      await expect(dispatcher.send("set_pixel", { x: 0, y: 0, color: "#FF0000FF" }, 8000, { ...free, readOnly: true })).rejects.toMatchObject({ code: "READ_ONLY" });
+      for (const outputPath of [path.join(editor.home, "a.png"), `${editor.workspace}-other/a.png`, `${editor.workspace}/../a.png`]) {
+        await expect(dispatcher.send("export_png", { outputPath }, 8000, free), outputPath).rejects.toMatchObject({ code: "PATH_NOT_ALLOWED" });
+      }
+      await expect(dispatcher.send("get_sprite_info", {}, 8000)).resolves.toMatchObject({ width: 4 });
+      await dispatcher.send("render_animation_gif", { frameNumbers: [1] }, 8000, { readOnly: true, folders: [] });
+      await dispatcher.send("export_png", { outputPath: inside }, 8000, free);
+      expect(fs.existsSync(inside)).toBe(true);
+    } finally { await daemon.close(); }
   });
 
   it("the extension comes back on its own when the daemon is restarted", async () => {

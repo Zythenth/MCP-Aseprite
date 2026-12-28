@@ -1429,15 +1429,15 @@ end
 -- ------------------------------------------------------------------------------
 -- BEGIN GENERATED CONTRACT (npm run generate:contract; do not edit by hand)
 local COMMAND_CONTRACT = {
-  aseprite_status = { access = "read", params = { } },
-  get_sprite_info = { access = "read", params = { } },
-  get_changes_since = { access = "read", params = { sinceRevision = "any", sessionId = "string" } },
+  aseprite_status = { access = "read", readOnly = true, params = { } },
+  get_sprite_info = { access = "read", readOnly = true, params = { } },
+  get_changes_since = { access = "read", readOnly = true, params = { sinceRevision = "any", sessionId = "string" } },
   new_sprite = { access = "document", params = { width = "int", height = "int", colorMode = "enum:rgb,grayscale,indexed", returnPreview = "bool" } },
-  open_sprite = { access = "document", params = { filePath = "string!", asAnimation = "bool" } },
+  open_sprite = { access = "document", readOnly = true, params = { filePath = "path:read!", asAnimation = "bool" } },
   resize_canvas = { access = "document", params = { width = "int!", height = "int!", anchor = "enum:top_left,center,top_right,bottom_left,bottom_right", returnPreview = "bool" } },
-  get_canvas = { access = "read", params = { frameNumber = "int", layerName = "string" } },
-  get_pixel_grid = { access = "read", params = { layerName = "string", layerIndex = "int", frameNumber = "int", format = "enum:hex,rgba,indexed,compact", region = "rect" } },
-  inspect_sprite = { access = "read", params = { layerName = "string", layerIndex = "int", frameNumber = "int", format = "enum:hex,rgba,indexed,compact", region = "rect" } },
+  get_canvas = { access = "read", readOnly = true, params = { frameNumber = "int", layerName = "string" } },
+  get_pixel_grid = { access = "read", readOnly = true, params = { layerName = "string", layerIndex = "int", frameNumber = "int", format = "enum:hex,rgba,indexed,compact", region = "rect" } },
+  inspect_sprite = { access = "read", readOnly = true, params = { layerName = "string", layerIndex = "int", frameNumber = "int", format = "enum:hex,rgba,indexed,compact", region = "rect" } },
   set_pixels = { access = "paint", params = { pixels = "array!", layerName = "string", layerIndex = "int", frameNumber = "int", returnPreview = "bool" } },
   set_pixel = { access = "paint", params = { x = "int!", y = "int!", color = "color!", layerName = "string", layerIndex = "int", frameNumber = "int", returnPreview = "bool" } },
   erase_pixels = { access = "paint", params = { points = "array!", layerName = "string", layerIndex = "int", frameNumber = "int", returnPreview = "bool" } },
@@ -1449,16 +1449,16 @@ local COMMAND_CONTRACT = {
   batch_animation_edits = { access = "composite", params = { operations = "array!", returnPreview = "bool" } },
   undo = { access = "history", params = { returnPreview = "bool" } },
   redo = { access = "history", params = { returnPreview = "bool" } },
-  get_palette = { access = "read", params = { } },
+  get_palette = { access = "read", readOnly = true, params = { } },
   set_palette_color = { access = "structure", params = { index = "int!", color = "color!", returnPreview = "bool" } },
-  find_palette_color = { access = "read", params = { color = "color!", findNearest = "bool" } },
-  list_layers = { access = "read", params = { } },
-  list_layer_tree = { access = "read", params = { } },
+  find_palette_color = { access = "read", readOnly = true, params = { color = "color!", findNearest = "bool" } },
+  list_layers = { access = "read", readOnly = true, params = { } },
+  list_layer_tree = { access = "read", readOnly = true, params = { } },
   create_layer = { access = "structure", params = { name = "string", parentGroup = "string", returnPreview = "bool" } },
   create_group = { access = "structure", params = { name = "string", parentGroup = "string", returnPreview = "bool" } },
   rename_layer = { access = "structure", params = { oldName = "string!", newName = "string!", returnPreview = "bool" } },
   delete_layer = { access = "structure", params = { name = "string!", confirm = "bool", returnPreview = "bool" } },
-  select_layer = { access = "context", params = { name = "string!" } },
+  select_layer = { access = "context", readOnly = true, params = { name = "string!" } },
   set_layer_visibility = { access = "structure", params = { name = "string!", visible = "bool!", returnPreview = "bool" } },
   set_layer_opacity = { access = "structure", params = { name = "string!", opacity = "int!", returnPreview = "bool" } },
   move_layer = { access = "structure", params = { name = "string!", targetIndex = "int!", returnPreview = "bool" } },
@@ -1467,7 +1467,7 @@ local COMMAND_CONTRACT = {
   set_layer_blend_mode = { access = "structure", params = { layerName = "string", layerIndex = "int", blendMode = "string!", returnPreview = "bool" } },
   merge_down_layer = { access = "structure", params = { layerName = "string", layerIndex = "int", confirm = "bool!", returnPreview = "bool" } },
   flatten_layers = { access = "structure", params = { confirm = "bool!", returnPreview = "bool" } },
-  get_cel = { access = "read", params = { layerName = "string", layerIndex = "int", frameNumber = "int" } },
+  get_cel = { access = "read", readOnly = true, params = { layerName = "string", layerIndex = "int", frameNumber = "int" } },
   create_cel = { access = "structure", params = { layerName = "string", layerIndex = "int", frameNumber = "int", returnPreview = "bool", x = "int", y = "int", width = "int", height = "int", color = "color" } },
   delete_cel = { access = "structure", params = { layerName = "string", layerIndex = "int", frameNumber = "int", returnPreview = "bool", confirm = "bool!" } },
   set_cel_position = { access = "structure", params = { layerName = "string", layerIndex = "int", frameNumber = "int", returnPreview = "bool", x = "int", y = "int", dx = "int", dy = "int" } },
@@ -1476,43 +1476,43 @@ local COMMAND_CONTRACT = {
   unlink_cel = { access = "structure", params = { layerName = "string", layerIndex = "int", frameNumber = "int", returnPreview = "bool" } },
   copy_cel = { access = "structure", params = { sourceLayerName = "string", sourceLayerIndex = "int", sourceFrame = "int!", targetLayerName = "string", targetLayerIndex = "int", targetFrame = "int!", replaceExisting = "bool", returnPreview = "bool" } },
   move_cel = { access = "structure", params = { sourceLayerName = "string", sourceLayerIndex = "int", sourceFrame = "int!", targetLayerName = "string", targetLayerIndex = "int", targetFrame = "int!", replaceExisting = "bool", returnPreview = "bool" } },
-  list_slices = { access = "read", params = { } },
-  get_slice = { access = "read", params = { name = "string!" } },
+  list_slices = { access = "read", readOnly = true, params = { } },
+  get_slice = { access = "read", readOnly = true, params = { name = "string!" } },
   create_slice = { access = "structure", params = { name = "string!", bounds = "rect!", center = "rect|null", pivot = "point|null", color = "color", data = "string", returnPreview = "bool" } },
   update_slice = { access = "structure", params = { name = "string!", newName = "string", bounds = "rect", center = "rect|null", pivot = "point|null", color = "color", data = "string", returnPreview = "bool" } },
   delete_slice = { access = "structure", params = { name = "string!", confirm = "bool!", returnPreview = "bool" } },
-  get_selection = { access = "read", params = { } },
+  get_selection = { access = "read", readOnly = true, params = { } },
   set_selection = { access = "context", params = { x = "int!", y = "int!", width = "int!", height = "int!", operation = "enum:replace,add,subtract,intersect", returnPreview = "bool" } },
   clear_selection = { access = "context", params = { returnPreview = "bool" } },
   invert_selection = { access = "context", params = { returnPreview = "bool" } },
-  list_tilesets = { access = "read", params = { } },
+  list_tilesets = { access = "read", readOnly = true, params = { } },
   create_tileset = { access = "structure", params = { name = "string!", tileWidth = "int!", tileHeight = "int!", tileCount = "int", baseIndex = "int", returnPreview = "bool" } },
   delete_tileset = { access = "structure", params = { tilesetIndex = "int!", confirm = "bool!", returnPreview = "bool" } },
-  get_tile = { access = "read", params = { tilesetIndex = "int!", tileIndex = "int!" } },
+  get_tile = { access = "read", readOnly = true, params = { tilesetIndex = "int!", tileIndex = "int!" } },
   set_tile_pixels = { access = "paint", params = { tilesetIndex = "int!", tileIndex = "int!", pixels = "array!", returnPreview = "bool" } },
   create_tilemap_layer = { access = "structure", params = { name = "string!", tilesetIndex = "int!", frameNumber = "int", parentGroup = "string", returnPreview = "bool" } },
-  get_tilemap = { access = "read", params = { layerName = "string", layerIndex = "int", frameNumber = "int" } },
+  get_tilemap = { access = "read", readOnly = true, params = { layerName = "string", layerIndex = "int", frameNumber = "int" } },
   set_tiles = { access = "paint", params = { layerName = "string", layerIndex = "int", frameNumber = "int", returnPreview = "bool", tiles = "array!" } },
-  inspect_animation = { access = "read", params = { } },
-  list_frames = { access = "read", params = { } },
-  select_frame = { access = "context", params = { frameNumber = "int!" } },
+  inspect_animation = { access = "read", readOnly = true, params = { } },
+  list_frames = { access = "read", readOnly = true, params = { } },
+  select_frame = { access = "context", readOnly = true, params = { frameNumber = "int!" } },
   create_frame = { access = "structure", params = { afterFrame = "int", duration = "int", returnPreview = "bool" } },
   duplicate_frame = { access = "structure", params = { frameNumber = "int!", returnPreview = "bool" } },
   delete_frame = { access = "structure", params = { frameNumber = "int!", confirm = "bool", returnPreview = "bool" } },
   set_frame_duration = { access = "structure", params = { frameNumber = "int!", durationMs = "int!", returnPreview = "bool" } },
   set_frame_durations = { access = "structure", params = { durations = "array", fromFrame = "int", toFrame = "int", durationMs = "int", returnPreview = "bool" } },
   move_frame = { access = "structure", params = { fromFrame = "int!", toFrame = "int!", returnPreview = "bool" } },
-  list_tags = { access = "read", params = { } },
+  list_tags = { access = "read", readOnly = true, params = { } },
   create_tag = { access = "structure", params = { name = "string", fromFrame = "int!", toFrame = "int!", color = "color", direction = "enum:forward,reverse,pingpong,pingpong_reverse", repeats = "int", returnPreview = "bool" } },
   update_tag = { access = "structure", params = { name = "string!", newName = "string", fromFrame = "int", toFrame = "int", color = "color", direction = "enum:forward,reverse,pingpong,pingpong_reverse", repeats = "int", returnPreview = "bool" } },
   delete_tag = { access = "structure", params = { name = "string!", confirm = "bool!", returnPreview = "bool" } },
-  save_sprite_copy = { access = "file", params = { filePath = "string!", expectedFilePath = "string" } },
-  mark_sprite_saved = { access = "file", params = { filePath = "string!", spriteId = "int!", expectedRevision = "int!" } },
-  export_png = { access = "file", params = { outputPath = "string!", frameNumber = "int", scale = "int", overwrite = "bool" } },
-  export_sprite_sheet = { access = "file", params = { outputPath = "string!", frameNumbers = "array", tagName = "string", fromFrame = "int", toFrame = "int", layerNames = "array", layout = "enum:horizontal,vertical,grid", columns = "int", spacing = "int", scale = "int", overwrite = "bool" } },
-  render_animation_gif = { access = "file", params = { frameNumbers = "array!", tagName = "string", scale = "int", loop = "bool", outputPath = "string", overwrite = "bool" } },
-  load_reference_image = { access = "read", params = { filePath = "string!" } },
-  show_human_approval = { access = "read", params = { title = "string", summary = "string", frameNumber = "int" } },
+  save_sprite_copy = { access = "file", params = { filePath = "path:write!", expectedFilePath = "string" } },
+  mark_sprite_saved = { access = "file", params = { filePath = "path:read!", spriteId = "int!", expectedRevision = "int!" } },
+  export_png = { access = "file", params = { outputPath = "path:write!", frameNumber = "int", scale = "int", overwrite = "bool" } },
+  export_sprite_sheet = { access = "file", params = { outputPath = "path:write!", frameNumbers = "array", tagName = "string", fromFrame = "int", toFrame = "int", layerNames = "array", layout = "enum:horizontal,vertical,grid", columns = "int", spacing = "int", scale = "int", overwrite = "bool" } },
+  render_animation_gif = { access = "file", params = { frameNumbers = "array!", tagName = "string", scale = "int", loop = "bool", outputPath = "path:write", overwrite = "bool" } },
+  load_reference_image = { access = "read", readOnly = true, params = { filePath = "path:read!" } },
+  show_human_approval = { access = "read", readOnly = true, params = { title = "string", summary = "string", frameNumber = "int" } },
 }
 -- END GENERATED CONTRACT
 
@@ -1528,7 +1528,7 @@ local function matchesContractType(expected, value)
   if expected == "any" then return true end
   if expected == "int" then return isWholeNumber(value) end
   if expected == "number" then return type(value) == "number" and value == value and math.abs(value) < math.huge end
-  if expected == "string" or expected == "color" then return type(value) == "string" end
+  if expected == "string" or expected == "color" or expected:sub(1, 5) == "path:" then return type(value) == "string" end
   if expected == "bool" then return type(value) == "boolean" end
   if type(value) ~= "table" or value == JSON_NULL then return false end
   if expected == "array" or getmetatable(value) == JSON_LIST then return expected == "array" and getmetatable(value) == JSON_LIST end
@@ -1559,6 +1559,35 @@ local function checkCommandParams(command, params)
   for name, declared in pairs(fields) do
     if declared:sub(-1) == "!" and params[name] == nil then
       fail("INVALID_PARAMS", "Missing parameter '" .. name .. "' for '" .. command .. "'.")
+    end
+  end
+end
+
+-- The daemon already refused what the rules of the connection forbid. Checked again here because
+-- this is the last place before the disk.
+local function requireAccess(command, params, access)
+  local contract = COMMAND_CONTRACT[command]
+  local rules = type(access) == "table" and access or { readOnly = true, folders = {} }
+  local readsOnly = contract.readOnly or (command == "render_animation_gif" and params.outputPath == nil)
+  if rules.readOnly ~= false and not readsOnly then
+    fail("READ_ONLY", "'" .. command .. "' was refused: this connection is read-only.")
+  end
+  local windows = app.fs.pathSeparator == "\\"
+  local function plain(value)
+    value = app.fs.normalizePath(value)
+    return windows and value:gsub("/", "\\"):lower() or value
+  end
+  for name, declared in pairs(contract.params) do
+    if declared:sub(1, 10) == "path:write" and params[name] ~= nil then
+      local target, inside = plain(params[name]), false
+      for _, folder in ipairs(type(rules.folders) == "table" and rules.folders or {}) do
+        local prefix = plain(folder)
+        if prefix:sub(-1) ~= app.fs.pathSeparator then prefix = prefix .. app.fs.pathSeparator end
+        if target:sub(1, #prefix) == prefix then inside = true end
+      end
+      if not inside then
+        fail("PATH_NOT_ALLOWED", "'" .. command .. "' was refused for the path '" .. params[name] .. "': it is outside the allowed folders.")
+      end
     end
   end
 end
@@ -5009,6 +5038,7 @@ initWebSocket = function(dlg)
           local success, resultOrErr = pcall(function()
             local params = req.params or {}
             checkCommandParams(req.command, params)
+            requireAccess(req.command, params, req.access)
             approximations = { reported = {}, seen = {}, count = 0 }
             local result = handlers[req.command](params)
             if approximations.count > 0 then

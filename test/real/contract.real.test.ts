@@ -19,7 +19,7 @@ describe.skipIf(!hasRealEditor)("command contract: simulated editor against the 
     editor = await RealEditor.start();
     dispatcher = new CommandDispatcher();
     const state = new BridgeState();
-    peer = new SharedBridgeClient(dispatcher, state, { host: "127.0.0.1", port: editor.port, token: editor.token });
+    peer = new SharedBridgeClient(dispatcher, state, { host: "127.0.0.1", port: editor.port, token: editor.token, access: editor.access });
     await peer.connect();
   });
   afterAll(async () => {

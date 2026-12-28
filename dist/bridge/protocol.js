@@ -27,6 +27,8 @@ export var BridgeErrorCode;
     BridgeErrorCode["TIMEOUT"] = "TIMEOUT";
     BridgeErrorCode["DISCONNECTED"] = "DISCONNECTED";
     BridgeErrorCode["UNKNOWN_COMMAND"] = "UNKNOWN_COMMAND";
+    BridgeErrorCode["READ_ONLY"] = "READ_ONLY";
+    BridgeErrorCode["PATH_NOT_ALLOWED"] = "PATH_NOT_ALLOWED";
     BridgeErrorCode["CONFIRMATION_REQUIRED"] = "CONFIRMATION_REQUIRED";
     BridgeErrorCode["CANNOT_DELETE_LAST_LAYER"] = "CANNOT_DELETE_LAST_LAYER";
     BridgeErrorCode["CANNOT_DELETE_LAST_FRAME"] = "CANNOT_DELETE_LAST_FRAME";

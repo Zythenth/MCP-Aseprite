@@ -6,7 +6,8 @@
  *
  * A field is `type` when optional and `type!` when always present. Types: int, number,
  * string, bool, color, rect, point, array, object, any, `enum:a,b`, and a trailing
- * `|null` when null is a valid value.
+ * `|null` when null is a valid value. `path:read` and `path:write` are absolute paths that
+ * must be inside the allowed folders of whoever asks: see accessRules.ts.
  */
 
 /**
@@ -69,7 +70,7 @@ export const COMMAND_CONTRACTS = {
   new_sprite: command("document", { width: "int", height: "int", colorMode: "enum:rgb,grayscale,indexed", ...preview }, {
     success: "bool!", width: "int!", height: "int!", colorMode: "string!", revision: "int!", preview: "object",
   }),
-  open_sprite: command("document", { filePath: "string!", asAnimation: "bool" }, { success: "bool!", filename: "string!", frames: "int!", revision: "int!" }),
+  open_sprite: command("document", { filePath: "path:read!", asAnimation: "bool" }, { success: "bool!", filename: "string!", frames: "int!", revision: "int!" }),
   resize_canvas: command("document", {
     width: "int!", height: "int!", anchor: "enum:top_left,center,top_right,bottom_left,bottom_right", ...preview,
   }, {
@@ -214,35 +215,44 @@ export const COMMAND_CONTRACTS = {
 
   // --- Files and dialogs
   // The server gives a temporary path, checks the copy, replaces the file and then marks the sprite as saved.
-  save_sprite_copy: command("file", { filePath: "string!", expectedFilePath: "string" }, {
+  save_sprite_copy: command("file", { filePath: "path:write!", expectedFilePath: "string" }, {
     success: "bool!", filePath: "string!", spriteId: "int!", revision: "int!", width: "int!", height: "int!", frames: "int!",
   }),
-  mark_sprite_saved: command("file", { filePath: "string!", spriteId: "int!", expectedRevision: "int!" }, {
+  mark_sprite_saved: command("file", { filePath: "path:read!", spriteId: "int!", expectedRevision: "int!" }, {
     success: "bool!", filename: "string!", isModified: "bool!", revision: "int!",
   }),
-  export_png: command("file", { outputPath: "string!", frameNumber: "int", scale: "int", overwrite: "bool" }, {
+  export_png: command("file", { outputPath: "path:write!", frameNumber: "int", scale: "int", overwrite: "bool" }, {
     success: "bool!", outputPath: "string!", frameNumber: "int!", scale: "int!", width: "int!", height: "int!",
   }),
   export_sprite_sheet: command("file", {
-    outputPath: "string!", frameNumbers: "array", tagName: "string", fromFrame: "int", toFrame: "int", layerNames: "array",
+    outputPath: "path:write!", frameNumbers: "array", tagName: "string", fromFrame: "int", toFrame: "int", layerNames: "array",
     layout: "enum:horizontal,vertical,grid", columns: "int", spacing: "int", scale: "int", overwrite: "bool",
   }, {
     success: "bool!", outputPath: "string!", frameNumbers: "array!", tagName: "string", layerNames: "array", layout: "string!",
     columns: "int!", rows: "int!", scale: "int!", spacing: "int!", width: "int!", height: "int!",
   }),
   render_animation_gif: command("file", {
-    frameNumbers: "array!", tagName: "string", scale: "int", loop: "bool", outputPath: "string", overwrite: "bool",
+    frameNumbers: "array!", tagName: "string", scale: "int", loop: "bool", outputPath: "path:write", overwrite: "bool",
   }, {
     success: "bool!", outputPath: "string", frameNumbers: "array!", durationsMs: "array!", totalDurationMs: "int!", gifDurationsMs: "array!", gifTotalDurationMs: "int!",
     width: "int!", height: "int!", scale: "int!", loop: "bool!", gifBase64: "string", sizeBytes: "int",
   }),
-  load_reference_image: command("read", { filePath: "string!" }, { success: "bool!", width: "int!", height: "int!", colorMode: "string!", pngBase64: "string!" }),
+  load_reference_image: command("read", { filePath: "path:read!" }, { success: "bool!", width: "int!", height: "int!", colorMode: "string!", pngBase64: "string!" }),
   show_human_approval: command("read", { title: "string", summary: "string", frameNumber: "int" }, {
     decision: "enum:approved,changes_requested,rejected!", feedback: "string!", frameNumber: "int!", previewShown: "bool!", revision: "int!",
   }),
 } satisfies Record<string, CommandContract>;
 
 export type CommandName = keyof typeof COMMAND_CONTRACTS;
+
+/** Looking around needs these, and none of them changes a sprite or a file. */
+const NAVIGATION: ReadonlySet<string> = new Set(["open_sprite", "select_layer", "select_frame"]);
+
+/** Commands that a read-only connection may send. A GIF without a path is made in memory. */
+export function isReadOnlyCommand(name: string, params: Record<string, unknown> = {}): boolean {
+  if (name === "render_animation_gif") return params.outputPath === undefined;
+  return contractOf(name)?.access === "read" || NAVIGATION.has(name);
+}
 
 export function contractOf(name: string): CommandContract | undefined {
   return Object.prototype.hasOwnProperty.call(COMMAND_CONTRACTS, name)

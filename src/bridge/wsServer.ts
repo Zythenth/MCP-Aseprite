@@ -35,6 +35,7 @@ import {
 } from "../config.js";
 import { MAX_HANDSHAKE_MESSAGE_LENGTH, createNonce, createProof, isNonce, isProof, type HandshakeTranscript } from "./handshake.js";
 import { ensureBridgeToken } from "./token.js";
+import { MAX_ACCESS_LENGTH, combineAccessRules, daemonAccessRules, parseAccessRules, refuseCommand, type AccessRules } from "./accessRules.js";
 import type { CommandDispatcher } from "./dispatcher.js";
 import type { BridgeState } from "./state.js";
 
@@ -48,6 +49,8 @@ export interface WsServerOptions {
   handshakeTimeoutMs?: number;
   allowRemote?: boolean;
   allowedRemoteIps?: string[];
+  /** Limits for every connection. By default, the ones in the environment of the daemon. */
+  accessLimits?: ReturnType<typeof daemonAccessRules>;
 }
 
 type RejectionCode = BridgeHelloRejectedMessage["data"]["code"];
@@ -93,6 +96,8 @@ export class BridgeWebSocketServer {
   private readonly handshakeTimeoutMs: number;
   private readonly allowRemote: boolean;
   private readonly allowedRemoteIps: ReadonlySet<string>;
+  private readonly accessLimits: ReturnType<typeof daemonAccessRules>;
+  private readonly peerAccess = new WeakMap<AliveWebSocket, AccessRules>();
   private readonly dispatcher: CommandDispatcher;
   private readonly state: BridgeState;
 
@@ -103,6 +108,7 @@ export class BridgeWebSocketServer {
     this.port = options.port !== undefined ? options.port : DEFAULT_BRIDGE_PORT;
     this.pingIntervalMs = options.pingIntervalMs || 15000;
     this.maxPayload = options.maxPayload !== undefined ? options.maxPayload : MAX_BRIDGE_PAYLOAD_BYTES;
+    this.accessLimits = options.accessLimits ?? daemonAccessRules();
     const { token } = options;
     this.resolveToken = token !== undefined ? () => token : ensureBridgeToken;
     this.handshakeTimeoutMs = options.handshakeTimeoutMs ?? 5000;
@@ -318,6 +324,7 @@ export class BridgeWebSocketServer {
           promoted = true;
           role = "peer";
           this.peerSockets.add(socket);
+          this.peerAccess.set(socket, combineAccessRules(handshake.access, this.accessLimits));
           const acknowledgement: BridgePeerAckMessage = {
             event: "peer_ack",
             data: {
@@ -452,9 +459,9 @@ export class BridgeWebSocketServer {
     transcript: HandshakeTranscript
   ):
     | { ok: true; role: "bridge"; data: BridgeHelloData }
-    | { ok: true; role: "client"; data: BridgePeerData }
+    | { ok: true; role: "client"; data: BridgePeerData; access: AccessRules }
     | ({ ok: false } & Rejection) {
-    const data = this.parseEnvelope(raw, "authenticate");
+    const data = this.parseEnvelope(raw, "authenticate", transcript.role === "client" ? MAX_ACCESS_LENGTH + MAX_HANDSHAKE_MESSAGE_LENGTH : undefined);
     const token = this.currentToken();
     if (!token) return { ok: false, ...TOKEN_UNAVAILABLE };
     if (!data || !isProof(token, "connection", transcript, data.proof)) {
@@ -473,7 +480,9 @@ export class BridgeWebSocketServer {
       if (typeof data.clientId !== "string" || data.clientId.length < 8 || data.clientId.length > 160) {
         return invalid("Invalid shared bridge client identifier");
       }
-      return { ok: true, role: "client", data: { sharedBridgeProtocolVersion: data.sharedBridgeProtocolVersion, clientId: data.clientId } };
+      const access = parseAccessRules(data.access);
+      if (!access) return invalid("Invalid access rules in shared bridge hello");
+      return { ok: true, role: "client", access, data: { sharedBridgeProtocolVersion: data.sharedBridgeProtocolVersion, clientId: data.clientId } };
     }
 
     if (typeof data.asepriteVersion !== "string" || data.asepriteVersion.length < 1 || data.asepriteVersion.length > 64) {
@@ -509,8 +518,8 @@ export class BridgeWebSocketServer {
     };
   }
 
-  private parseEnvelope(raw: string, event: string): Record<string, unknown> | null {
-    if (raw.length > MAX_HANDSHAKE_MESSAGE_LENGTH) return null;
+  private parseEnvelope(raw: string, event: string, maxLength = MAX_HANDSHAKE_MESSAGE_LENGTH): Record<string, unknown> | null {
+    if (raw.length > maxLength) return null;
     try {
       const message = JSON.parse(raw) as { event?: unknown; data?: unknown } | null;
       const data = message?.event === event ? message.data : undefined;
@@ -550,8 +559,16 @@ export class BridgeWebSocketServer {
       return;
     }
 
+    const access = this.peerAccess.get(socket) ?? { readOnly: true, folders: [] };
+    const refusal = refuseCommand(request.command, request.params, access);
+    if (refusal) {
+      logger.warn(`Refused a command of a shared MCP bridge peer: ${refusal.message}`);
+      this.sendPeerResponse(socket, { id: request.id, success: false, error: { code: refusal.code, message: refusal.message } });
+      return;
+    }
+
     void this.dispatcher
-      .send(request.command, request.params, request.timeoutMs)
+      .send(request.command, request.params, request.timeoutMs, access)
       .then((result) => {
         this.sendPeerResponse(socket, { id: request.id, success: true, result });
       })

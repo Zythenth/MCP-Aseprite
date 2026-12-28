@@ -17,10 +17,13 @@ export class FileWriteError extends Error {
 
 const reasonOf = (error: unknown): string => error instanceof Error ? error.message : String(error);
 
-/** Beside the target, so that the final rename never crosses disks. It never ends in a digit: the editor takes numbered images for a sequence. */
+/**
+ * Beside the target, so that the final rename never crosses disks. It does not use the name of the
+ * target, which may already be as long as the disk allows, and it never ends in a digit: the
+ * editor takes numbered images for a sequence.
+ */
 function temporaryBeside(target: string): string {
-  const extension = path.extname(target);
-  return path.join(path.dirname(target), `.${path.basename(target, extension)}.${randomBytes(5).toString("hex")}.tmp${extension}`);
+  return path.join(path.dirname(target), `.mcp-${randomBytes(8).toString("hex")}.tmp${path.extname(target)}`);
 }
 
 function requireSafeFolder(target: string): void {

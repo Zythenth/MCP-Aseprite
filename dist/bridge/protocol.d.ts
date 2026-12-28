@@ -20,6 +20,8 @@ export declare enum BridgeErrorCode {
     TIMEOUT = "TIMEOUT",
     DISCONNECTED = "DISCONNECTED",
     UNKNOWN_COMMAND = "UNKNOWN_COMMAND",
+    READ_ONLY = "READ_ONLY",
+    PATH_NOT_ALLOWED = "PATH_NOT_ALLOWED",
     CONFIRMATION_REQUIRED = "CONFIRMATION_REQUIRED",
     CANNOT_DELETE_LAST_LAYER = "CANNOT_DELETE_LAST_LAYER",
     CANNOT_DELETE_LAST_FRAME = "CANNOT_DELETE_LAST_FRAME"
@@ -29,6 +31,11 @@ export interface BridgeRequestMessage {
     command: string;
     params: Record<string, unknown>;
     timeoutMs?: number;
+    /** Added by the daemon, never by a client: the bridge checks the same rules again. */
+    access?: {
+        readOnly: boolean;
+        folders: string[];
+    };
 }
 export interface BridgeResponseError {
     code: string;
@@ -93,6 +100,11 @@ export interface BridgeHelloData {
 export interface BridgePeerData {
     sharedBridgeProtocolVersion: string;
     clientId: string;
+    /** The rules that this server follows. Without them it may not touch files. */
+    access?: {
+        readOnly: boolean;
+        folders: string[];
+    };
 }
 export interface BridgeHelloAckMessage {
     event: "hello_ack";

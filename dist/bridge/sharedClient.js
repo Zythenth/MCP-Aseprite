@@ -1,11 +1,12 @@
 import { EventEmitter } from "node:events";
 import { randomUUID } from "node:crypto";
 import { WebSocket } from "ws";
-import { MAX_BRIDGE_PAYLOAD_BYTES } from "../config.js";
+import { MAX_BRIDGE_PAYLOAD_BYTES, READ_ONLY } from "../config.js";
 import { logger } from "../logger.js";
 import { SHARED_BRIDGE_PROTOCOL_VERSION, isBridgeProtocolCompatible, } from "./protocol.js";
 import { ConnectionHandshake } from "./handshake.js";
 import { ensureBridgeToken } from "./token.js";
+import { ownAccessRules } from "./accessRules.js";
 function isStatusResult(value) {
     if (typeof value !== "object" || value === null || Array.isArray(value))
         return false;
@@ -32,6 +33,7 @@ export class SharedBridgeClient extends EventEmitter {
     port;
     token;
     handshakeTimeoutMs;
+    access;
     constructor(dispatcher, state, options) {
         super();
         this.dispatcher = dispatcher;
@@ -39,12 +41,14 @@ export class SharedBridgeClient extends EventEmitter {
         this.host = options.host;
         this.port = options.port;
         this.token = options.token;
+        this.access = options.access;
         this.handshakeTimeoutMs = options.handshakeTimeoutMs ?? 5_000;
     }
     async connect() {
         if (this.socket?.readyState === WebSocket.OPEN)
             return;
         this.closing = false;
+        const access = this.access ?? ownAccessRules(READ_ONLY);
         const handshake = new ConnectionHandshake("client", this.port, this.token ?? ensureBridgeToken());
         const socket = new WebSocket(`ws://${this.host}:${this.port}`, {
             maxPayload: MAX_BRIDGE_PAYLOAD_BYTES,
@@ -93,6 +97,7 @@ export class SharedBridgeClient extends EventEmitter {
                         const identity = {
                             sharedBridgeProtocolVersion: SHARED_BRIDGE_PROTOCOL_VERSION,
                             clientId: `mcp-${process.pid}-${randomUUID()}`,
+                            access,
                         };
                         try {
                             socket.send(JSON.stringify(handshake.answer(message, identity)));

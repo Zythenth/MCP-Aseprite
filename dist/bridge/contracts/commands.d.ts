@@ -6,7 +6,8 @@
  *
  * A field is `type` when optional and `type!` when always present. Types: int, number,
  * string, bool, color, rect, point, array, object, any, `enum:a,b`, and a trailing
- * `|null` when null is a valid value.
+ * `|null` when null is a valid value. `path:read` and `path:write` are absolute paths that
+ * must be inside the allowed folders of whoever asks: see accessRules.ts.
  */
 /**
  * - read: never changes the document or the disk.
@@ -111,5 +112,7 @@ export declare const COMMAND_CONTRACTS: {
     show_human_approval: CommandContract;
 };
 export type CommandName = keyof typeof COMMAND_CONTRACTS;
+/** Commands that a read-only connection may send. A GIF without a path is made in memory. */
+export declare function isReadOnlyCommand(name: string, params?: Record<string, unknown>): boolean;
 export declare function contractOf(name: string): CommandContract | undefined;
 //# sourceMappingURL=commands.d.ts.map

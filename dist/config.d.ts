@@ -72,6 +72,7 @@ export declare const HOST: string;
 export declare const REMOTE_PEERS: string[];
 export declare const COMMAND_TIMEOUT_MS: number;
 export declare const ALLOWED_PATHS: string[];
+/** Empty while no folder is allowed: the server starts, and the file tools explain what to set. */
 export declare const PROJECT_ROOT: string;
 export declare const READ_ONLY: boolean;
 export declare const ENABLED_TOOLSETS: ("core" | "visual" | "editing" | "files" | "shapes" | "layers" | "frames" | "palette" | "cels" | "slices" | "selection" | "tiles" | "animation" | "pixel-art" | "review")[];

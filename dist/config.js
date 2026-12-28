@@ -179,7 +179,8 @@ export const HOST = parseBridgeHost(process.env.ASEPRITE_HOST, REMOTE_MODE, BRID
 export const REMOTE_PEERS = parseRemotePeers(process.env.ASEPRITE_REMOTE_PEERS, REMOTE_MODE);
 export const COMMAND_TIMEOUT_MS = parseCommandTimeout(process.env.ASEPRITE_COMMAND_TIMEOUT, DEFAULT_COMMAND_TIMEOUT_MS);
 export const ALLOWED_PATHS = getAllowedRoots();
-export const PROJECT_ROOT = resolveProjectRoot(process.env.ASEPRITE_PROJECT_ROOT, ALLOWED_PATHS);
+/** Empty while no folder is allowed: the server starts, and the file tools explain what to set. */
+export const PROJECT_ROOT = ALLOWED_PATHS.length > 0 ? resolveProjectRoot(process.env.ASEPRITE_PROJECT_ROOT, ALLOWED_PATHS) : "";
 export const READ_ONLY = parseBooleanEnv("ASEPRITE_READ_ONLY", process.env.ASEPRITE_READ_ONLY);
 export const ENABLED_TOOLSETS = parseToolsets(process.env.ASEPRITE_TOOLSETS);
 export const config = {

@@ -17,7 +17,7 @@ function matches(type: string, value: unknown): boolean {
   switch (type) {
     case "int": return isInteger(value);
     case "number": return typeof value === "number" && Number.isFinite(value);
-    case "string": return typeof value === "string";
+    case "string": case "path:read": case "path:write": return typeof value === "string";
     case "color": return typeof value === "string" && HEX_COLOR.test(value);
     case "bool": return typeof value === "boolean";
     case "array": return Array.isArray(value);

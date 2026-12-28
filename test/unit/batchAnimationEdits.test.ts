@@ -12,7 +12,7 @@ import {
   batchOperationsArraySchema,
   registerBatchTools,
 } from "../../src/mcp/tools/batch.js";
-import { MUTATING_TOOLS } from "../../src/mcp/toolPolicy.js";
+import { toolClass } from "../../src/mcp/toolClasses.js";
 import { BridgeState } from "../../src/bridge/state.js";
 import type { CommandDispatcher } from "../../src/bridge/dispatcher.js";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
@@ -447,8 +447,8 @@ describe("batch_animation_edits Unit & Mock Tests", () => {
   });
 
   describe("MCP Tool Layer and Schema Validation", () => {
-    it("confirms MUTATING_TOOLS includes batch_animation_edits", () => {
-      expect(MUTATING_TOOLS.has("batch_animation_edits")).toBe(true);
+    it("classifies batch_animation_edits as a composite edit", () => {
+      expect(toolClass("batch_animation_edits")).toBe("composite");
     });
 
     it("validates batchOperationSchema against valid and invalid ops", () => {

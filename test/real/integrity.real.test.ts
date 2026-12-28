@@ -371,6 +371,23 @@ describe.skipIf(!hasRealEditor)("artwork integrity in the real editor", () => {
     expect(celPixels(editor.readFile(file), "Layer 1")).toEqual({ "1,1": RED, "2,1": GREEN });
     expect(fs.readdirSync(folder)).toEqual(["art.aseprite"]);
   });
+
+  it.skipIf(process.platform === "win32")("writes a file with the longest name that the disk allows, and refuses a longer one", async () => {
+    const folder = path.join(editor.workspace, "long-names");
+    fs.mkdirSync(folder);
+    for (const length of [240, 255]) {
+      const name = (extension: string) => "n".repeat(length - extension.length) + extension;
+      await editor.ok("export_png", { outputPath: path.join(folder, name(".png")) });
+      await editor.ok("save_sprite_as", { filePath: path.join(folder, name(".aseprite")) });
+      expect(fs.readdirSync(folder).sort()).toEqual([name(".aseprite"), name(".png")].sort());
+      fs.rmSync(folder, { recursive: true });
+      fs.mkdirSync(folder);
+    }
+    const tooLong = await editor.call("export_png", { outputPath: path.join(folder, `${"n".repeat(252)}.png`) });
+    expect(tooLong.isError).toBe(true);
+    expect(fs.readdirSync(folder)).toEqual([]);
+    await editor.ok("aseprite_status");
+  });
 });
 
 describe.skipIf(!hasRealEditor)("editor survival", () => {

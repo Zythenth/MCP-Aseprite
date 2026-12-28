@@ -6,10 +6,13 @@ export declare const ALLOWED_REFERENCE_EXTENSIONS: readonly [".png", ".jpg", ".j
 /**
  * Resolves and canonicalizes configured allowed root directories.
  * Parses paths separated by path.delimiter (; on Windows, : on POSIX).
- * If undefined or empty, defaults to process.cwd().
+ * If undefined or empty, defaults to process.cwd(), or to no folder at all when the client
+ * started the server at the root of a disk or in a folder of the system.
  * Rejects invalid, relative, or non-directory paths explicitly.
  */
 export declare function resolveAllowedRoots(rawEnv?: string): string[];
+/** Folders that nobody chose as a project: some clients start servers there. */
+export declare function isSystemFolder(folder: string, platform?: NodeJS.Platform, env?: NodeJS.ProcessEnv): boolean;
 /**
  * Retrieves the currently active allowed root directories.
  */

@@ -1,31 +1,5 @@
 import { toolParameters } from "./parameters.js";
-export const MUTATING_TOOLS = new Set([
-    "set_pixels", "set_pixel", "erase_pixels", "undo", "redo",
-    "draw_line", "draw_rectangle", "draw_ellipse", "flood_fill", "replace_color",
-    "new_sprite", "save_sprite", "save_sprite_as", "save_project", "export_png", "export_sprite_sheet", "export_animation", "resize_canvas",
-    "create_layer", "rename_layer", "delete_layer", "set_layer_visibility", "set_layer_opacity", "move_layer",
-    "create_group", "move_layer_to_group", "ungroup_layer", "set_layer_blend_mode", "merge_down_layer", "flatten_layers",
-    "create_frame", "duplicate_frame", "delete_frame", "set_frame_duration", "create_tag",
-    "move_frame", "set_frame_durations", "update_tag", "delete_tag",
-    "set_palette_color",
-    "create_cel", "delete_cel", "set_cel_position", "set_cel_opacity", "link_cel", "unlink_cel",
-    "copy_cel", "move_cel",
-    "create_slice", "update_slice", "delete_slice",
-    "set_selection", "clear_selection", "invert_selection",
-    "create_tileset", "delete_tileset", "set_tile_pixels", "create_tilemap_layer", "set_tiles",
-    "apply_ordered_dither",
-    "batch_animation_edits",
-    "create_directional_animation_timeline", "generate_directional_animation_from_key_poses", "mirror_directional_animation",
-    "reset_animation_workflow",
-    "start_live_painting", "begin_live_painting_stage", "complete_live_painting_stage",
-    "pause_live_painting", "continue_live_painting", "set_live_painting_speed",
-    "cancel_live_painting", "undo_live_painting_stage", "finish_live_painting",
-]);
-const LIVE_PAINTING_CONTROL_TOOLS = new Set([
-    "start_live_painting", "begin_live_painting_stage", "complete_live_painting_stage",
-    "pause_live_painting", "continue_live_painting", "set_live_painting_speed",
-    "cancel_live_painting", "undo_live_painting_stage", "finish_live_painting",
-]);
+import { isReadOnlyTool, toolClass } from "./toolClasses.js";
 function failure(code, error, details) {
     return {
         content: [{ type: "text", text: JSON.stringify({ success: false, code, error: error instanceof Error ? error.message : String(error), details }, null, 2) }],
@@ -52,17 +26,18 @@ function withWarnings(result, warnings) {
     return { ...result, content: [...content, { type: "text", text: JSON.stringify({ warnings }) }] };
 }
 /**
- * The single place where tools are registered. Every tool gets a strict schema, the former
- * parameter names, the read-only filter and the live painting guard.
+ * The single place where tools are registered. Every tool needs a class, and gets a strict
+ * schema, the former parameter names, the read-only filter and the live painting guard.
  */
 export function createPolicyToolRegistrar(server, readOnly, livePainting) {
     const register = (name, ...rest) => {
-        if (readOnly && MUTATING_TOOLS.has(name))
+        const changesWork = !isReadOnlyTool(name);
+        if (readOnly && changesWork)
             return undefined;
         const handler = rest.pop();
         const description = typeof rest[0] === "string" ? rest.shift() : undefined;
         const { schema, check } = toolParameters(rest[0] ?? {});
-        const guarded = livePainting && MUTATING_TOOLS.has(name) && !LIVE_PAINTING_CONTROL_TOOLS.has(name) ? livePainting : undefined;
+        const guarded = changesWork && toolClass(name) !== "control" ? livePainting : undefined;
         // The SDK gets the schema to publish it, and leaves the arguments to the check below.
         const published = schema.strict();
         Object.defineProperty(published, "safeParseAsync", { value: async (input) => ({ success: true, data: input }) });

@@ -148,13 +148,16 @@ Inspeções de canvas e previews retornados pelas ferramentas de pintura são tr
 Para impedir que comandos abram ou salvem arquivos fora das pastas do seu projeto, o servidor restringe operações de arquivo às raízes configuradas em `ASEPRITE_ALLOWED_PATHS`:
 
 - **Formato**: lista de caminhos absolutos existentes separados por `;` no Windows ou `:` em ambientes POSIX.
-- **Padrão**: caso a variável esteja ausente ou vazia, o servidor restringe o acesso ao diretório atual (`process.cwd()`), resolvido canonicamente via `realpath`.
+- **Padrão**: sem a variável, vale a pasta em que o cliente iniciou o servidor. Se ela for a raiz do disco ou uma pasta do sistema, nenhuma pasta é permitida: o servidor funciona, e as ferramentas de arquivo pedem para configurar a variável.
 - **Contenção e Symlinks**: links simbólicos que apontam para arquivos dentro das raízes permitidas são resolvidos e aceitos; links simbólicos que apontam para fora das raízes são bloqueados. Alvos de salvamento não podem ser symlinks existentes.
 - **Extensões**: `.ase`, `.aseprite` e `.png` para leitura (`open_sprite`) e gravação (`save_sprite_as`); exclusivamente `.png` para `export_png`.
 - **PNG não guarda projeto**: `save_sprite_as` em `.png` é recusado quando o sprite tem mais de uma camada, mais de um frame ou tags. Use `save_project` para o projeto e `export_png` para a imagem. Ao abrir uma imagem numerada, `open_sprite` abre só o arquivo pedido; com `asAnimation: true`, abre a sequência inteira.
 - **Proteção No-Clobber**: `save_sprite_as` e `export_png` nunca sobrescrevem arquivos existentes por padrão. Para sobrescrever intencionalmente, é necessário passar o parâmetro `overwrite: true`.
 - **Salvamento Seguro (`save_sprite`)**: a ferramenta `save_sprite` não recebe caminho do usuário. Ela salva no arquivo já associado ao sprite ativo, que o servidor consulta com `aseprite_status` e repassa em `expectedFilePath`, para o bridge recusar se o sprite ativo mudou.
 - **Gravação conferida**: salvamentos e exportações passam por um arquivo temporário na mesma pasta. O servidor relê o arquivo inteiro e só então o coloca no lugar do anterior, em um passo. Com disco cheio, pasta protegida ou arquivo cortado, a resposta é erro, o arquivo anterior continua igual e o sprite segue marcado como não salvo.
+
+- **Conferência em três pontos**: o servidor MCP confere o caminho, o daemon confere de novo antes de repassar o comando, seguindo links, e a extensão confere antes de gravar. Vale para todos os arquivos gerados, inclusive `.tres`, `.json` e exportações em lote.
+- **Regras para qualquer programa**: cada servidor MCP informa as suas pastas ao conectar, e o daemon as aplica. Para limitar também outros programas que usem o seu token, defina `ASEPRITE_DAEMON_ALLOWED_PATHS` e `ASEPRITE_DAEMON_READ_ONLY` nas variáveis de ambiente do usuário. Elas só restringem: vale o que estiver nas duas listas.
 
 ### 1.1. Raiz do projeto (`ASEPRITE_PROJECT_ROOT`)
 
@@ -190,7 +193,7 @@ Se uma das partes ainda for antiga, a conexão é recusada, e `aseprite_status` 
 
 ### 3. Modo somente leitura e toolsets
 
-- `ASEPRITE_READ_ONLY=1` não registra ferramentas que alteram o sprite ou gravam arquivos. Inspeção, análise e abertura de documento permanecem disponíveis.
+- `ASEPRITE_READ_ONLY=1` não registra ferramentas que alteram o sprite ou gravam arquivos. Inspeção, análise, abertura de documento e escolha de camada e frame permanecem disponíveis. O daemon também recusa os comandos que alteram ou gravam.
 - `ASEPRITE_TOOLSETS` recebe uma lista separada por vírgulas. Valores aceitos: `core`, `visual`, `editing`, `files`, `shapes`, `layers`, `frames`, `palette`, `cels`, `slices`, `selection`, `tiles`, `animation`, `pixel-art` e `review`.
 - `core` (`aseprite_status`) é sempre incluído. O valor ausente, vazio ou `all` ativa todos os conjuntos.
 
@@ -435,7 +438,7 @@ Ferramentas destrutivas exigem `confirm: true`; gravações em caminho existente
 4. Se você definiu `ASEPRITE_BRIDGE_TOKEN`, confirme que o valor é o mesmo para o Aseprite e para o cliente MCP, ou remova a variável dos dois e reinicie-os.
 
 ### Erro de acesso negado em operações de arquivo
-- Se receber `Access denied: path is outside allowed roots`, adicione o diretório do arquivo à variável `ASEPRITE_ALLOWED_PATHS`.
+- Se receber `Access denied: path is outside allowed roots`, `No folder is allowed yet` ou `PATH_NOT_ALLOWED`, adicione o diretório do arquivo à variável `ASEPRITE_ALLOWED_PATHS`.
 - Certifique-se de que os caminhos em `ASEPRITE_ALLOWED_PATHS` sejam absolutos e usem `;` como separador no Windows.
 - Para usar caminhos relativos, defina `ASEPRITE_PROJECT_ROOT` dentro de uma das raízes autorizadas.
 

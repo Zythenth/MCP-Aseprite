@@ -202,6 +202,11 @@ export class RealEditor {
     throw new Error(`Daemon did not open its port:\n${this.daemonLog()}`);
   }
 
+  /** Rules of the MCP servers that these tests start. */
+  public get access(): { readOnly: boolean; folders: string[] } {
+    return { readOnly: false, folders: [this.workspace] };
+  }
+
   /** Access token that the programs of this test home share. */
   public get token(): string {
     return fs.readFileSync(path.join(this.home, ".aseprite-mcp/bridge-token"), "utf8").trim();

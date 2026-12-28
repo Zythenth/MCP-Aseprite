@@ -9,7 +9,8 @@ export const ALLOWED_REFERENCE_EXTENSIONS = [".png", ".jpg", ".jpeg", ".webp"];
 /**
  * Resolves and canonicalizes configured allowed root directories.
  * Parses paths separated by path.delimiter (; on Windows, : on POSIX).
- * If undefined or empty, defaults to process.cwd().
+ * If undefined or empty, defaults to process.cwd(), or to no folder at all when the client
+ * started the server at the root of a disk or in a folder of the system.
  * Rejects invalid, relative, or non-directory paths explicitly.
  */
 export function resolveAllowedRoots(rawEnv) {
@@ -17,7 +18,7 @@ export function resolveAllowedRoots(rawEnv) {
         const cwd = process.cwd();
         try {
             const realCwd = fs.realpathSync(cwd);
-            return [realCwd];
+            return isSystemFolder(realCwd) ? [] : [realCwd];
         }
         catch (err) {
             throw new Error(`Failed to resolve default allowed root (process.cwd): ${err.message}`);
@@ -34,6 +35,9 @@ export function resolveAllowedRoots(rawEnv) {
     for (const entry of rawEntries) {
         if (!path.isAbsolute(entry)) {
             throw new Error(`Configured allowed path is not absolute: '${entry}'`);
+        }
+        if (path.resolve(entry) === "/") {
+            throw new Error("'/' cannot be an allowed path: it is the whole computer. Choose the folder of your sprites.");
         }
         let stat;
         try {
@@ -57,6 +61,19 @@ export function resolveAllowedRoots(rawEnv) {
         throw new Error("No valid allowed roots configured in ASEPRITE_ALLOWED_PATHS.");
     }
     return roots;
+}
+const NO_ALLOWED_ROOTS = "No folder is allowed yet. Set ASEPRITE_ALLOWED_PATHS to the folder of your sprites in the configuration of the MCP client.";
+/** Folders that nobody chose as a project: some clients start servers there. */
+export function isSystemFolder(folder, platform = process.platform, env = process.env) {
+    const paths = platform === "win32" ? path.win32 : path.posix;
+    const real = paths.resolve(folder);
+    if (paths.dirname(real) === real)
+        return true;
+    const system = platform === "win32"
+        ? [env.SystemRoot, env.ProgramFiles, env["ProgramFiles(x86)"], env.ProgramData].filter((item) => Boolean(item))
+        : ["/bin", "/boot", "/dev", "/etc", "/lib", "/proc", "/sbin", "/sys", "/usr", "/var/lib", "/System", "/Library", "/Applications"];
+    const plain = (value) => platform === "win32" ? paths.resolve(value).toLowerCase() : value;
+    return system.some((item) => plain(real) === plain(item) || plain(real).startsWith(plain(item) + paths.sep));
 }
 /**
  * Retrieves the currently active allowed root directories.
@@ -93,7 +110,7 @@ export function isPathWithinRoots(targetPath, roots = getAllowedRoots()) {
  */
 export function resolveProjectRoot(rawEnv = process.env.ASEPRITE_PROJECT_ROOT, roots = getAllowedRoots()) {
     if (roots.length === 0)
-        throw new Error("No allowed roots configured.");
+        throw new Error(NO_ALLOWED_ROOTS);
     const configured = rawEnv?.trim();
     const candidate = configured && configured.length > 0 ? configured : roots[0];
     if (!path.isAbsolute(candidate)) {
@@ -133,6 +150,9 @@ function canonicalizeCandidate(candidate, roots) {
     let ancestor = candidate;
     const missingParts = [];
     while (!fs.existsSync(ancestor)) {
+        // A link to nowhere would be followed when the file is created.
+        if (fs.lstatSync(ancestor, { throwIfNoEntry: false }))
+            throw new Error("Access denied: path resolves outside allowed roots.");
         const parent = path.dirname(ancestor);
         if (parent === ancestor)
             throw new Error(`Unable to resolve an existing ancestor for '${candidate}'.`);
@@ -160,7 +180,7 @@ export function resolveProjectPath(filePath, roots = getAllowedRoots(), projectR
         throw new Error("File path is required.");
     }
     if (roots.length === 0) {
-        throw new Error("No allowed roots configured.");
+        throw new Error(NO_ALLOWED_ROOTS);
     }
     const canonicalProjectRoot = resolveProjectRoot(projectRoot, roots);
     const absoluteCandidate = path.isAbsolute(filePath)

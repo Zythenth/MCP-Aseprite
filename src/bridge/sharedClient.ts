@@ -1,7 +1,7 @@
 import { EventEmitter } from "node:events";
 import { randomUUID } from "node:crypto";
 import { WebSocket } from "ws";
-import { MAX_BRIDGE_PAYLOAD_BYTES } from "../config.js";
+import { MAX_BRIDGE_PAYLOAD_BYTES, READ_ONLY } from "../config.js";
 import { logger } from "../logger.js";
 import {
   SHARED_BRIDGE_PROTOCOL_VERSION,
@@ -14,6 +14,7 @@ import {
 } from "./protocol.js";
 import { ConnectionHandshake } from "./handshake.js";
 import { ensureBridgeToken } from "./token.js";
+import { ownAccessRules, type AccessRules } from "./accessRules.js";
 import type { CommandDispatcher } from "./dispatcher.js";
 import type { BridgeState } from "./state.js";
 
@@ -23,6 +24,8 @@ export interface SharedBridgeClientOptions {
   /** Replaces the token of the current user, for tests. */
   token?: string;
   handshakeTimeoutMs?: number;
+  /** Rules that the daemon must enforce on this connection. By default, the configured ones. */
+  access?: AccessRules;
 }
 
 function isStatusResult(value: unknown): value is AsepriteStatusResult {
@@ -53,6 +56,7 @@ export class SharedBridgeClient extends EventEmitter {
   private readonly port: number;
   private readonly token?: string;
   private readonly handshakeTimeoutMs: number;
+  private readonly access?: AccessRules;
 
   constructor(
     dispatcher: CommandDispatcher,
@@ -65,6 +69,7 @@ export class SharedBridgeClient extends EventEmitter {
     this.host = options.host;
     this.port = options.port;
     this.token = options.token;
+    this.access = options.access;
     this.handshakeTimeoutMs = options.handshakeTimeoutMs ?? 5_000;
   }
 
@@ -72,6 +77,7 @@ export class SharedBridgeClient extends EventEmitter {
     if (this.socket?.readyState === WebSocket.OPEN) return;
 
     this.closing = false;
+    const access = this.access ?? ownAccessRules(READ_ONLY);
     const handshake = new ConnectionHandshake("client", this.port, this.token ?? ensureBridgeToken());
     const socket = new WebSocket(`ws://${this.host}:${this.port}`, {
       maxPayload: MAX_BRIDGE_PAYLOAD_BYTES,
@@ -121,6 +127,7 @@ export class SharedBridgeClient extends EventEmitter {
             const identity: BridgePeerData = {
               sharedBridgeProtocolVersion: SHARED_BRIDGE_PROTOCOL_VERSION,
               clientId: `mcp-${process.pid}-${randomUUID()}`,
+              access,
             };
             try {
               socket.send(JSON.stringify(handshake.answer(message, identity)));

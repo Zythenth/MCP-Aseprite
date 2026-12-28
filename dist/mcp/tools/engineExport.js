@@ -1,11 +1,9 @@
-import fs from "node:fs";
 import path from "node:path";
 import { z } from "zod";
-import { getAllowedRoots, resolveProjectRoot, validateDirectoryPath, validateExportPngPath } from "../../security/fileAccess.js";
+import { getAllowedRoots, resolveProjectRoot, validateDirectoryPath, validateExportPngPath, validateSaveAsPath } from "../../security/fileAccess.js";
 import { resolveAnimationPlayback } from "../animationSelection.js";
 import { bridgeToolError } from "./common.js";
 import { exportFromEditor } from "../editorFiles.js";
-import { writeTextSafely } from "../../security/safeWrite.js";
 function fileStem(value) {
     if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,119}$/.test(value))
         throw new Error("baseName must contain only letters, digits, dots, dashes, and underscores.");
@@ -76,19 +74,8 @@ export function registerEngineExportTools(server, dispatcher, state) {
                 : null;
             const columns = Math.min(args.columns ?? inspection.frames.length, inspection.frames.length);
             const pngPath = validateExportPngPath(path.join(outputDirectory, `${baseName}_spritesheet.png`), args.overwrite, roots, true, projectRoot);
-            const godotPath = path.join(outputDirectory, `${baseName}.tres`);
-            const metadataPath = path.join(outputDirectory, `${baseName}.engine.json`);
-            for (const target of [godotPath, metadataPath]) {
-                if (!args.overwrite && fs.existsSync(target))
-                    throw new Error(`Refusing to overwrite existing file: ${target}`);
-            }
-            const [exported] = await exportFromEditor(dispatcher, [{ command: "export_sprite_sheet", target: { path: pngPath, overwrite: args.overwrite }, timeoutMs: 60_000, params: {
-                        frameNumbers: inspection.frames.map((frame) => frame.frameNumber),
-                        layout: "grid",
-                        columns,
-                        spacing: args.spacing,
-                        scale: args.scale,
-                    } }]);
+            const godotPath = validateSaveAsPath(path.join(outputDirectory, `${baseName}.tres`), args.overwrite, [".tres"], roots, true, projectRoot);
+            const metadataPath = validateSaveAsPath(path.join(outputDirectory, `${baseName}.engine.json`), args.overwrite, [".json"], roots, true, projectRoot);
             const metadata = {
                 formatVersion: 1,
                 source: { width: inspection.width, height: inspection.height, revision: inspection.revision ?? state.getRevision() },
@@ -108,8 +95,16 @@ export function registerEngineExportTools(server, dispatcher, state) {
                     fallbackSpritesheet: { path: pngPath, columns, frameWidth: inspection.width * args.scale, frameHeight: inspection.height * args.scale },
                 },
             };
-            await writeTextSafely({ path: godotPath, overwrite: args.overwrite }, godotSpriteFrames(inspection, metadata.godot.texturePath, columns, args.spacing, pivot));
-            await writeTextSafely({ path: metadataPath, overwrite: args.overwrite }, JSON.stringify(metadata, null, 2));
+            const [exported] = await exportFromEditor(dispatcher, [{ command: "export_sprite_sheet", target: { path: pngPath, overwrite: args.overwrite }, timeoutMs: 60_000, params: {
+                        frameNumbers: inspection.frames.map((frame) => frame.frameNumber),
+                        layout: "grid",
+                        columns,
+                        spacing: args.spacing,
+                        scale: args.scale,
+                    } }], [
+                { target: { path: godotPath, overwrite: args.overwrite }, text: godotSpriteFrames(inspection, metadata.godot.texturePath, columns, args.spacing, pivot) },
+                { target: { path: metadataPath, overwrite: args.overwrite }, text: JSON.stringify(metadata, null, 2) },
+            ]);
             return { content: [{ type: "text", text: JSON.stringify({ success: true, pngPath, godotPath, metadataPath, frames: inspection.frames.length, tags: inspection.tags.map((tag) => tag.name), pivot, events: args.events, bridgeResult: exported }, null, 2) }] };
         }
         catch (error) {

@@ -7,8 +7,14 @@ export interface EditorExport {
     target: WriteTarget;
     timeoutMs: number;
 }
-/** Exports files that only appear, or replace the old ones, after all of them were read back whole. */
-export declare function exportFromEditor(dispatcher: CommandDispatcher, exports: EditorExport[]): Promise<Array<Record<string, any>>>;
+/**
+ * Exports files that only appear, or replace the old ones, after all of them were read back
+ * whole. `texts` go with them: either everything is written or nothing is.
+ */
+export declare function exportFromEditor(dispatcher: CommandDispatcher, exports: EditorExport[], texts?: Array<{
+    target: WriteTarget;
+    text: string;
+}>): Promise<Array<Record<string, any>>>;
 export interface SavedSprite {
     success: true;
     filename: string;

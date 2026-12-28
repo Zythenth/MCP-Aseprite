@@ -4,7 +4,9 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { COMMAND_CONTRACTS } from "../../src/bridge/contracts/commands.js";
 import { checkCommandParams, checkCommandResult } from "../../src/bridge/contracts/validate.js";
+import { refuseCommand } from "../../src/bridge/accessRules.js";
 import { CommandDispatcher } from "../../src/bridge/dispatcher.js";
+import { isReadOnlyTool } from "../../src/mcp/toolClasses.js";
 import { MockAsepriteEngine } from "../../src/mock/mockEngine.js";
 import { withDirectory } from "../contract/normalize.js";
 import { TestHarness } from "../harness/mcpHarness.js";
@@ -66,7 +68,7 @@ describe("command contract", () => {
     const handlers = [...lua.matchAll(/^handlers\.(\w+) = function/gm)].map((match) => match[1]);
     expect(handlers.sort()).toEqual([...commands].sort());
     for (const [name, contract] of Object.entries(COMMAND_CONTRACTS)) {
-      const line = lua.match(new RegExp(`^  ${name} = \\{ access = "(\\w+)", params = \\{(.*)\\} \\},$`, "m"));
+      const line = lua.match(new RegExp(`^  ${name} = \\{ access = "(\\w+)", (?:readOnly = true, )?params = \\{(.*)\\} \\},$`, "m"));
       expect(line?.[1], name).toBe(contract.access);
       const params = Object.fromEntries([...line![2].matchAll(/(\w+) = "([^"]*)"/g)].map((match) => [match[1], match[2]]));
       expect(params, name).toEqual(contract.params);
@@ -98,7 +100,7 @@ describe("command contract", () => {
     expect(sent).toEqual([]);
   });
 
-  it("no tool sends the editor a field outside the contract", async () => {
+  it("no tool sends the editor a field outside the contract, or a command that its class and the allowed folders forbid", async () => {
     const harness = new TestHarness();
     await harness.setup();
     try {
@@ -117,9 +119,15 @@ describe("command contract", () => {
       const refused: string[] = [];
       harness.dispatcher.on("command_refused", ({ command, problems }: any) => refused.push(`${command}: ${problems.join("; ")}`));
       const reaching = new Set<string>();
+      const forbidden = new Set<string>();
       let running = "";
       const send = harness.dispatcher.send.bind(harness.dispatcher);
-      harness.dispatcher.send = ((...args: Parameters<typeof send>) => { reaching.add(running); return send(...args); }) as typeof send;
+      harness.dispatcher.send = ((...args: Parameters<typeof send>) => {
+        reaching.add(running);
+        const refusal = refuseCommand(args[0], args[1] ?? {}, { readOnly: isReadOnlyTool(running), folders: [harness.directory] });
+        if (refusal) forbidden.add(`${running}: ${refusal.message}`);
+        return send(...args);
+      }) as typeof send;
       const callTool = harness.callTool.bind(harness);
       harness.callTool = (name, args) => { running = name; return callTool(name, args); };
       await runExamples(harness, async (name, args) => {
@@ -138,6 +146,7 @@ describe("command contract", () => {
         }
       }
       expect([...new Set(refused)]).toEqual([]);
+      expect([...forbidden]).toEqual([]);
       const tools = (await harness.client.listTools()).tools.map((tool) => tool.name);
       expect(tools.filter((name) => !reaching.has(name)).sort(), "tools that never reached the editor").toEqual(WITHOUT_EDITOR);
     } finally { await harness.teardown(); }

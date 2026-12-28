@@ -1,3 +1,4 @@
+import fs from "node:fs";
 import type { CommandDispatcher } from "../bridge/dispatcher.js";
 import type { FileSummary } from "../security/fileIntegrity.js";
 import { writeFilesSafely, type WriteTarget } from "../security/safeWrite.js";
@@ -11,18 +12,26 @@ export interface EditorExport {
   timeoutMs: number;
 }
 
-/** Exports files that only appear, or replace the old ones, after all of them were read back whole. */
-export async function exportFromEditor(dispatcher: CommandDispatcher, exports: EditorExport[]): Promise<Array<Record<string, any>>> {
+/**
+ * Exports files that only appear, or replace the old ones, after all of them were read back
+ * whole. `texts` go with them: either everything is written or nothing is.
+ */
+export async function exportFromEditor(
+  dispatcher: CommandDispatcher,
+  exports: EditorExport[],
+  texts: Array<{ target: WriteTarget; text: string }> = []
+): Promise<Array<Record<string, any>>> {
   const { result, files } = await writeFilesSafely(
-    exports.map((item) => item.target),
+    [...exports, ...texts].map((item) => item.target),
     async (temporaries) => {
       const results: Array<Record<string, any>> = [];
       for (const [index, item] of exports.entries()) {
         results.push(await dispatcher.send<any>(item.command, { ...item.params, outputPath: temporaries[index] }, item.timeoutMs));
       }
+      for (const [index, { text }] of texts.entries()) fs.writeFileSync(temporaries[exports.length + index], text, "utf8");
       return results;
     },
-    (results, index) => ({ width: results[index].width, height: results[index].height })
+    (results, index) => ({ width: results[index]?.width, height: results[index]?.height })
   );
   return result.map((item, index) => ({ ...item, outputPath: exports[index].target.path, sizeBytes: files[index].sizeBytes }));
 }

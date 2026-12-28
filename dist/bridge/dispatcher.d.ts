@@ -4,6 +4,7 @@
  */
 import { WebSocket } from "ws";
 import { EventEmitter } from "node:events";
+import { type BridgeRequestMessage } from "./protocol.js";
 export interface CommandDispatcherOptions {
     maxPendingCommands?: number;
     maxPayloadBytes?: number;
@@ -18,7 +19,7 @@ export declare class CommandDispatcher extends EventEmitter {
     setActiveSocket(socket: WebSocket | null): void;
     isConnected(): boolean;
     generateId(): string;
-    send<T = unknown>(command: string, params?: Record<string, unknown>, timeoutMs?: number): Promise<T>;
+    send<T = unknown>(command: string, params?: Record<string, unknown>, timeoutMs?: number, access?: BridgeRequestMessage["access"]): Promise<T>;
     handleIncomingMessage(raw: string): void;
     private handleResponse;
     private handleEvent;

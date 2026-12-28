@@ -225,7 +225,7 @@ export const SCENARIOS: Scenario[] = [
       canvas(4, 4), s("set_pixel", { x: 0, y: 0, color: RED }), s("save_sprite_copy", { filePath: "@DIR@/copy.aseprite" }), s("save_sprite_copy", { filePath: "@DIR@/copy.aseprite" }),
       s("mark_sprite_saved", { filePath: "@DIR@/copy.aseprite", spriteId: "@SPRITE@", expectedRevision: 2 }), s("aseprite_status"),
       s("save_sprite_copy", { filePath: "@DIR@/again.aseprite", expectedFilePath: "@DIR@/copy.aseprite" }), s("save_sprite_copy", { filePath: "@DIR@/other.aseprite", expectedFilePath: "@DIR@/other.aseprite" }),
-      s("set_pixel", { x: 1, y: 0, color: RED }), s("mark_sprite_saved", { filePath: "@DIR@/art.aseprite", spriteId: "@SPRITE@", expectedRevision: 2 }), s("mark_sprite_saved", { filePath: "@DIR@/art.aseprite", spriteId: -1, expectedRevision: 2 }),
+      s("set_pixel", { x: 1, y: 0, color: RED }), s("mark_sprite_saved", { filePath: "@DIR@/again.aseprite", spriteId: "@SPRITE@", expectedRevision: 2 }), s("mark_sprite_saved", { filePath: "@DIR@/again.aseprite", spriteId: -1, expectedRevision: 2 }),
       s("mark_sprite_saved", { filePath: "@DIR@/copy.aseprite", spriteId: "@SPRITE@", expectedRevision: 3 }),
       s("save_sprite_copy", { filePath: "@DIR@/flat.png" }), s("create_tag", { name: "one", fromFrame: 1, toFrame: 1 }), s("save_sprite_copy", { filePath: "@DIR@/tagged.png" }), s("delete_tag", { name: "one", confirm: true }),
       s("export_png", { outputPath: "@DIR@/art.png", scale: 2 }), s("export_png", { outputPath: "@DIR@/art.png" }), s("load_reference_image", { filePath: "@DIR@/art.png" }, ["width", "height", "pngBase64"]),
