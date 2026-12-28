@@ -70,7 +70,7 @@ const TOOLS_BY_CLASS: Record<ToolClass, readonly string[]> = {
     "assess_directional_mirroring", "lint_pixel_art", "analyze_palette", "find_perceptual_palette_color",
     "generate_palette_ramp", "create_review_checkpoint", "list_review_checkpoints", "compare_review_checkpoint",
     "delete_review_checkpoint", "add_lint_waiver", "list_lint_waivers", "delete_lint_waiver",
-    "library_verify", "library_query",
+    "library_verify", "library_query", "check_project_profile",
   ],
 };
 

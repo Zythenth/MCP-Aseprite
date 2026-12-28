@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { agentText, plainText } from "../approval/approvalWindow.js";
-import { warningForPeople } from "../approval/labels.js";
+import { deviationsForPeople, warningForPeople } from "../approval/labels.js";
 import { listNumbers } from "../image/numberRuns.js";
 import { resolveAnimationPlayback } from "../mcp/animationSelection.js";
 import { buildFrameSheet } from "./artHash.js";
@@ -102,6 +102,7 @@ export function reviewVersion(library, item, entry) {
     }
     const sheet = buildFrameSheet(frames);
     const { frames: { count }, measured } = card;
+    const deviations = deviationsForPeople(Array.isArray(measured.outsideProfile) ? measured.outsideProfile.filter((one) => typeof one?.rule === "string") : []);
     const warnings = [...asList(measured.warnings).map(measuredWarning), ...asList(measured.standards?.outside).map((text) => {
             const [, id, value] = /^(.*?): (.*?), and the rule is /.exec(text) ?? [null, text, null];
             return `fora da regra ${named(id)}${value === null ? "" : ` (tem ${value})`}`;
@@ -112,6 +113,7 @@ export function reviewVersion(library, item, entry) {
         facts: [
             cut(`Peça ${named(item.assetId)} v${entry.version}: ${card.frames.width}x${card.frames.height}, ${count} ${count === 1 ? "quadro" : "quadros"}, ${measured.colors ?? "?"} cores. Assunto ${named(describeSubject(card.subject))}`),
             cut(warnings.length ? `Avisos do programa: ${warnings.join("; ")}` : "O programa não apontou nada."),
+            ...(deviations.length ? [cut(`Fora do perfil do projeto: ${deviations.join("; ")}`)] : []),
             ...(card.basedOn !== (item.current?.version ?? null) ? [`A base mudou: esta versão partiu ${card.basedOn === null ? "do zero" : `da v${card.basedOn}`}, e ${item.current ? `a v${item.current.version} está em vigor` : "ela não está mais em vigor"}.`] : []),
         ],
         notes: agentText(card.agentOpinion?.text ?? ""),

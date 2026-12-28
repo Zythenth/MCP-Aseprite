@@ -12,18 +12,18 @@ export declare const subjectSchema: z.ZodObject<{
     animation?: string | undefined;
     group?: string | undefined;
     type?: string | undefined;
-    category?: string | undefined;
     project?: string | undefined;
     faction?: string | undefined;
     entity?: string | undefined;
+    category?: string | undefined;
 }, {
     animation?: string | undefined;
     group?: string | undefined;
     type?: string | undefined;
-    category?: string | undefined;
     project?: string | undefined;
     faction?: string | undefined;
     entity?: string | undefined;
+    category?: string | undefined;
 }>;
 export type Subject = z.infer<typeof subjectSchema>;
 /** An image that came from outside. It never becomes an original or an approved one. */
@@ -50,18 +50,18 @@ export declare const referenceCardSchema: z.ZodObject<{
         animation?: string | undefined;
         group?: string | undefined;
         type?: string | undefined;
-        category?: string | undefined;
         project?: string | undefined;
         faction?: string | undefined;
         entity?: string | undefined;
+        category?: string | undefined;
     }, {
         animation?: string | undefined;
         group?: string | undefined;
         type?: string | undefined;
-        category?: string | undefined;
         project?: string | undefined;
         faction?: string | undefined;
         entity?: string | undefined;
+        category?: string | undefined;
     }>;
     tags: z.ZodArray<z.ZodEffects<z.ZodString, string, string>, "many">;
     note: z.ZodOptional<z.ZodString>;
@@ -106,15 +106,15 @@ export declare const referenceCardSchema: z.ZodObject<{
     title: string;
     kind: "external_reference";
     licenseConfirmed: boolean;
-    allowedUse: "palette" | "none" | "consult";
+    allowedUse: "palette" | "consult" | "none";
     subject: {
         animation?: string | undefined;
         group?: string | undefined;
         type?: string | undefined;
-        category?: string | undefined;
         project?: string | undefined;
         faction?: string | undefined;
         entity?: string | undefined;
+        category?: string | undefined;
     };
     addedAt: string;
     preview?: {
@@ -138,15 +138,15 @@ export declare const referenceCardSchema: z.ZodObject<{
     title: string;
     kind: "external_reference";
     licenseConfirmed: boolean;
-    allowedUse: "palette" | "none" | "consult";
+    allowedUse: "palette" | "consult" | "none";
     subject: {
         animation?: string | undefined;
         group?: string | undefined;
         type?: string | undefined;
-        category?: string | undefined;
         project?: string | undefined;
         faction?: string | undefined;
         entity?: string | undefined;
+        category?: string | undefined;
     };
     addedAt: string;
     preview?: {
@@ -211,18 +211,18 @@ export declare const candidateCardSchema: z.ZodObject<{
         animation?: string | undefined;
         group?: string | undefined;
         type?: string | undefined;
-        category?: string | undefined;
         project?: string | undefined;
         faction?: string | undefined;
         entity?: string | undefined;
+        category?: string | undefined;
     }, {
         animation?: string | undefined;
         group?: string | undefined;
         type?: string | undefined;
-        category?: string | undefined;
         project?: string | undefined;
         faction?: string | undefined;
         entity?: string | undefined;
+        category?: string | undefined;
     }>;
     artHash: z.ZodString;
     frames: z.ZodObject<{
@@ -342,19 +342,15 @@ export declare const candidateCardSchema: z.ZodObject<{
     origin: "original";
     version: number;
     kind: "candidate";
-    art: {
-        file: string;
-        sha256: string;
-    };
     assetId: string;
     subject: {
         animation?: string | undefined;
         group?: string | undefined;
         type?: string | undefined;
-        category?: string | undefined;
         project?: string | undefined;
         faction?: string | undefined;
         entity?: string | undefined;
+        category?: string | undefined;
     };
     basedOn: number | null;
     trial: boolean;
@@ -363,6 +359,10 @@ export declare const candidateCardSchema: z.ZodObject<{
         file: string;
         columns: number;
         rows: number;
+        sha256: string;
+    };
+    art: {
+        file: string;
         sha256: string;
     };
     consulted: {
@@ -393,19 +393,15 @@ export declare const candidateCardSchema: z.ZodObject<{
     origin: "original";
     version: number;
     kind: "candidate";
-    art: {
-        file: string;
-        sha256: string;
-    };
     assetId: string;
     subject: {
         animation?: string | undefined;
         group?: string | undefined;
         type?: string | undefined;
-        category?: string | undefined;
         project?: string | undefined;
         faction?: string | undefined;
         entity?: string | undefined;
+        category?: string | undefined;
     };
     basedOn: number | null;
     trial: boolean;
@@ -414,6 +410,10 @@ export declare const candidateCardSchema: z.ZodObject<{
         file: string;
         columns: number;
         rows: number;
+        sha256: string;
+    };
+    art: {
+        file: string;
         sha256: string;
     };
     consulted: {
@@ -471,10 +471,9 @@ export declare const decisionCardSchema: z.ZodEffects<z.ZodObject<{
         category: string;
     } | null;
     format: 1;
-    decision: "approved" | "changes_requested" | "rejected";
+    decision: "approved" | "rejected" | "changes_requested";
     version: number;
     kind: "decision";
-    decidedAt: string;
     assetId: string;
     artHash: string;
     candidateHash: string;
@@ -484,6 +483,7 @@ export declare const decisionCardSchema: z.ZodEffects<z.ZodObject<{
         tags: string[];
         scale: number;
     };
+    decidedAt: string;
     signature: string | null;
 }, {
     reason: {
@@ -491,10 +491,9 @@ export declare const decisionCardSchema: z.ZodEffects<z.ZodObject<{
         category: string;
     } | null;
     format: 1;
-    decision: "approved" | "changes_requested" | "rejected";
+    decision: "approved" | "rejected" | "changes_requested";
     version: number;
     kind: "decision";
-    decidedAt: string;
     assetId: string;
     artHash: string;
     candidateHash: string;
@@ -504,6 +503,7 @@ export declare const decisionCardSchema: z.ZodEffects<z.ZodObject<{
         tags: string[];
         scale: number;
     };
+    decidedAt: string;
     signature: string | null;
 }>, {
     reason: {
@@ -511,10 +511,9 @@ export declare const decisionCardSchema: z.ZodEffects<z.ZodObject<{
         category: string;
     } | null;
     format: 1;
-    decision: "approved" | "changes_requested" | "rejected";
+    decision: "approved" | "rejected" | "changes_requested";
     version: number;
     kind: "decision";
-    decidedAt: string;
     assetId: string;
     artHash: string;
     candidateHash: string;
@@ -524,6 +523,7 @@ export declare const decisionCardSchema: z.ZodEffects<z.ZodObject<{
         tags: string[];
         scale: number;
     };
+    decidedAt: string;
     signature: string | null;
 }, {
     reason: {
@@ -531,10 +531,9 @@ export declare const decisionCardSchema: z.ZodEffects<z.ZodObject<{
         category: string;
     } | null;
     format: 1;
-    decision: "approved" | "changes_requested" | "rejected";
+    decision: "approved" | "rejected" | "changes_requested";
     version: number;
     kind: "decision";
-    decidedAt: string;
     assetId: string;
     artHash: string;
     candidateHash: string;
@@ -544,6 +543,7 @@ export declare const decisionCardSchema: z.ZodEffects<z.ZodObject<{
         tags: string[];
         scale: number;
     };
+    decidedAt: string;
     signature: string | null;
 }>;
 export type DecisionCard = z.infer<typeof decisionCardSchema>;
@@ -590,18 +590,18 @@ export declare const standardCardSchema: z.ZodObject<{
         animation?: string | undefined;
         group?: string | undefined;
         type?: string | undefined;
-        category?: string | undefined;
         project?: string | undefined;
         faction?: string | undefined;
         entity?: string | undefined;
+        category?: string | undefined;
     }, {
         animation?: string | undefined;
         group?: string | undefined;
         type?: string | undefined;
-        category?: string | undefined;
         project?: string | undefined;
         faction?: string | undefined;
         entity?: string | undefined;
+        category?: string | undefined;
     }>;
     source: z.ZodObject<{
         kind: z.ZodEnum<["document", "person", "approved_art"]>;
@@ -646,10 +646,10 @@ export declare const standardCardSchema: z.ZodObject<{
         animation?: string | undefined;
         group?: string | undefined;
         type?: string | undefined;
-        category?: string | undefined;
         project?: string | undefined;
         faction?: string | undefined;
         entity?: string | undefined;
+        category?: string | undefined;
     };
     source: {
         text: string;
@@ -671,10 +671,10 @@ export declare const standardCardSchema: z.ZodObject<{
         animation?: string | undefined;
         group?: string | undefined;
         type?: string | undefined;
-        category?: string | undefined;
         project?: string | undefined;
         faction?: string | undefined;
         entity?: string | undefined;
+        category?: string | undefined;
     };
     source: {
         text: string;
@@ -706,20 +706,20 @@ export declare const standardAnswerSchema: z.ZodObject<{
     id: string;
     format: 1;
     kind: "standard_answer";
-    answer: "confirmed" | "refused";
     comment: string | null;
     signature: string | null;
     proposalHash: string;
+    answer: "confirmed" | "refused";
     answeredAt: string;
     replaces?: string | undefined;
 }, {
     id: string;
     format: 1;
     kind: "standard_answer";
-    answer: "confirmed" | "refused";
     comment: string | null;
     signature: string | null;
     proposalHash: string;
+    answer: "confirmed" | "refused";
     answeredAt: string;
     replaces?: string | undefined;
 }>;

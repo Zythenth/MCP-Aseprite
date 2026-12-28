@@ -11,7 +11,24 @@ export const RULE_LABELS = {
 };
 /** A rule that this version does not have, such as one in an old file, keeps its own name. */
 const labelOf = (rule) => RULE_LABELS[rule] ?? rule;
-export const warningForPeople = (rule, frames) => `${labelOf(rule)} (${/^\d+$/.test(frames) ? "quadro" : "quadros"} ${frames})`;
+const named = (label, frames) => `${label} (${/^\d+$/.test(frames) ? "quadro" : "quadros"} ${frames})`;
+export const warningForPeople = (rule, frames) => named(labelOf(rule), frames);
+/** What differs from the profile of the project. */
+const PROFILE_LABELS = {
+    asset_id: "nome fora do padrão", faction: "facção desconhecida", type: "tipo desconhecido", category: "categoria desconhecida", size: "tamanho de tela fora do perfil",
+    color: "cor fora da paleta da facção", partial_alpha: "pixel meio transparente", tag_name: "nome de tag fora do padrão", action: "ação fora do perfil", direction: "direção que falta ou sobra",
+    frame_count: "número de quadros fora da faixa", loop: "repetição diferente do perfil", anchor: "âncora que falta ou sobra", event: "evento que falta ou sobra",
+};
+const profileLabel = (rule) => PROFILE_LABELS[rule] ?? rule;
+export function deviationsForPeople(deviations) {
+    const groups = new Map();
+    for (const { rule, frames = [] } of deviations) {
+        const group = groups.get(rule) ?? new Set();
+        frames.forEach((frame) => group.add(frame));
+        groups.set(rule, group);
+    }
+    return [...groups].map(([rule, frames]) => frames.size ? named(profileLabel(rule), listNumbers([...frames].sort((left, right) => left - right))) : profileLabel(rule));
+}
 /** One text for each thing that a person can recognize, with all of its frames. */
 export function warningsForPeople(warnings) {
     const groups = new Map();

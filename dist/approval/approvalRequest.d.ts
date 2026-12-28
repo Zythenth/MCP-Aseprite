@@ -53,10 +53,10 @@ export declare const requestSchema: z.ZodObject<{
         text: z.ZodString;
     }, "strip", z.ZodTypeAny, {
         text: string;
-        from: "program" | "agent";
+        from: "agent" | "program";
     }, {
         text: string;
-        from: "program" | "agent";
+        from: "agent" | "program";
     }>, "many">;
     contentHash: z.ZodString;
 }, "strip", z.ZodTypeAny, {
@@ -74,17 +74,17 @@ export declare const requestSchema: z.ZodObject<{
     format: 1;
     points: {
         text: string;
-        from: "program" | "agent";
+        from: "agent" | "program";
     }[];
     approvalId: string;
     contentHash: string;
     title: string;
-    requestedAt: string;
-    summary: string;
     animations: {
         name: string;
         frameNumbers: number[];
     }[];
+    requestedAt: string;
+    summary: string;
 }, {
     document: {
         documentId: string;
@@ -100,17 +100,17 @@ export declare const requestSchema: z.ZodObject<{
     format: 1;
     points: {
         text: string;
-        from: "program" | "agent";
+        from: "agent" | "program";
     }[];
     approvalId: string;
     contentHash: string;
     title: string;
-    requestedAt: string;
-    summary: string;
     animations: {
         name: string;
         frameNumbers: number[];
     }[];
+    requestedAt: string;
+    summary: string;
 }>;
 export type ApprovalRequest = z.infer<typeof requestSchema>;
 export declare const answerSchema: z.ZodObject<{
@@ -124,14 +124,14 @@ export declare const answerSchema: z.ZodObject<{
     format: 1;
     approvalId: string;
     contentHash: string;
-    decision: "approved" | "changes_requested" | "rejected";
+    decision: "approved" | "rejected" | "changes_requested";
     feedback: string;
     decidedAt: string;
 }, {
     format: 1;
     approvalId: string;
     contentHash: string;
-    decision: "approved" | "changes_requested" | "rejected";
+    decision: "approved" | "rejected" | "changes_requested";
     feedback: string;
     decidedAt: string;
 }>;

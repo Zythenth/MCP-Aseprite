@@ -9,7 +9,7 @@
     "items": "art/{faction}/{type}/{entity}/{assetId}"
   },
   "vocabulary": {
-    "faction": ["coral", "moss"],
+    "faction": ["coral", "moss", "kelp"],
     "type": ["unit", "structure", "effect", "other"]
   },
   "basePose": "base",

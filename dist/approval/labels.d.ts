@@ -3,6 +3,10 @@ import type { ALL_TEMPORAL_RULES } from "../image/temporalAnalysis.js";
 /** What the person reads about each rule of the analyses. */
 export declare const RULE_LABELS: Record<PixelArtRule | (typeof ALL_TEMPORAL_RULES)[number], string>;
 export declare const warningForPeople: (rule: string, frames: string) => string;
+export declare function deviationsForPeople(deviations: ReadonlyArray<{
+    rule: string;
+    frames?: readonly number[];
+}>): string[];
 /** One text for each thing that a person can recognize, with all of its frames. */
 export declare function warningsForPeople(warnings: ReadonlyArray<{
     rule: string;

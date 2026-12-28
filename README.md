@@ -20,7 +20,7 @@ Observar -> analisar -> editar -> inspecionar novamente -> corrigir
 - **Inspeção visual rica**: previews em PNG com escala nearest-neighbor, réguas de coordenadas e grades customizáveis.
 - **Leitura precisa de pixels**: formatos hexadecimal (`#RRGGBBAA`), RGBA, indexado e compacto otimizado para economia de tokens.
 - **Edição em lote e Undo atômico**: operações em lote agrupadas em uma única entrada de histórico de Undo.
-- **147 ferramentas MCP tipadas**: pixels, formas, referências locais, arquivos, camadas/grupos, frames/tags, cels, slices, seleções, tilesets/tilemaps, preview animado, revisão visual, análise de pixel art, tween, smear, aprovação humana, pintura ao vivo, ações direcionais e exportação para engines.
+- **148 ferramentas MCP tipadas**: pixels, formas, referências locais, arquivos, camadas/grupos, frames/tags, cels, slices, seleções, tilesets/tilemaps, preview animado, revisão visual, análise de pixel art, tween, smear, aprovação humana, pintura ao vivo, ações direcionais e exportação para engines.
 - **Estrutura nativa do Aseprite**: cels vinculados, grupos aninhados, pivôs/nine-patch, blend modes, merge/flatten e exportação avançada por tag, intervalo e camada.
 - **Cada mudança no sprite certo**: toda resposta diz de qual sprite aberto ela fala (`documentId`) e em qual versão (`revision`). Se você troca de aba, fecha o arquivo ou pinta algo no meio do caminho, a ferramenta seguinte é recusada sem alterar nada, até o agente olhar de novo. Clicar em outra camada ou em outro frame não atrapalha: a pintura continua onde o agente viu, e a resposta diz a camada e o frame.
 - **Ciclo visual incremental**: preview opcional após mutações, filmstrip, onion skin, comparação exata entre frames, checkpoints e histórico de alterações por revisão.
@@ -236,6 +236,18 @@ Guarda a arte do projeto por versão, com a decisão de uma pessoa sobre cada um
 - **Peças de teste** (`trial`) ficam em outra pasta e nunca vão para o lugar oficial.
 - **Limite:** quem tem acesso à pasta pode escrever os arquivos à mão. Os hashes mostram alteração e engano, mas não provam quem decidiu.
 
+### 6. Perfil do projeto (`ASEPRITE_PROJECT_PROFILE`)
+
+Diz como a arte do projeto tem de ser: tamanhos de tela, direções, faixa de quadros de cada ação, cores por facção, nomes, categorias, âncoras e eventos. O servidor aponta o que está diferente, com o quadro e o pixel, e não corrige nem recusa nada.
+
+1. Copie `examples/project-profile.json` para a pasta do seu projeto e ajuste. Só `format` e `project` são obrigatórios: o que não estiver no arquivo não é conferido.
+2. Defina `ASEPRITE_PROJECT_PROFILE` com o caminho absoluto do arquivo. Nenhuma ferramenta recebe outro caminho.
+
+- `tagName` monta o nome das tags com `{action}` e `{direction}`, e `directionNames` troca `N`, `NE` e as outras pelos nomes do projeto.
+- `types` tem os nomes do campo `type` da biblioteca. Um tipo sem `directions` usa a ação como nome da tag, e sem `actions` aceita qualquer animação.
+- Facção sem `colors` aceita qualquer cor. `sharedColors` vale para todas.
+- Com a biblioteca ligada, o que sai do perfil aparece na janela em que a pessoa decide e em `library_verify`, que confere de novo as versões em vigor quando o perfil muda.
+
 ---
 
 ## Configuração do Cliente MCP
@@ -332,7 +344,7 @@ No Windows via PowerShell:
 
 ## Resumo das Ferramentas MCP
 
-O conjunto completo contém **147 ferramentas únicas**. Para reduzir o contexto enviado ao modelo, exponha somente os toolsets necessários.
+O conjunto completo contém **148 ferramentas únicas**. Para reduzir o contexto enviado ao modelo, exponha somente os toolsets necessários.
 
 ### Convenções dos parâmetros
 
@@ -393,6 +405,10 @@ O conjunto completo contém **147 ferramentas únicas**. Para reduzir o contexto
 - `analyze_palette`, `find_perceptual_palette_color`, `generate_palette_ramp`, `apply_ordered_dither`.
 - `create_review_checkpoint`, `list_review_checkpoints`, `compare_review_checkpoint`, `delete_review_checkpoint`.
 - `add_lint_waiver`, `list_lint_waivers`, `delete_lint_waiver`. Checkpoints e waivers pertencem ao sprite ativo.
+
+### Perfil do projeto
+
+- `check_project_profile`, só com [`ASEPRITE_PROJECT_PROFILE`](#6-perfil-do-projeto-aseprite_project_profile): compara o sprite ativo com o perfil e diz cada diferença com os quadros e os primeiros pixels. Com `showRules`, só devolve as regras, para ler antes de desenhar. `export_engine_assets` usa os nomes de direção do perfil no atlas e avisa de âncora ou evento que não está nele.
 
 ### Biblioteca de arte
 

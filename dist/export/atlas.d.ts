@@ -2,6 +2,7 @@ import { z } from "zod";
 import type { ImageBuffer } from "../image/png.js";
 import type { Point } from "./anchors.js";
 import { type SheetLayout } from "./sheetLayout.js";
+export declare const DIRECTIONS: readonly ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
 export declare const ATLAS_FORMAT = "aseprite-mcp-atlas";
 /** Changes when a program that reads the file would have to change. */
 export declare const ATLAS_VERSION = 2;
@@ -147,6 +148,9 @@ export declare const atlasSchema: z.ZodObject<{
         height: number;
         pixels: string;
     };
+    formatVersion: 2;
+    delivery: "draft" | "final";
+    anchors: string[];
     animations: {
         frames: number[];
         name: string;
@@ -154,9 +158,6 @@ export declare const atlasSchema: z.ZodObject<{
         loop: boolean;
         action: string;
     }[];
-    formatVersion: 2;
-    delivery: "draft" | "final";
-    anchors: string[];
     humanApproval?: {
         approvalId: string;
         contentHash: string;
@@ -188,6 +189,9 @@ export declare const atlasSchema: z.ZodObject<{
         height: number;
         pixels: string;
     };
+    formatVersion: 2;
+    delivery: "draft" | "final";
+    anchors: string[];
     animations: {
         frames: number[];
         name: string;
@@ -195,9 +199,6 @@ export declare const atlasSchema: z.ZodObject<{
         loop: boolean;
         action: string;
     }[];
-    formatVersion: 2;
-    delivery: "draft" | "final";
-    anchors: string[];
     humanApproval?: {
         approvalId: string;
         contentHash: string;
@@ -230,6 +231,8 @@ export declare function buildAtlas(source: {
         loop: boolean;
         frameNumbers: readonly number[];
     }>;
+    /** How the project names its tags. */
+    readName?: (name: string) => ReturnType<typeof splitDirection>;
 }): Atlas;
 /** One line for each frame and each animation, so that a person can read it and a change shows up small. */
 export declare function writeAtlas({ frames, animations, ...head }: Atlas): string;

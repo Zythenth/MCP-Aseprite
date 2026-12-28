@@ -2,12 +2,14 @@ import fs from "node:fs";
 import path from "node:path";
 import { z } from "zod";
 import { SHEET_LIMITS } from "../../bridge/contracts/commands.js";
-import { anchorPositions, isAnchor } from "../../export/anchors.js";
 import { atlasProblems, buildAtlas, writeAtlas } from "../../export/atlas.js";
 import { layOutSheet } from "../../export/sheetLayout.js";
 import { decodePngBufferSync } from "../../image/png.js";
 import { getAllowedRoots, resolveProjectRoot, validateDirectoryPath, validateExportPngPath, validateSaveAsPath } from "../../security/fileAccess.js";
 import { resolveAnimationPlayback } from "../animationSelection.js";
+import { checkAgainstProfile, describeDeviation } from "../../project-profile/check.js";
+import { loadProfile, readTagName } from "../../project-profile/profile.js";
+import { readAnchors } from "../projectProfile.js";
 import { approvalFailure, documentOf, readFrames } from "./approval.js";
 import { DRAFT } from "./common.js";
 import { exportFromEditor } from "../editorFiles.js";
@@ -67,11 +69,7 @@ export function registerEngineExportTools(server, dispatcher, state, approvals) 
             }) : null;
             // The file goes to other people, so it does not tell where the sprite is on this computer.
             const delivery = receipt ? { delivery: "final", humanApproval: { approvalId: receipt.approvalId, decision: "approved", decidedAt: receipt.decidedAt, contentHash: receipt.contentHash } } : DRAFT;
-            const { slices = [] } = await dispatcher.send("list_slices", { withKeys: true }, 30_000);
-            const unknown = args.anchors?.find((name) => !slices.some((slice) => slice.name === name));
-            if (unknown !== undefined)
-                throw new Error(`There is no slice '${unknown}'.`);
-            const anchors = slices.filter((slice) => args.anchors ? args.anchors.includes(slice.name) : isAnchor(slice)).map((slice) => ({ name: slice.name, positions: anchorPositions(slice, inspection.frames.length) }));
+            const profile = loadProfile(), anchors = await readAnchors(dispatcher, inspection.frames.length, args.anchors);
             const animations = (inspection.tags.length ? inspection.tags.map(({ name }) => name) : [null]).map((name) => {
                 const playback = resolveAnimationPlayback(inspection, { tagName: name ?? undefined });
                 return { name: name ?? "default", loop: playback.loopsContinuously, frameNumbers: playback.frameNumbers };
@@ -89,6 +87,7 @@ export function registerEngineExportTools(server, dispatcher, state, approvals) 
                 const built = buildAtlas({
                     id: args.id ?? baseName, delivery, file: path.basename(pngPath), image, scale: args.scale, layout,
                     durationsMs: inspection.frames.map(({ durationMs }) => durationMs), anchors, events: args.events, animations,
+                    readName: profile ? (name) => readTagName(profile, name) ?? { action: name, direction: null } : undefined,
                 });
                 const problems = atlasProblems(built, image);
                 if (problems.length)
@@ -106,7 +105,9 @@ export function registerEngineExportTools(server, dispatcher, state, approvals) 
                 { target: { path: godotPath, overwrite: args.overwrite }, text: ([png]) => godotSpriteFrames(describe(png), texturePath) },
                 { target: { path: metadataPath, overwrite: args.overwrite }, text: ([png]) => writeAtlas(describe(png)) },
             ]);
-            return { content: [{ type: "text", text: JSON.stringify({ success: true, ...delivery, pngPath, godotPath, metadataPath, frames: inspection.frames.length, columns: layout.columns, tags: inspection.tags.map((tag) => tag.name), anchors: anchors.map(({ name }) => name), events: args.events, bridgeResult: exported }, null, 2) }] };
+            // Only the names: what the piece is about is not known here.
+            const outsideProfile = profile ? checkAgainstProfile({ ...profile, factions: undefined, types: undefined, categories: undefined }, { assetId: args.id, subject: {}, width: inspection.width, height: inspection.height, frames: [], tags: [], anchors, events: args.events }).map(describeDeviation) : [];
+            return { content: [{ type: "text", text: JSON.stringify({ success: true, ...(outsideProfile.length ? { outsideProfile } : {}), ...delivery, pngPath, godotPath, metadataPath, frames: inspection.frames.length, columns: layout.columns, tags: inspection.tags.map((tag) => tag.name), anchors: anchors.map(({ name }) => name), events: args.events, bridgeResult: exported }, null, 2) }] };
         }
         catch (error) {
             return approvalFailure(error);

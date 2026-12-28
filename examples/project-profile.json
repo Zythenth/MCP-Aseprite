@@ -1,0 +1,31 @@
+{
+  "format": 1,
+  "project": "reef",
+  "assetIdPattern": "^[a-z]+(_[a-z]+)*-[a-z]+$",
+  "tagName": "{action}_{direction}",
+  "noPartialAlpha": true,
+  "sharedColors": ["#1A1C2C", "#F4F4F4"],
+  "factions": {
+    "coral": { "colors": ["#B13E53", "#EF7D57", "#FFCD75"] },
+    "moss": { "colors": ["#257179", "#38B764", "#A7F070"] },
+    "kelp": { "colors": ["#29366F", "#3B5DC9", "#41A6F6", "#73EFF7"] }
+  },
+  "categories": ["ground", "swimming"],
+  "anchorNames": ["foot", "claw"],
+  "eventNames": ["step", "snap"],
+  "types": {
+    "unit": {
+      "sizes": [[32, 32], [48, 48]],
+      "directions": ["N", "NE", "E", "SE", "S", "SW", "W", "NW"],
+      "anchors": ["foot"],
+      "actions": {
+        "idle": { "frames": [2, 8], "loop": true },
+        "walk": { "frames": [4, 16], "loop": true, "events": ["step"] },
+        "attack": { "frames": [6, 24], "loop": false, "events": ["snap"] },
+        "die": { "frames": [6, 30], "loop": false }
+      }
+    },
+    "structure": { "sizes": [[64, 64], [96, 96]] },
+    "effect": { "actions": { "bubble": { "frames": [3, 12] } } }
+  }
+}

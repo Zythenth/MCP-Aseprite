@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { z } from "zod";
 import { visiblePixels } from "../image/pixelHash.js";
 import { regionOf } from "./sheetLayout.js";
+export const DIRECTIONS = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
 export const ATLAS_FORMAT = "aseprite-mcp-atlas";
 /** Changes when a program that reads the file would have to change. */
 export const ATLAS_VERSION = 2;
@@ -28,7 +29,7 @@ export const atlasSchema = z.object({
         name: z.string().min(1),
         /** The name without the direction. */
         action: z.string().min(1),
-        direction: z.enum(["N", "NE", "E", "SE", "S", "SW", "W", "NW"]).nullable(),
+        direction: z.enum(DIRECTIONS).nullable(),
         loop: z.boolean(),
         /** Positions in `frames`, from 0, in the order to play them. The same one may appear more than once. */
         frames: z.array(whole).min(1),
@@ -54,7 +55,7 @@ export function buildAtlas(source) {
             anchors: Object.fromEntries(source.anchors.map(({ name, positions }) => { const at = positions[index]; return [name, at && { x: at.x * scale, y: at.y * scale }]; })),
             events: source.events.filter(({ frameNumber }) => frameNumber === index + 1).map(({ name, payload }) => ({ name, ...(payload === undefined ? {} : { payload }) })),
         })),
-        animations: source.animations.map(({ name, loop, frameNumbers }) => ({ name, ...splitDirection(name), loop, frames: frameNumbers.map((frame) => frame - 1) })),
+        animations: source.animations.map(({ name, loop, frameNumbers }) => ({ name, ...(source.readName ?? splitDirection)(name), loop, frames: frameNumbers.map((frame) => frame - 1) })),
     };
 }
 /** One line for each frame and each animation, so that a person can read it and a change shows up small. */

@@ -7,11 +7,14 @@ import type { CommandDispatcher } from "../../bridge/dispatcher.js";
 import { decodePngBase64Sync, decodePngBufferSync, type ImageBuffer } from "../../image/png.js";
 import { captureActiveSprite, measureCapture } from "../../library/capture.js";
 import { decideWaiting, listWaiting, nameWaiting, type Decided } from "../../library/decisions.js";
-import { ArtLibrary } from "../../library/library.js";
+import { ArtLibrary, type VersionEntry } from "../../library/library.js";
 import { LibraryError, loadLibraryConfig, nameSchema, resolveLibraryRoot } from "../../library/libraryConfig.js";
 import { limitSchema } from "../../library/cards.js";
 import { LibraryQuery, type QueryAnswer } from "../../library/query.js";
 import { getAllowedRoots, isPathWithinRoots, resolveProjectRoot, validateReferencePath } from "../../security/fileAccess.js";
+import { checkAgainstProfile, describeDeviation } from "../../project-profile/check.js";
+import { loadProfile } from "../../project-profile/profile.js";
+import { checkSprite } from "../projectProfile.js";
 import { bridgeToolError } from "./common.js";
 
 const MAX_REFERENCE_BYTES = 32 * 1024 * 1024;
@@ -31,6 +34,14 @@ const answer = ({ pictures, body }: QueryAnswer): any => ({ content: [...picture
 function failure(error: unknown): any {
   if (!(error instanceof LibraryError)) return bridgeToolError(error);
   return { content: [{ type: "text" as const, text: JSON.stringify({ success: false, code: error.code, error: error.message }) }], isError: true };
+}
+
+/** Of each real item, the approved version and the newest one that waits, when their files are whole. */
+function versionsInUse(library: ArtLibrary): VersionEntry[] {
+  return library.scan().items.filter(({ trial }) => !trial).flatMap(({ current, versions }) => {
+    const waiting = versions.filter(({ state, version }) => state === "candidate" && version > (current?.version ?? 0)).at(-1);
+    return [current, waiting].filter((entry): entry is VersionEntry => Boolean(entry?.card) && !library.inspectVersion(entry!));
+  });
 }
 
 function describeDecision({ what, answer: { decision, feedback, reason }, publication }: Decided): Record<string, unknown> {
@@ -149,7 +160,9 @@ export function registerLibraryTools(server: McpServer, dispatcher: CommandDispa
         const library = open();
         if (!isPathWithinRoots(library.root, getAllowedRoots())) throw new LibraryError("LIBRARY_CONFIG", "The editor can only write in allowed folders. Add the library folder to ASEPRITE_ALLOWED_PATHS.");
         const capture = await captureActiveSprite(dispatcher, library.root);
-        const measured = await measureCapture(capture);
+        const profile = loadProfile();
+        const outsideProfile = profile && await checkSprite(dispatcher, profile, { inspection: capture.inspection, frames: capture.frames, assetId, subject: about });
+        const measured = { ...await measureCapture(capture), ...(outsideProfile ? { outsideProfile: outsideProfile.map(({ rule, message, frames, count }) => ({ rule, message, ...(frames ? { frames } : {}), ...(count ? { count } : {}) })) } : {}) };
         const { version, card } = await library.submit({
           assetId, subject: about, trial, consulted, measured, agentOpinion: opinion ?? null,
           frames: capture.frames, durationsMs: capture.durationsMs, tags: capture.tags, artFile: { extension: ".aseprite", bytes: capture.document },
@@ -209,12 +222,20 @@ export function registerLibraryTools(server: McpServer, dispatcher: CommandDispa
 
   server.tool(
     "library_verify",
-    "Compares every file of the library with its card and lists what was edited, is missing or clashes. Changes nothing.",
+    "Compares every file of the library with its card and lists what was edited, is missing or clashes. With a project profile, also compares the versions in force and the ones that wait with it. Changes nothing.",
     {},
     async () => {
       try {
-        const { checked, problems } = await open().verify();
-        return answer({ pictures: [], body: { ok: problems.length === 0, checked, problems: problems.slice(0, 50), more: Math.max(0, problems.length - 50) || undefined } });
+        const library = open(), { checked, problems } = await library.verify(), profile = loadProfile();
+        const outside = profile ? versionsInUse(library).flatMap((entry) => {
+          const { assetId, subject, frames: { width, height, tags } } = entry.card!;
+          const deviations = checkAgainstProfile(profile, { assetId, subject, width, height, frames: library.readFrames(entry), tags: tags.map(({ name, from, to, repeats }) => ({ name, from, to, loops: repeats === 0 })) });
+          return deviations.length ? [{ item: `${assetId} v${entry.version}`, state: entry.state, deviations: deviations.map(describeDeviation) }] : [];
+        }) : null;
+        return answer({ pictures: [], body: {
+          ok: problems.length === 0 && !outside?.length, checked, problems: problems.slice(0, 50), more: Math.max(0, problems.length - 50) || undefined,
+          ...(outside ? { outsideProfile: outside.slice(0, 50), moreOutsideProfile: Math.max(0, outside.length - 50) || undefined } : {}),
+        } });
       } catch (error) { return failure(error); }
     }
   );
