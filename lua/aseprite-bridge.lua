@@ -1266,6 +1266,7 @@ local function finishMutation(params, result, scope, bounds, frameNumber, fullRe
   local spr = app.sprite
   result = result or {}
   result.success = true
+  if result.changed == nil then result.changed = true end
   result.bounds = bounds or (spr and rectToTable(spr.bounds)) or { x = 0, y = 0, width = 0, height = 0 }
   if spr then documents.advance(documents.of(spr), scope or "structure", 0, result.bounds, fullRefreshRequired == true, "mcp_mutation") end
   if params and params.returnPreview and spr then
@@ -1277,13 +1278,27 @@ end
 -- ------------------------------------------------------------------------------
 -- Helper: Safe MCP Mutation Wrapper
 -- ------------------------------------------------------------------------------
-local function executeMcpMutation(fn)
+-- Everything a command changes is one undo step, and a command that fails changes nothing.
+-- The editor adds a step even when nothing changed: check that before calling this.
+local function executeMcpMutation(fn, label)
   local nested = state.isExecutingMcp
   state.isExecutingMcp = true
-  local ok, resOrErr = pcall(fn)
+  local done, result = false, nil
+  local committed, commitError = pcall(app.transaction, "MCP: " .. (label or state.runningCommand), function()
+    done, result = pcall(fn)
+    if not done then error("undo what was done so far") end
+  end)
   state.isExecutingMcp = nested
-  if not ok then error(resOrErr, 0) end
-  return resOrErr
+  if not done then error(result, 0) end
+  if not committed then error(commitError, 0) end
+  return result
+end
+
+-- What a command answers when the sprite already was as asked.
+local function nothingChanged(params, result, bounds, frameNumber)
+  result.success, result.changed, result.bounds = true, false, bounds
+  if params.returnPreview then attachFramePreview(result, app.sprite, frameNumber) end
+  return result
 end
 
 -- ------------------------------------------------------------------------------
@@ -1532,7 +1547,7 @@ end
 -- Command Contract
 -- ------------------------------------------------------------------------------
 -- BEGIN GENERATED CONTRACT (npm run generate:contract; do not edit by hand)
-local BRIDGE_VERSION, BRIDGE_BUILD = "0.1.0", "60624ca9cce8"
+local BRIDGE_VERSION, BRIDGE_BUILD = "0.1.0", "e3e3b094f4f6"
 local COMMAND_CONTRACT = {
   aseprite_status = { access = "read", readOnly = true, params = { } },
   get_sprite_info = { access = "read", readOnly = true, params = { } },
@@ -1970,7 +1985,7 @@ handlers.set_pixels = function(params)
   local bounds, modifiedCount = editBounds(edit), #edit.changes
   if modifiedCount > 0 then
     executeMcpMutation(function()
-      app.transaction("MCP: set_pixels", function() applyPixelEdit(spr, targetLayer, targetFrame, cel, edit) end)
+      applyPixelEdit(spr, targetLayer, targetFrame, cel, edit)
       app.refresh()
     end)
     documents.advance(documents.of(spr), "pixels", modifiedCount, bounds, false, "mcp_mutation")
@@ -2386,31 +2401,29 @@ handlers.batch_animation_edits = function(params)
 
   -- Phase 3: Execute inside single atomic transaction in deterministic order
   executeMcpMutation(function()
-    app.transaction("MCP batch animation edits", function()
-      -- 1. Apply cel image mutations and/or creations via ipairs
-      for _, entry in ipairs(celCacheList) do
-        if entry.imageChanged then
-          entry.cel = applyPixelEdit(spr, entry.layer, entry.frame, entry.cel, entry.edit)
+    -- 1. Apply cel image mutations and/or creations via ipairs
+    for _, entry in ipairs(celCacheList) do
+      if entry.imageChanged then
+        entry.cel = applyPixelEdit(spr, entry.layer, entry.frame, entry.cel, entry.edit)
+      end
+      if entry.cel then
+        if entry.positionChanged then
+          entry.cel.position = Point(entry.finalPosition.x, entry.finalPosition.y)
         end
-        if entry.cel then
-          if entry.positionChanged then
-            entry.cel.position = Point(entry.finalPosition.x, entry.finalPosition.y)
-          end
-          if entry.opacityChanged then
-            entry.cel.opacity = entry.finalOpacity
-          end
+        if entry.opacityChanged then
+          entry.cel.opacity = entry.finalOpacity
         end
       end
+    end
 
-      -- 2. Apply frame duration changes via ipairs
-      for _, fd in ipairs(frameDurationList) do
-        if fd.changed then
-          fd.frame.duration = durationSeconds(fd.finalDurationMs)
-        end
+    -- 2. Apply frame duration changes via ipairs
+    for _, fd in ipairs(frameDurationList) do
+      if fd.changed then
+        fd.frame.duration = durationSeconds(fd.finalDurationMs)
       end
+    end
 
-      app.refresh()
-    end)
+    app.refresh()
   end)
 
   local linkedFrames, others = {}, listOf()
@@ -2800,6 +2813,10 @@ handlers.set_palette_color = function(params)
   if not pal then error("No palette in sprite.") end
   if params.index >= #pal then error("Palette index " .. params.index .. " does not exist: the palette has " .. #pal .. " colors.") end
   local rgba = parseHexRgba(params.color)
+  local now = pal:getColor(params.index)
+  if now.red == rgba.r and now.green == rgba.g and now.blue == rgba.b and now.alpha == rgba.a then
+    return nothingChanged(params, { index = params.index, color = params.color }, rectToTable(spr.bounds))
+  end
   executeMcpMutation(function()
     pal:setColor(params.index, Color{ r = rgba.r, g = rgba.g, b = rgba.b, a = rgba.a })
     app.refresh()
@@ -2916,6 +2933,9 @@ handlers.rename_layer = function(params)
   if not spr then error("No active sprite.") end
   local layer = resolveAnyLayer(spr, { layerName = params.oldName })
   local oldName = layer.name
+  if oldName == params.newName then
+    return nothingChanged(params, describeNewLayer(spr, layer, { oldName = oldName, newName = oldName }), rectToTable(spr.bounds))
+  end
   executeMcpMutation(function() layer.name = params.newName; app.refresh() end)
   return finishMutation(params, describeNewLayer(spr, layer, { oldName = oldName, newName = layer.name }), "layers", rectToTable(spr.bounds), nil, true)
 end
@@ -2944,6 +2964,9 @@ handlers.set_layer_visibility = function(params)
   local spr = app.sprite
   if not spr then error("No active sprite.") end
   local layer = resolveAnyLayer(spr, { layerName = params.name })
+  if layer.isVisible == params.visible then
+    return nothingChanged(params, { name = layer.name, visible = layer.isVisible }, rectToTable(spr.bounds))
+  end
   executeMcpMutation(function() layer.isVisible = params.visible; app.refresh() end)
   return finishMutation(params, { name = layer.name, visible = layer.isVisible }, "layers", rectToTable(spr.bounds), nil, true)
 end
@@ -2952,6 +2975,9 @@ handlers.set_layer_opacity = function(params)
   local spr = app.sprite
   if not spr then error("No active sprite.") end
   local layer = resolveAnyLayer(spr, { layerName = params.name })
+  if layer.opacity == params.opacity then
+    return nothingChanged(params, { name = layer.name, opacity = layer.opacity }, rectToTable(spr.bounds))
+  end
   executeMcpMutation(function() layer.opacity = params.opacity; app.refresh() end)
   return finishMutation(params, { name = layer.name, opacity = layer.opacity }, "layers", rectToTable(spr.bounds), nil, true)
 end
@@ -2976,6 +3002,9 @@ handlers.move_layer = function(params)
   local targetLayer = findLayer(spr, params.name)
   local fromIndex = targetLayer.stackIndex
   local clampedTarget = math.max(1, math.min(#targetLayer.parent.layers, params.targetIndex))
+  if clampedTarget == fromIndex then
+    return nothingChanged(params, { name = targetLayer.name, fromIndex = fromIndex, targetIndex = fromIndex }, rectToTable(spr.bounds))
+  end
 
   executeMcpMutation(function()
     targetLayer.stackIndex = clampedTarget
@@ -3047,11 +3076,9 @@ handlers.create_cel = function(params)
   local y = params.y or 0
   local cel = executeMcpMutation(function()
     local created = nil
-    app.transaction("MCP create cel", function()
-      local image = Image(width, height, spr.colorMode)
-      image:clear(encodeColorToPixel(spr, params.color or "#00000000"))
-      created = spr:newCel(layer, frame, image, Point(x, y))
-    end)
+    local image = Image(width, height, spr.colorMode)
+    image:clear(encodeColorToPixel(spr, params.color or "#00000000"))
+    created = spr:newCel(layer, frame, image, Point(x, y))
     app.refresh()
     return created
   end)
@@ -3072,7 +3099,7 @@ handlers.delete_cel = function(params)
   if not cel then error("Cel not found at target layer and frame.") end
   local bounds = celBounds(cel)
   executeMcpMutation(function()
-    app.transaction("MCP delete cel", function() spr:deleteCel(cel) end)
+    spr:deleteCel(cel)
     app.refresh()
   end)
   return finishMutation(params, wroteTo(spr, layer, frame, {}), "cel", bounds, frame.frameNumber, false)
@@ -3095,7 +3122,7 @@ handlers.set_cel_position = function(params)
     return wroteTo(spr, layer, frame, { success = true, changed = false, position = { x = newX, y = newY }, bounds = oldBounds })
   end
   executeMcpMutation(function()
-    app.transaction("MCP move cel", function() cel.position = Point(newX, newY) end)
+    cel.position = Point(newX, newY)
     app.refresh()
   end)
   local newBounds = celBounds(cel)
@@ -3121,7 +3148,7 @@ handlers.set_cel_opacity = function(params)
     return wroteTo(spr, layer, frame, { success = true, changed = false, opacity = cel.opacity, bounds = celBounds(cel) })
   end
   executeMcpMutation(function()
-    app.transaction("MCP set cel opacity", function() cel.opacity = params.opacity end)
+    cel.opacity = params.opacity
     app.refresh()
   end)
   return finishMutation(params, wroteTo(spr, layer, frame, { changed = true, opacity = cel.opacity }), "cel", celBounds(cel), frame.frameNumber, false)
@@ -3149,23 +3176,21 @@ handlers.link_cel = function(params)
   local oldLayer, oldFrame = app.layer, app.frame
   local linked = executeMcpMutation(function()
     local created = nil
-    app.transaction("MCP link cel", function()
-      if existing then spr:deleteCel(existing) end
-      created = spr:newCel(targetLayer, targetFrame, sourceCel.image, sourceCel.position)
-      app.layer = sourceLayer
-      app.frame = sourceFrame
-      documents.withTimeline(function()
-        app.range:clear()
-        app.range.layers = { sourceLayer }
-        app.range.frames = { sourceFrame.frameNumber, targetFrame.frameNumber }
-        app.command.LinkCels()
-      end)
-      created = targetLayer:cel(targetFrame)
-      if not created or created.image.id ~= sourceCel.image.id then
-        error("Aseprite did not create a linked cel.")
-      end
-      created.opacity = sourceCel.opacity
+    if existing then spr:deleteCel(existing) end
+    created = spr:newCel(targetLayer, targetFrame, sourceCel.image, sourceCel.position)
+    app.layer = sourceLayer
+    app.frame = sourceFrame
+    documents.withTimeline(function()
+      app.range:clear()
+      app.range.layers = { sourceLayer }
+      app.range.frames = { sourceFrame.frameNumber, targetFrame.frameNumber }
+      app.command.LinkCels()
     end)
+    created = targetLayer:cel(targetFrame)
+    if not created or created.image.id ~= sourceCel.image.id then
+      error("Aseprite did not create a linked cel.")
+    end
+    created.opacity = sourceCel.opacity
     app.layer = oldLayer
     app.frame = oldFrame
     app.refresh()
@@ -3232,14 +3257,12 @@ handlers.copy_cel = function(params)
 
   local created = executeMcpMutation(function()
     local c = nil
-    app.transaction("MCP copy cel", function()
-      if existing then spr:deleteCel(existing) end
-      c = spr:newCel(targetLayer, targetFrame, sourceCel.image:clone(), sourceCel.position)
-      c.opacity = sourceCel.opacity
-      pcall(function() c.zIndex = sourceCel.zIndex end)
-      pcall(function() c.color = sourceCel.color end)
-      pcall(function() c.data = sourceCel.data end)
-    end)
+    if existing then spr:deleteCel(existing) end
+    c = spr:newCel(targetLayer, targetFrame, sourceCel.image:clone(), sourceCel.position)
+    c.opacity = sourceCel.opacity
+    pcall(function() c.zIndex = sourceCel.zIndex end)
+    pcall(function() c.color = sourceCel.color end)
+    pcall(function() c.data = sourceCel.data end)
     app.refresh()
     return c
   end)
@@ -3279,10 +3302,8 @@ handlers.move_cel = function(params)
   end
 
   local moved = executeMcpMutation(function()
-    app.transaction("MCP move cel", function()
-      if existing then spr:deleteCel(existing) end
-      sourceCel.frame = targetFrame
-    end)
+    if existing then spr:deleteCel(existing) end
+    sourceCel.frame = targetFrame
     app.refresh()
     return sourceCel
   end)
@@ -3345,13 +3366,11 @@ handlers.move_layer_to_group = function(params)
     return { success = true, changed = false, name = layer.name, parentGroup = parent ~= spr and parent.name or JSON_NULL, bounds = rectToTable(spr.bounds) }
   end
   executeMcpMutation(function()
-    app.transaction("MCP move layer to group", function()
-      layer.parent = parent
-      if params.targetIndex ~= nil then
-        local maxIndex = #(parent.layers or spr.layers)
-        layer.stackIndex = math.max(1, math.min(maxIndex, params.targetIndex))
-      end
-    end)
+    layer.parent = parent
+    if params.targetIndex ~= nil then
+      local maxIndex = #(parent.layers or spr.layers)
+      layer.stackIndex = math.max(1, math.min(maxIndex, params.targetIndex))
+    end
     app.refresh()
   end)
   return finishMutation(params, { changed = true, name = layer.name, parentGroup = parent ~= spr and parent.name or JSON_NULL, stackIndex = layer.stackIndex }, "layers", rectToTable(spr.bounds), nil, true)
@@ -3368,13 +3387,11 @@ handlers.ungroup_layer = function(params)
   local children = listOf()
   for _, child in ipairs(group.layers or {}) do table.insert(children, child) end
   executeMcpMutation(function()
-    app.transaction("MCP ungroup layer", function()
-      for i, child in ipairs(children) do
-        child.parent = parent
-        child.stackIndex = math.min(#parent.layers, groupIndex + i - 1)
-      end
-      spr:deleteLayer(group)
-    end)
+    for i, child in ipairs(children) do
+      child.parent = parent
+      child.stackIndex = math.min(#parent.layers, groupIndex + i - 1)
+    end
+    spr:deleteLayer(group)
     app.refresh()
   end)
   local names = listOf()
@@ -3392,7 +3409,7 @@ handlers.set_layer_blend_mode = function(params)
     return { success = true, changed = false, name = layer.name, blendMode = params.blendMode, bounds = rectToTable(spr.bounds) }
   end
   executeMcpMutation(function()
-    app.transaction("MCP set layer blend mode", function() layer.blendMode = mode end)
+    layer.blendMode = mode
     app.refresh()
   end)
   return finishMutation(params, { changed = true, name = layer.name, blendMode = params.blendMode }, "layers", rectToTable(spr.bounds), nil, false)
@@ -3412,10 +3429,8 @@ handlers.merge_down_layer = function(params)
   local oldActive = app.layer
   local mergedName = layer.name
   executeMcpMutation(function()
-    app.transaction("MCP merge down", function()
-      app.layer = layer
-      app.command.MergeDownLayer()
-    end)
+    app.layer = layer
+    app.command.MergeDownLayer()
     app.refresh()
   end)
   local resultLayer = app.layer
@@ -3432,7 +3447,7 @@ handlers.flatten_layers = function(params)
   end
   requireNothingLocked(spr)
   executeMcpMutation(function()
-    app.transaction("MCP flatten layers", function() spr:flatten() end)
+    spr:flatten()
     app.refresh()
   end)
   return finishMutation(params, { changed = true, layerCount = #spr.layers, layer = spr.layers[1] and spr.layers[1].name or "" }, "layers", rectToTable(spr.bounds), nil, true)
@@ -3498,14 +3513,12 @@ handlers.create_slice = function(params)
   validateSliceGeometry(params.bounds, params.center, params.pivot)
   local slice = executeMcpMutation(function()
     local created = nil
-    app.transaction("MCP create slice", function()
-      created = spr:newSlice(Rectangle(params.bounds.x, params.bounds.y, params.bounds.width, params.bounds.height))
-      created.name = params.name
-      if params.center then created.center = Rectangle(params.center.x, params.center.y, params.center.width, params.center.height) end
-      if params.pivot then created.pivot = Point(params.pivot.x, params.pivot.y) end
-      if params.color then local c = parseHexRgba(params.color); created.color = Color{ r = c.r, g = c.g, b = c.b, a = c.a } end
-      if params.data then created.data = params.data end
-    end)
+    created = spr:newSlice(Rectangle(params.bounds.x, params.bounds.y, params.bounds.width, params.bounds.height))
+    created.name = params.name
+    if params.center then created.center = Rectangle(params.center.x, params.center.y, params.center.width, params.center.height) end
+    if params.pivot then created.pivot = Point(params.pivot.x, params.pivot.y) end
+    if params.color then local c = parseHexRgba(params.color); created.color = Color{ r = c.r, g = c.g, b = c.b, a = c.a } end
+    if params.data then created.data = params.data end
     app.refresh()
     return created
   end)
@@ -3524,17 +3537,29 @@ handlers.update_slice = function(params)
   local nextPivot = params.pivot == nil and (slice.pivot and { x = slice.pivot.x, y = slice.pivot.y } or nil) or params.pivot
   validateSliceGeometry(nextBounds, nextCenter, nextPivot)
   local oldBounds = slice.bounds
+  local now = sliceToTable(slice)
+  local wanted = {
+    name = params.newName or now.name, bounds = nextBounds, center = nextCenter or JSON_NULL, pivot = nextPivot or JSON_NULL,
+    color = params.color and rgbaToHex(parseHexRgba(params.color)) or now.color, data = params.data or now.data
+  }
+  local same = true
+  for field, value in pairs(wanted) do
+    if type(value) == "table" and type(now[field]) == "table" and value ~= JSON_NULL and now[field] ~= JSON_NULL then
+      for key, number in pairs(now[field]) do same = same and value[key] == number end
+    else
+      same = same and value == now[field]
+    end
+  end
+  if same then return nothingChanged(params, { slice = now }, now.bounds) end
   executeMcpMutation(function()
-    app.transaction("MCP update slice", function()
-      if params.bounds then slice.bounds = Rectangle(params.bounds.x, params.bounds.y, params.bounds.width, params.bounds.height) end
-      if params.center ~= nil then
-        slice.center = params.center == JSON_NULL and nil or Rectangle(params.center.x, params.center.y, params.center.width, params.center.height)
-      end
-      if params.pivot ~= nil then slice.pivot = params.pivot == JSON_NULL and nil or Point(params.pivot.x, params.pivot.y) end
-      if params.newName then slice.name = params.newName end
-      if params.color then local c = parseHexRgba(params.color); slice.color = Color{ r = c.r, g = c.g, b = c.b, a = c.a } end
-      if params.data ~= nil then slice.data = params.data end
-    end)
+    if params.bounds then slice.bounds = Rectangle(params.bounds.x, params.bounds.y, params.bounds.width, params.bounds.height) end
+    if params.center ~= nil then
+      slice.center = params.center == JSON_NULL and nil or Rectangle(params.center.x, params.center.y, params.center.width, params.center.height)
+    end
+    if params.pivot ~= nil then slice.pivot = params.pivot == JSON_NULL and nil or Point(params.pivot.x, params.pivot.y) end
+    if params.newName then slice.name = params.newName end
+    if params.color then local c = parseHexRgba(params.color); slice.color = Color{ r = c.r, g = c.g, b = c.b, a = c.a } end
+    if params.data ~= nil then slice.data = params.data end
     app.refresh()
   end)
   return finishMutation(params, { slice = sliceToTable(slice) }, "slices", rectToTable(oldBounds:union(slice.bounds)), nil, false)
@@ -3547,7 +3572,7 @@ handlers.delete_slice = function(params)
   local slice = findSliceByName(spr, params.name)
   local bounds = rectToTable(slice.bounds)
   executeMcpMutation(function()
-    app.transaction("MCP delete slice", function() spr:deleteSlice(slice) end)
+    spr:deleteSlice(slice)
     app.refresh()
   end)
   return finishMutation(params, { deleted = params.name }, "slices", bounds, nil, false)
@@ -3577,14 +3602,16 @@ handlers.set_selection = function(params)
   local rect = Rectangle(params.x, params.y, params.width, params.height):intersect(spr.bounds)
   if rect.isEmpty then error("Selection rectangle does not intersect the sprite canvas.") end
   local operation = params.operation or "replace"
+  local selected = Selection()
+  selected:add(spr.selection)
+  if operation == "replace" then selected:select(rect)
+  elseif operation == "add" then selected:add(rect)
+  elseif operation == "subtract" then selected:subtract(rect)
+  elseif operation == "intersect" then selected:intersect(rect)
+  else error("Unsupported selection operation: " .. tostring(operation)) end
+  if selected == spr.selection then return nothingChanged(params, selectionResult(spr), rectToTable(rect)) end
   executeMcpMutation(function()
-    app.transaction("MCP set selection", function()
-      if operation == "replace" then spr.selection:select(rect)
-      elseif operation == "add" then spr.selection:add(rect)
-      elseif operation == "subtract" then spr.selection:subtract(rect)
-      elseif operation == "intersect" then spr.selection:intersect(rect)
-      else error("Unsupported selection operation: " .. tostring(operation)) end
-    end)
+    spr.selection = selected
     app.refresh()
   end)
   local result = selectionResult(spr)
@@ -3599,7 +3626,7 @@ handlers.clear_selection = function(params)
   end
   local oldBounds = rectToTable(spr.selection.bounds)
   executeMcpMutation(function()
-    app.transaction("MCP clear selection", function() spr.selection:deselect() end)
+    spr.selection:deselect()
     app.refresh()
   end)
   local result = selectionResult(spr); result.changed = true
@@ -3610,11 +3637,9 @@ handlers.invert_selection = function(params)
   local spr = app.sprite
   if not spr then error("No active sprite.") end
   executeMcpMutation(function()
-    app.transaction("MCP invert selection", function()
-      local inverted = Selection(spr.bounds)
-      inverted:subtract(spr.selection)
-      spr.selection = inverted
-    end)
+    local inverted = Selection(spr.bounds)
+    inverted:subtract(spr.selection)
+    spr.selection = inverted
     app.refresh()
   end)
   local result = selectionResult(spr); result.changed = true
@@ -3679,11 +3704,9 @@ handlers.create_tileset = function(params)
   end
   local tileset = executeMcpMutation(function()
     local created = nil
-    app.transaction("MCP create tileset", function()
-      created = spr:newTileset(Rectangle(0, 0, width, height), count)
-      created.name = params.name
-      created.baseIndex = params.baseIndex or 1
-    end)
+    created = spr:newTileset(Rectangle(0, 0, width, height), count)
+    created.name = params.name
+    created.baseIndex = params.baseIndex or 1
     app.refresh()
     return created
   end)
@@ -3701,7 +3724,7 @@ handlers.delete_tileset = function(params)
     if layer.isTilemap and layer.tileset == tileset then error("Cannot delete a tileset while a tilemap layer references it.") end
   end
   executeMcpMutation(function()
-    app.transaction("MCP delete tileset", function() spr:deleteTileset(tileset) end)
+    spr:deleteTileset(tileset)
     app.refresh()
   end)
   return finishMutation(params, { deletedTilesetIndex = params.tilesetIndex }, "tilesets", rectToTable(spr.bounds), nil, true)
@@ -3749,7 +3772,7 @@ handlers.set_tile_pixels = function(params)
   end
   if changed == 0 then return { success = true, changed = false, pixelsChanged = 0, bounds = { x = 0, y = 0, width = 0, height = 0 } } end
   executeMcpMutation(function()
-    app.transaction("MCP set tile pixels", function() tile.image = image end)
+    tile.image = image
     app.refresh()
   end)
   local result = finishMutation({}, {
@@ -3771,26 +3794,24 @@ handlers.create_tilemap_layer = function(params)
   local layer = executeMcpMutation(function()
     local created = nil
     local ok, mutationError = pcall(function()
-      app.transaction("MCP create tilemap layer", function()
-        app.frame = frame
-        app.command.NewLayer{
-          name = params.name,
-          tilemap = true,
-          gridBounds = Rectangle(0, 0, tileset.grid.tileSize.width, tileset.grid.tileSize.height),
-          ask = false,
-          top = true
-        }
-        created = app.layer
-        local generatedTileset = created.tileset
-        created.tileset = tileset
-        if generatedTileset and generatedTileset ~= tileset then pcall(function() spr:deleteTileset(generatedTileset) end) end
-        if parentGroup then created.parent = parentGroup end
-        if not created:cel(frame) then
-          local gridWidth = math.ceil(spr.width / tileset.grid.tileSize.width)
-          local gridHeight = math.ceil(spr.height / tileset.grid.tileSize.height)
-          spr:newCel(created, frame, Image(gridWidth, gridHeight, ColorMode.TILEMAP), Point(0, 0))
-        end
-      end)
+      app.frame = frame
+      app.command.NewLayer{
+        name = params.name,
+        tilemap = true,
+        gridBounds = Rectangle(0, 0, tileset.grid.tileSize.width, tileset.grid.tileSize.height),
+        ask = false,
+        top = true
+      }
+      created = app.layer
+      local generatedTileset = created.tileset
+      created.tileset = tileset
+      if generatedTileset and generatedTileset ~= tileset then pcall(function() spr:deleteTileset(generatedTileset) end) end
+      if parentGroup then created.parent = parentGroup end
+      if not created:cel(frame) then
+        local gridWidth = math.ceil(spr.width / tileset.grid.tileSize.width)
+        local gridHeight = math.ceil(spr.height / tileset.grid.tileSize.height)
+        spr:newCel(created, frame, Image(gridWidth, gridHeight, ColorMode.TILEMAP), Point(0, 0))
+      end
     end)
     if oldLayer then pcall(function() app.layer = oldLayer end) end
     if oldFrame then pcall(function() app.frame = oldFrame end) end
@@ -3865,13 +3886,11 @@ handlers.set_tiles = function(params)
   end
   if changed == 0 then return wroteTo(spr, layer, frame, { success = true, changed = false, tilesChanged = 0, bounds = { x = 0, y = 0, width = 0, height = 0 } }) end
   executeMcpMutation(function()
-    app.transaction("MCP set tiles", function()
-      if cel then
-        cel.image = image
-      else
-        cel = spr:newCel(layer, frame, image, celPosition)
-      end
-    end)
+    if cel then
+      cel.image = image
+    else
+      cel = spr:newCel(layer, frame, image, celPosition)
+    end
     app.refresh()
   end)
   local tileWidth = layer.tileset.grid.tileSize.width
@@ -4087,17 +4106,15 @@ handlers.create_frame = function(params)
 
   local f = executeMcpMutation(function()
     local newF = nil
-    app.transaction("MCP: create_frame", function()
-      newF = spr:newEmptyFrame(pos)
-      newF.duration = durationSeconds(durMs)
-      if source then
-        for _, layer in ipairs(documents.copyCels(spr, source, pos)) do
-          if params.mirror then documents.mirrorCel(spr, layer, pos) end
-        end
-        app.frame = newF
+    newF = spr:newEmptyFrame(pos)
+    newF.duration = durationSeconds(durMs)
+    if source then
+      for _, layer in ipairs(documents.copyCels(spr, source, pos)) do
+        if params.mirror then documents.mirrorCel(spr, layer, pos) end
       end
-      for _, tag in ipairs(endedBefore) do tag.toFrame = spr.frames[pos - 1] end
-    end)
+      app.frame = newF
+    end
+    for _, tag in ipairs(endedBefore) do tag.toFrame = spr.frames[pos - 1] end
     app.refresh()
     return newF
   end)
@@ -4149,6 +4166,9 @@ handlers.set_frame_duration = function(params)
   if not spr then error("No active sprite.") end
   local f = spr.frames[params.frameNumber]
   if not f then error("Frame not found.") end
+  if frameDurationMs(f) == params.durationMs then
+    return nothingChanged(params, { frameNumber = f.frameNumber, durationMs = params.durationMs }, rectToTable(spr.bounds), f.frameNumber)
+  end
   executeMcpMutation(function() f.duration = durationSeconds(params.durationMs) end)
   return finishMutation(params, { frameNumber = f.frameNumber, durationMs = params.durationMs }, "frames", rectToTable(spr.bounds), f.frameNumber, false)
 end
@@ -4170,74 +4190,73 @@ handlers.move_frame = function(params)
       success = true,
       fromFrame = fromFrame,
       toFrame = toFrame,
+      changed = false,
       moved = false,
     }
   end
 
   executeMcpMutation(function()
-    app.transaction("MCP move frame", function()
-      local totalFrames = #spr.frames
-      local originalDurations = {}
-      for i = 1, totalFrames do
-        originalDurations[i] = spr.frames[i].duration
-      end
+    local totalFrames = #spr.frames
+    local originalDurations = {}
+    for i = 1, totalFrames do
+      originalDurations[i] = spr.frames[i].duration
+    end
 
-      local tempFrame = spr:newEmptyFrame(totalFrames + 1)
+    local tempFrame = spr:newEmptyFrame(totalFrames + 1)
 
-      local imageLayers = {}
-      local function collectImageLayers(container)
-        for _, l in ipairs(container.layers or {}) do
-          if l.isImage then
-            table.insert(imageLayers, l)
-          elseif l.isGroup then
-            collectImageLayers(l)
-          end
+    local imageLayers = {}
+    local function collectImageLayers(container)
+      for _, l in ipairs(container.layers or {}) do
+        if l.isImage then
+          table.insert(imageLayers, l)
+        elseif l.isGroup then
+          collectImageLayers(l)
         end
       end
-      collectImageLayers(spr)
+    end
+    collectImageLayers(spr)
 
-      for _, layer in ipairs(imageLayers) do
-        local fromCel = layer:cel(spr.frames[fromFrame])
-        if fromCel then
-          fromCel.frame = tempFrame
-        end
-
-        if fromFrame < toFrame then
-          for f = fromFrame + 1, toFrame do
-            local c = layer:cel(spr.frames[f])
-            if c then
-              c.frame = spr.frames[f - 1]
-            end
-          end
-        else
-          for f = fromFrame - 1, toFrame, -1 do
-            local c = layer:cel(spr.frames[f])
-            if c then
-              c.frame = spr.frames[f + 1]
-            end
-          end
-        end
-
-        local tempCel = layer:cel(tempFrame)
-        if tempCel then
-          tempCel.frame = spr.frames[toFrame]
-        end
+    for _, layer in ipairs(imageLayers) do
+      local fromCel = layer:cel(spr.frames[fromFrame])
+      if fromCel then
+        fromCel.frame = tempFrame
       end
 
       if fromFrame < toFrame then
-        for i = fromFrame, toFrame - 1 do
-          spr.frames[i].duration = originalDurations[i + 1]
+        for f = fromFrame + 1, toFrame do
+          local c = layer:cel(spr.frames[f])
+          if c then
+            c.frame = spr.frames[f - 1]
+          end
         end
-        spr.frames[toFrame].duration = originalDurations[fromFrame]
       else
-        for i = toFrame + 1, fromFrame do
-          spr.frames[i].duration = originalDurations[i - 1]
+        for f = fromFrame - 1, toFrame, -1 do
+          local c = layer:cel(spr.frames[f])
+          if c then
+            c.frame = spr.frames[f + 1]
+          end
         end
-        spr.frames[toFrame].duration = originalDurations[fromFrame]
       end
 
-      spr:deleteFrame(tempFrame)
-    end)
+      local tempCel = layer:cel(tempFrame)
+      if tempCel then
+        tempCel.frame = spr.frames[toFrame]
+      end
+    end
+
+    if fromFrame < toFrame then
+      for i = fromFrame, toFrame - 1 do
+        spr.frames[i].duration = originalDurations[i + 1]
+      end
+      spr.frames[toFrame].duration = originalDurations[fromFrame]
+    else
+      for i = toFrame + 1, fromFrame do
+        spr.frames[i].duration = originalDurations[i - 1]
+      end
+      spr.frames[toFrame].duration = originalDurations[fromFrame]
+    end
+
+    spr:deleteFrame(tempFrame)
     app.refresh()
   end)
 
@@ -4315,20 +4334,20 @@ handlers.set_frame_durations = function(params)
     end
   end
 
-  local updatedCount = 0
+  local different = {}
+  for _, item in ipairs(normalizedDurations) do
+    if frameDurationMs(spr.frames[item.frameNumber]) ~= item.durationMs then table.insert(different, item) end
+  end
+  if #different == 0 then
+    return nothingChanged(params, { updatedFrames = 0, durations = normalizedDurations }, rectToTable(spr.bounds))
+  end
   executeMcpMutation(function()
-    app.transaction("MCP set frame durations", function()
-      for _, item in ipairs(normalizedDurations) do
-        local f = spr.frames[item.frameNumber]
-        f.duration = durationSeconds(item.durationMs)
-        updatedCount = updatedCount + 1
-      end
-    end)
+    for _, item in ipairs(different) do spr.frames[item.frameNumber].duration = durationSeconds(item.durationMs) end
     app.refresh()
   end)
 
   return finishMutation(params, {
-    updatedFrames = updatedCount,
+    updatedFrames = #different,
     durations = normalizedDurations
   }, "frames", rectToTable(spr.bounds), nil, false)
 end
@@ -4489,34 +4508,32 @@ handlers.update_tag = function(params)
 
   local updatedTag = executeMcpMutation(function()
     local finalTag = targetTag
-    app.transaction("MCP update tag", function()
-      local name = finalName
-      local dir = finalDir
-      local rep = finalRepeats
-      local col = targetTag.color
-      if targetRgba then
-        col = Color{ r = targetRgba.r, g = targetRgba.g, b = targetRgba.b, a = targetRgba.a }
-      end
+    local name = finalName
+    local dir = finalDir
+    local rep = finalRepeats
+    local col = targetTag.color
+    if targetRgba then
+      col = Color{ r = targetRgba.r, g = targetRgba.g, b = targetRgba.b, a = targetRgba.a }
+    end
 
-      if rangeChanged then
-        local tagData = nil
-        pcall(function() tagData = targetTag.data end)
-        spr:deleteTag(targetTag)
-        finalTag = spr:newTag(finalFrom, finalTo)
-        finalTag.name = name
-        finalTag.aniDir = dir
-        finalTag.repeats = rep
-        if col then finalTag.color = col end
-        if tagData ~= nil then
-          pcall(function() finalTag.data = tagData end)
-        end
-      else
-        finalTag.name = name
-        finalTag.aniDir = dir
-        finalTag.repeats = rep
-        if col then finalTag.color = col end
+    if rangeChanged then
+      local tagData = nil
+      pcall(function() tagData = targetTag.data end)
+      spr:deleteTag(targetTag)
+      finalTag = spr:newTag(finalFrom, finalTo)
+      finalTag.name = name
+      finalTag.aniDir = dir
+      finalTag.repeats = rep
+      if col then finalTag.color = col end
+      if tagData ~= nil then
+        pcall(function() finalTag.data = tagData end)
       end
-    end)
+    else
+      finalTag.name = name
+      finalTag.aniDir = dir
+      finalTag.repeats = rep
+      if col then finalTag.color = col end
+    end
     app.refresh()
     return finalTag
   end)
@@ -4552,9 +4569,7 @@ handlers.delete_tag = function(params)
   }
 
   executeMcpMutation(function()
-    app.transaction("MCP delete tag", function()
-      spr:deleteTag(targetTag)
-    end)
+    spr:deleteTag(targetTag)
     app.refresh()
   end)
 
@@ -4948,6 +4963,14 @@ handlers.resize_canvas = function(params)
     y = oldH - newH
   end
 
+  if newW == oldW and newH == oldH then
+    return nothingChanged(params, {
+      previousWidth = oldW, previousHeight = oldH, width = newW, height = newH,
+      oldDimensions = { width = oldW, height = oldH }, newDimensions = { width = newW, height = newH },
+      anchor = anchor, contentOffset = { x = 0, y = 0 }
+    }, { x = 0, y = 0, width = newW, height = newH })
+  end
+
   executeMcpMutation(function()
     app.command.CanvasSize{
       ui = false,
@@ -4992,26 +5015,28 @@ handlers.run_together = function(params)
 
   local revision, results, failure = document.revision, listOf(), nil
   local spr, layer, frame = app.sprite, app.layer, documents.activeFrame()
+  local unchanged = false
   local ok, transactionError = pcall(executeMcpMutation, function()
-    app.transaction("MCP: " .. params.label, function()
-      for index, step in ipairs(params.steps) do
-        local done, result = pcall(handlers[step.command], step.params or {})
-        if not done then
-          failure = result
-          error("Step " .. index .. " failed.")
-        end
-        table.insert(results, result)
-        local created = result.createdFrameNumber or result.newFrameNumber
-        if created and created <= frame then frame = frame + 1 end
+    for index, step in ipairs(params.steps) do
+      local done, result = pcall(handlers[step.command], step.params or {})
+      if not done then
+        failure = result
+        error("Step " .. index .. " failed.")
       end
-    end)
-  end)
+      table.insert(results, result)
+      local created = result.createdFrameNumber or result.newFrameNumber
+      if created and created <= frame then frame = frame + 1 end
+    end
+    unchanged = document.revision == revision
+    if unchanged then error("no step for the undo history") end
+  end, params.label)
   -- The user goes on seeing the same drawing, whatever number it has now.
   pcall(function() app.layer = layer end)
   app.frame = math.min(frame, #spr.frames)
   -- The steps counted one by one, and nobody saw the sprite between them.
   document.revision = revision
   while #document.journal > 0 and document.journal[#document.journal].revision > revision do table.remove(document.journal) end
+  if unchanged then return nothingChanged(params, { results = results }, rectToTable(spr.bounds)) end
   if not ok then error(failure or transactionError, 0) end
   return finishMutation(params, { results = results }, "animation", nil, nil, true)
 end

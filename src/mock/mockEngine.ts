@@ -3,6 +3,7 @@ import fs from "node:fs";
 import { PNG } from "pngjs";
 import { canBeStep, contractOf, needsDocument } from "../bridge/contracts/commands.js";
 import { randomUUID } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import type { AsepriteStatusResult, BridgeDocumentRef } from "../bridge/protocol.js";
 import {
   MAX_PIXELS_BATCH,
@@ -816,10 +817,20 @@ export class MockAsepriteEngine {
     });
     return {
       success: true,
+      changed: true,
       ...result,
       bounds: { ...bounds },
       ...(params.returnPreview ? { preview: this.preview(frameNumber) } : {}),
     };
+  }
+
+  /** What a command answers when the sprite already was as asked. */
+  private nothingChanged(params: Record<string, any>, result: Record<string, any>, bounds: MockCelBounds = this.canvasBounds(), frameNumber = this.activeFrameNumber): Record<string, any> {
+    return { success: true, changed: false, ...result, bounds: { ...bounds }, ...(params.returnPreview ? { preview: this.preview(frameNumber) } : {}) };
+  }
+
+  private canvasBounds(): MockCelBounds {
+    return { x: 0, y: 0, width: this.width, height: this.height };
   }
 
   private selectionBounds(): MockCelBounds | null {
@@ -1715,6 +1726,7 @@ export class MockAsepriteEngine {
       case "set_palette_color": {
         const idx = params.index;
         if (idx < 0 || idx >= this.palette.length) throw new Error("Index out of palette bounds.");
+        if (rgbaToHex(this.palette[idx]) === rgbaToHex(hexToRgba(params.color))) return this.nothingChanged(params, { index: idx, color: params.color });
         this.palette[idx] = hexToRgba(params.color);
         return this.finishMutation(params, { index: idx, color: params.color }, { x: 0, y: 0, width: this.width, height: this.height }, "palette", this.activeFrameNumber, true);
       }
@@ -1777,7 +1789,9 @@ export class MockAsepriteEngine {
             if ((result.createdFrameNumber ?? result.newFrameNumber) <= frame) frame++;
             return result;
           });
+          const changed = this.revision !== revision;
           Object.assign(this, saved, { revision });
+          if (!changed) return this.nothingChanged(params, { results });
           const result = this.finishMutation(params, { results }, { x: 0, y: 0, width: this.width, height: this.height }, "animation", undefined, true);
           this.activeFrameNumber = Math.min(frame, this.frames.length);
           if (layer && this.layers.includes(layer)) this.activeLayerIndex = layer.index;
@@ -1852,6 +1866,7 @@ export class MockAsepriteEngine {
       case "rename_layer": {
         const layer = this.resolveAnyLayer({ layerName: params.oldName });
         const oldName = layer.name;
+        if (oldName === params.newName) return this.nothingChanged(params, { oldName, newName: oldName, ...this.describeNewLayer(layer) });
         layer.name = params.newName;
         return this.finishMutation(params, { oldName, newName: params.newName, ...this.describeNewLayer(layer) }, { x: 0, y: 0, width: this.width, height: this.height }, "layers", this.activeFrameNumber, true);
       }
@@ -1878,12 +1893,14 @@ export class MockAsepriteEngine {
 
       case "set_layer_visibility": {
         const layer = this.resolveAnyLayer({ layerName: params.name });
+        if (layer.isVisible === params.visible) return this.nothingChanged(params, { name: layer.name, visible: layer.isVisible });
         layer.isVisible = params.visible;
-        return this.finishMutation(params, { name: layer.name, visible: layer.isVisible }, { x: 0, y: 0, width: this.width, height: this.height }, "layers", this.activeFrameNumber, true);
+        return this.finishMutation(params, { name: layer.name, visible: layer.isVisible }, this.canvasBounds(), "layers", this.activeFrameNumber, true);
       }
 
       case "set_layer_opacity": {
         const layer = this.resolveAnyLayer({ layerName: params.name });
+        if (layer.opacity === params.opacity) return this.nothingChanged(params, { name: layer.name, opacity: layer.opacity });
         layer.opacity = params.opacity;
         return this.finishMutation(params, { name: layer.name, opacity: layer.opacity }, { x: 0, y: 0, width: this.width, height: this.height }, "layers", this.activeFrameNumber, true);
       }
@@ -1892,6 +1909,7 @@ export class MockAsepriteEngine {
         const layer = this.resolveAnyLayer({ layerName: params.name });
         const fromIndex = this.siblingsOf(layer.parentIndex).indexOf(layer) + 1;
         const targetIndex = this.placeLayer(layer, params.targetIndex - 1) + 1;
+        if (targetIndex === fromIndex) return this.nothingChanged(params, { name: layer.name, fromIndex, targetIndex });
         return this.finishMutation(params, { name: layer.name, fromIndex, targetIndex }, { x: 0, y: 0, width: this.width, height: this.height }, "layers", this.activeFrameNumber, true);
       }
 
@@ -2340,6 +2358,11 @@ export class MockAsepriteEngine {
         if (nextPivot && (nextPivot.x < 0 || nextPivot.y < 0 || nextPivot.x >= nextBounds.width || nextPivot.y >= nextBounds.height)) {
           throw new Error("Slice pivot must be inside the slice in local coordinates.");
         }
+        const wanted = {
+          ...slice, name: params.newName ?? slice.name, bounds: nextBounds, center: nextCenter ?? null, pivot: nextPivot ?? null,
+          color: params.color === undefined ? slice.color : rgbaToHex(hexToRgba(params.color)), data: params.data ?? slice.data,
+        };
+        if (isDeepStrictEqual(wanted, slice)) return this.nothingChanged(params, { slice: structuredClone(slice) }, slice.bounds);
         slice.name = params.newName ?? slice.name;
         slice.bounds = nextBounds;
         slice.center = nextCenter ? { ...nextCenter } : null;
@@ -2377,15 +2400,18 @@ export class MockAsepriteEngine {
         const rectangle = new Set<number>();
         for (let y = top; y < bottom; y++) for (let x = left; x < right; x++) rectangle.add(y * this.width + x);
         const operation = params.operation ?? "replace";
-        if (operation === "replace") this.selectionPixels = rectangle;
-        else if (operation === "add") for (const pixel of rectangle) this.selectionPixels.add(pixel);
-        else if (operation === "subtract") for (const pixel of rectangle) this.selectionPixels.delete(pixel);
-        else if (operation === "intersect") this.selectionPixels = new Set([...this.selectionPixels].filter((pixel) => rectangle.has(pixel)));
+        let selected = new Set(this.selectionPixels);
+        if (operation === "replace") selected = rectangle;
+        else if (operation === "add") for (const pixel of rectangle) selected.add(pixel);
+        else if (operation === "subtract") for (const pixel of rectangle) selected.delete(pixel);
+        else if (operation === "intersect") selected = new Set([...selected].filter((pixel) => rectangle.has(pixel)));
         else throw new Error(`Unsupported selection operation: ${operation}`);
+        const same = selected.size === this.selectionPixels.size && [...selected].every((pixel) => this.selectionPixels.has(pixel));
+        this.selectionPixels = selected;
         const bounds = this.selectionBounds();
-        return this.finishMutation(params, {
-          isEmpty: bounds === null, origin: bounds ? { x: bounds.x, y: bounds.y } : { x: 0, y: 0 },
-        }, { x: left, y: top, width: right - left, height: bottom - top }, "selection");
+        const result = { isEmpty: bounds === null, origin: bounds ? { x: bounds.x, y: bounds.y } : { x: 0, y: 0 } };
+        if (same) return this.nothingChanged(params, result, { x: left, y: top, width: right - left, height: bottom - top });
+        return this.finishMutation(params, result, { x: left, y: top, width: right - left, height: bottom - top }, "selection");
       }
 
       case "clear_selection": {
@@ -2724,6 +2750,7 @@ export class MockAsepriteEngine {
       case "set_frame_duration": {
         const f = this.frames.find((fr) => fr.frameNumber === params.frameNumber);
         if (!f) throw new Error(`Frame ${params.frameNumber} not found.`);
+        if (f.duration === params.durationMs / 1000) return this.nothingChanged(params, { frameNumber: f.frameNumber, durationMs: params.durationMs }, undefined, f.frameNumber);
         f.duration = params.durationMs / 1000;
         return this.finishMutation(params, { frameNumber: f.frameNumber, durationMs: params.durationMs }, { x: 0, y: 0, width: this.width, height: this.height }, "frames", f.frameNumber);
       }
@@ -2739,7 +2766,7 @@ export class MockAsepriteEngine {
         }
 
         if (fromFrame === toFrame) {
-          return { success: true, fromFrame, toFrame, moved: false };
+          return { success: true, fromFrame, toFrame, changed: false, moved: false };
         }
 
         const srcFrameIdx = fromFrame - 1;
@@ -2842,13 +2869,12 @@ export class MockAsepriteEngine {
           }
         }
 
-        for (const item of normalizedDurations) {
-          const f = this.frames.find((fr) => fr.frameNumber === item.frameNumber);
-          if (f) f.duration = item.durationMs / 1000;
-        }
+        const different = normalizedDurations.filter((item) => this.frames[item.frameNumber - 1].duration !== item.durationMs / 1000);
+        if (different.length === 0) return this.nothingChanged(params, { updatedFrames: 0, durations: normalizedDurations });
+        for (const item of different) this.frames[item.frameNumber - 1].duration = item.durationMs / 1000;
 
         return this.finishMutation(params, {
-          updatedFrames: normalizedDurations.length,
+          updatedFrames: different.length,
           durations: normalizedDurations,
         }, { x: 0, y: 0, width: this.width, height: this.height }, "frames");
       }
@@ -3221,6 +3247,10 @@ export class MockAsepriteEngine {
         const dx = -x;
         const dy = -y;
 
+        if (width === oldW && height === oldH) {
+          const size = { width, height };
+          return this.nothingChanged(params, { previousWidth: width, previousHeight: height, ...size, oldDimensions: size, newDimensions: size, anchor, contentOffset: { x: 0, y: 0 } });
+        }
         this.width = width;
         this.height = height;
 

@@ -21,9 +21,8 @@ const preview = { returnPreview: "bool" };
 const target = { ...layer, ...frame, ...preview };
 /** Present when the color mode of the sprite could not hold a color as asked: [{ requested, used, index }]. */
 const approximated = { approximatedColors: "array", approximatedColorCount: "int" };
-/** Every edit answers with these fields. */
-const edited = { success: "bool!", bounds: "rect!", preview: "object", ...approximated };
-const maybeEdited = { ...edited, changed: "bool!" };
+/** Every edit answers with these fields. `changed` is false when the sprite already was as asked, and then there is nothing to undo. */
+const edited = { success: "bool!", changed: "bool!", bounds: "rect!", preview: "object", ...approximated };
 /** Where a command wrote. `layerId` when the name is not enough, `alsoChangedFrames` when the cel is linked to others. */
 const written = { layer: "string!", frameNumber: "int!", layerId: "string", alsoChangedFrames: "array" };
 const painted = { pixelsModified: "int!", pixelsChanged: "int!", bounds: "rect!", preview: "object", ...written, ...approximated };
@@ -84,7 +83,7 @@ export const COMMAND_CONTRACTS = {
     flood_fill: command("fill", { x: "int!", y: "int!", color: "color!", tolerance: "int", contiguous: "bool", ...target }, painted),
     replace_color: command("fill", { fromColor: "color!", toColor: "color!", tolerance: "int", ...target }, painted),
     batch_animation_edits: command("composite", { operations: "array!", ...preview }, {
-        ...maybeEdited, operationsApplied: "int!", framesTouched: "int!", pixelsChanged: "int!", alsoChangedFrames: "array",
+        ...edited, operationsApplied: "int!", framesTouched: "int!", pixelsChanged: "int!", alsoChangedFrames: "array",
     }),
     // --- History
     undo: command("history", { ...preview }, { ...edited, message: "string!" }),
@@ -107,12 +106,12 @@ export const COMMAND_CONTRACTS = {
     set_layer_opacity: command("structure", { name: "string!", opacity: "int!", ...preview }, { ...edited, name: "string!", opacity: "int!" }),
     move_layer: command("structure", { name: "string!", targetIndex: "int!", ...preview }, { ...edited, name: "string!", fromIndex: "int!", targetIndex: "int!" }),
     move_layer_to_group: command("structure", { name: "string!", parentGroup: "string", targetIndex: "int", ...preview }, {
-        ...maybeEdited, name: "string!", parentGroup: "string|null!", stackIndex: "int",
+        ...edited, name: "string!", parentGroup: "string|null!", stackIndex: "int",
     }),
     ungroup_layer: command("structure", { name: "string!", ...preview }, { ...edited, group: "string!", children: "array!" }),
-    set_layer_blend_mode: command("structure", { ...layer, blendMode: "string!", ...preview }, { ...maybeEdited, name: "string!", blendMode: "string!" }),
+    set_layer_blend_mode: command("structure", { ...layer, blendMode: "string!", ...preview }, { ...edited, name: "string!", blendMode: "string!" }),
     merge_down_layer: command("structure", { ...layer, confirm: "bool!", ...preview }, { ...edited, mergedLayer: "string!", resultLayer: "string!" }),
-    flatten_layers: command("structure", { confirm: "bool!", ...preview }, { ...maybeEdited, layerCount: "int!", layer: "string" }),
+    flatten_layers: command("structure", { confirm: "bool!", ...preview }, { ...edited, layerCount: "int!", layer: "string" }),
     // --- Cels
     get_cel: command("read", { ...layer, ...frame }, { success: "bool!", hasCel: "bool!", layer: "string!", frameNumber: "int!", cel: "object" }),
     create_cel: command("structure", { ...target, x: "int", y: "int", width: "int", height: "int", color: "color" }, {
@@ -120,11 +119,11 @@ export const COMMAND_CONTRACTS = {
     }),
     delete_cel: command("structure", { ...target, confirm: "bool!" }, { ...edited, layer: "string!", frameNumber: "int!" }),
     set_cel_position: command("structure", { ...target, x: "int", y: "int", dx: "int", dy: "int" }, {
-        ...maybeEdited, ...written, position: "point!",
+        ...edited, ...written, position: "point!",
     }),
-    set_cel_opacity: command("structure", { ...target, opacity: "int!" }, { ...maybeEdited, ...written, opacity: "int!" }),
+    set_cel_opacity: command("structure", { ...target, opacity: "int!" }, { ...edited, ...written, opacity: "int!" }),
     link_cel: command("structure", cels, { ...celTransfer, linked: "bool!" }),
-    unlink_cel: command("structure", target, { ...maybeEdited, ...written, linked: "bool!" }),
+    unlink_cel: command("structure", target, { ...edited, ...written, linked: "bool!" }),
     copy_cel: command("structure", cels, { ...celTransfer, copied: "bool!" }),
     move_cel: command("structure", cels, { ...celTransfer, moved: "bool!" }),
     // --- Slices and selection
@@ -142,7 +141,7 @@ export const COMMAND_CONTRACTS = {
         x: "int!", y: "int!", width: "int!", height: "int!", operation: "enum:replace,add,subtract,intersect", ...preview,
     }, { ...edited, isEmpty: "bool!", origin: "point!" }),
     clear_selection: command("context", { ...preview }, { success: "bool!", changed: "bool!", isEmpty: "bool!", bounds: "rect|null!", origin: "point!", preview: "object" }),
-    invert_selection: command("context", { ...preview }, { ...edited, changed: "bool!", isEmpty: "bool!", origin: "point!" }),
+    invert_selection: command("context", { ...preview }, { ...edited, isEmpty: "bool!", origin: "point!" }),
     // --- Tilesets
     list_tilesets: command("read", {}, { success: "bool!", tilesets: "array!" }),
     create_tileset: command("structure", { name: "string!", tileWidth: "int!", tileHeight: "int!", tileCount: "int", baseIndex: "int", ...preview }, { ...edited, tileset: "object!" }),
@@ -151,7 +150,7 @@ export const COMMAND_CONTRACTS = {
         success: "bool!", tilesetIndex: "int!", tileIndex: "int!", width: "int!", height: "int!", color: "string|null!", data: "string!", pngBase64: "string!",
     }),
     set_tile_pixels: command("paint", { tilesetIndex: "int!", tileIndex: "int!", pixels: "array!", ...preview }, {
-        ...maybeEdited, pixelsChanged: "int!", tilesetIndex: "int", tileIndex: "int", pngBase64: "string",
+        ...edited, pixelsChanged: "int!", tilesetIndex: "int", tileIndex: "int", pngBase64: "string",
     }),
     create_tilemap_layer: command("structure", { name: "string!", tilesetIndex: "int!", frameNumber: "int", parentGroup: "string", ...preview }, {
         ...newLayer, name: "string!", tilesetIndex: "int!", frameNumber: "int!",
@@ -160,7 +159,7 @@ export const COMMAND_CONTRACTS = {
         success: "bool!", hasCel: "bool!", layer: "string!", frameNumber: "int!", width: "int", height: "int", tileWidth: "int", tileHeight: "int",
         origin: "point", tiles: "array",
     }),
-    set_tiles: command("paint", { ...target, tiles: "array!" }, { ...maybeEdited, ...written, tilesChanged: "int!" }),
+    set_tiles: command("paint", { ...target, tiles: "array!" }, { ...edited, ...written, tilesChanged: "int!" }),
     // --- Frames and tags
     inspect_animation: command("read", {}, {
         success: "bool!", width: "int!", height: "int!", colorMode: "string!", frames: "array!", tags: "array!", layers: "array!",
@@ -179,7 +178,7 @@ export const COMMAND_CONTRACTS = {
         ...edited, updatedFrames: "int!", durations: "array!",
     }),
     move_frame: command("structure", { fromFrame: "int!", toFrame: "int!", ...preview }, {
-        success: "bool!", moved: "bool!", fromFrame: "int!", toFrame: "int!", totalFrames: "int", bounds: "rect", preview: "object",
+        success: "bool!", changed: "bool!", moved: "bool!", fromFrame: "int!", toFrame: "int!", totalFrames: "int", bounds: "rect", preview: "object",
     }),
     list_tags: command("read", {}, { tags: "array!" }),
     create_tag: command("structure", {

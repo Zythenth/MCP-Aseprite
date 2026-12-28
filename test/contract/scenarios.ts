@@ -93,8 +93,25 @@ export const SCENARIOS: Scenario[] = [
   },
   {
     name: "undoing a new layer",
-    pending: { reason: "creating a layer takes two undo steps in the editor, one for the layer and one for its name", differs: ["undo", "list_layers"] },
     steps: [canvas(), s("create_layer", { name: "Above" }), s("undo"), s("list_layers")],
+  },
+  {
+    name: "asking for what already is",
+    steps: [
+      canvas(), s("create_group", { name: "Body" }), s("create_frame"), s("create_slice", { name: "Box", bounds: { x: 1, y: 1, width: 4, height: 4 }, center: { x: 1, y: 1, width: 2, height: 2 }, color: "#112233FF" }),
+      s("create_tag", { name: "walk", fromFrame: 1, toFrame: 2 }), s("set_selection", { x: 1, y: 1, width: 3, height: 3 }),
+      ...[1, 2].flatMap(() => [
+        s("rename_layer", { oldName: "Layer 1", newName: "Layer 1" }), s("set_layer_opacity", { name: "Layer 1", opacity: 100 }), s("set_layer_visibility", { name: "Layer 1", visible: false }),
+        s("set_layer_blend_mode", { layerName: "Layer 1", blendMode: "multiply" }), s("move_layer", { name: "Body", targetIndex: 1 }), s("set_frame_duration", { frameNumber: 1, durationMs: 70 }),
+        s("set_frame_durations", { durations: [{ frameNumber: 1, durationMs: 70 }, { frameNumber: 2, durationMs: 90 }] }), s("update_tag", { name: "walk", direction: "reverse" }),
+        s("update_slice", { name: "Box", bounds: { x: 0, y: 1, width: 4, height: 4 }, pivot: { x: 1, y: 1 }, data: "hit" }), s("set_palette_color", { index: 1, color: "#A1B2C3FF" }),
+        s("set_selection", { x: 1, y: 1, width: 2, height: 2 }), s("set_selection", { x: 1, y: 1, width: 1, height: 1, operation: "add" }), s("resize_canvas", { width: 8, height: 8, anchor: "center" }),
+        s("run_together", { label: "same", steps: [{ command: "set_frame_duration", params: { frameNumber: 1, durationMs: 70 } }, { command: "rename_layer", params: { oldName: "Body", newName: "Body" } }] }),
+        s("run_together", { label: "hide", steps: [{ command: "set_layer_visibility", params: { name: "Body", visible: false } }] }),
+      ]),
+      s("undo"), s("list_layers"), s("list_slices"), s("list_frames"), s("get_selection"),
+      s("run_together", { label: "fails", steps: [{ command: "set_layer_visibility", params: { name: "Body", visible: true } }, { command: "rename_layer", params: { oldName: "none", newName: "x" } }] }), s("list_layers"), s("redo"), s("list_layers"),
+    ],
   },
   {
     name: "palette",

@@ -114,7 +114,7 @@ describe("Batch Limit Unit Tests (MAX_PIXELS_BATCH = 100,000)", () => {
       expect(luaSrc).toMatch(/#pixels\s*>\s*MAX_PIXELS_BATCH/);
 
       const checkIndex = luaSrc.indexOf("#pixels > MAX_PIXELS_BATCH");
-      const txIndex = luaSrc.indexOf('app.transaction("MCP: set_pixels"');
+      const txIndex = luaSrc.indexOf("executeMcpMutation(", luaSrc.indexOf("handlers.set_pixels = "));
       expect(checkIndex).toBeGreaterThan(-1);
       expect(txIndex).toBeGreaterThan(-1);
       expect(checkIndex).toBeLessThan(txIndex);

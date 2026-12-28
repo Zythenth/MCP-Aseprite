@@ -139,7 +139,7 @@ describe("Lua Bridge Contract Parity Tests (100% Parity)", () => {
       const setTiles = /handlers\.set_tiles\s*=\s*function\s*\(params\)([\s\S]*?)(?:\n\s*handlers\.|$)/.exec(luaContent)?.[1];
       expect(setTiles).toBeDefined();
       expect(setTiles!.indexOf('type(params.tiles) ~= "table"')).toBeLessThan(setTiles!.indexOf("spr:newCel"));
-      expect(setTiles).toMatch(/app\.transaction\(["']MCP set tiles["'][\s\S]*?spr:newCel/);
+      expect(setTiles).toMatch(/executeMcpMutation\([\s\S]*?spr:newCel/);
     });
 
     it("tracks linked cels and uses Aseprite's native same-layer link command", () => {
@@ -465,7 +465,7 @@ describe("Lua Bridge Contract Parity Tests (100% Parity)", () => {
       expect(luaContent).not.toMatch(/token\s*=\s*["'][A-Za-z0-9]{16,}["']/);
     });
 
-    it("validates move_frame contract: Cel.frame, single app.transaction, temporary frame, deleteFrame, and absence of forbidden operations", () => {
+    it("validates move_frame contract: Cel.frame, a single mutation, temporary frame, deleteFrame, and absence of forbidden operations", () => {
       const luaPath = path.resolve(rootDir, "lua/aseprite-bridge.lua");
       const luaContent = fs.readFileSync(luaPath, "utf-8");
 
@@ -476,10 +476,9 @@ describe("Lua Bridge Contract Parity Tests (100% Parity)", () => {
       // Verifying Cel.frame
       expect(body).toMatch(/\.frame\s*=/);
 
-      // Single app.transaction
-      const transactions = body.match(/app\.transaction\s*\(/g);
-      expect(transactions).not.toBeNull();
-      expect(transactions!.length).toBe(1);
+      // One mutation is one undo step, because only executeMcpMutation opens transactions
+      expect(body.match(/executeMcpMutation\(/g)).toHaveLength(1);
+      expect(luaContent.match(/app\.transaction/g)).toHaveLength(1);
 
       // Temporary frame and deleteFrame
       expect(body).toMatch(/newEmptyFrame|newFrame/);
