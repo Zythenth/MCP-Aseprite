@@ -43,6 +43,8 @@ const layer = { layerName: "string", layerIndex: "int" } as const;
 const frame = { frameNumber: "int" } as const;
 const preview = { returnPreview: "bool" } as const;
 const target = { ...layer, ...frame, ...preview } as const;
+/** With `intervalMs`, the pixels appear one after the other in the editor, and the answer comes in the end. */
+const brush = { ...target, intervalMs: "int" } as const;
 
 /** Present when the color mode of the sprite could not hold a color as asked: [{ requested, used, index }]. */
 const approximated = { approximatedColors: "array", approximatedColorCount: "int" } as const;
@@ -51,7 +53,7 @@ const approximated = { approximatedColors: "array", approximatedColorCount: "int
 const edited = { success: "bool!", changed: "bool!", bounds: "rect!", preview: "object", previewError: "string", ...approximated } as const;
 /** Where a command wrote. `layerId` when the name is not enough, `alsoChangedFrames` when the cel is linked to others. */
 const written = { layer: "string!", frameNumber: "int!", layerId: "string", alsoChangedFrames: "array" } as const;
-const painted = { pixelsModified: "int!", pixelsChanged: "int!", bounds: "rect!", preview: "object", previewError: "string", ...written, ...approximated } as const;
+const painted = { pixelsModified: "int!", pixelsChanged: "int!", bounds: "rect!", preview: "object", previewError: "string", undoSteps: "int", warnings: "array", ...written, ...approximated } as const;
 /** `warnings` when another layer has the same name. */
 const newLayer = { ...edited, layerId: "string!", warnings: "array" } as const;
 
@@ -106,14 +108,14 @@ export const COMMAND_CONTRACTS = {
   }),
 
   // --- Painting
-  set_pixels: command("paint", { pixels: "array!", ...target }, painted),
-  set_pixel: command("paint", { x: "int!", y: "int!", color: "color!", ...target }, painted),
-  erase_pixels: command("paint", { points: "array!", ...target }, painted),
-  draw_line: command("paint", { x1: "int!", y1: "int!", x2: "int!", y2: "int!", color: "color!", thickness: "int", ...target }, painted),
-  draw_rectangle: command("paint", { x: "int!", y: "int!", width: "int!", height: "int!", color: "color!", filled: "bool", ...target }, painted),
-  draw_ellipse: command("paint", { x: "int!", y: "int!", width: "int!", height: "int!", color: "color!", filled: "bool", ...target }, painted),
-  flood_fill: command("fill", { x: "int!", y: "int!", color: "color!", tolerance: "int", contiguous: "bool", ...target }, painted),
-  replace_color: command("fill", { fromColor: "color!", toColor: "color!", tolerance: "int", ...target }, painted),
+  set_pixels: command("paint", { pixels: "array!", ...brush }, painted),
+  set_pixel: command("paint", { x: "int!", y: "int!", color: "color!", ...brush }, painted),
+  erase_pixels: command("paint", { points: "array!", ...brush }, painted),
+  draw_line: command("paint", { x1: "int!", y1: "int!", x2: "int!", y2: "int!", color: "color!", thickness: "int", ...brush }, painted),
+  draw_rectangle: command("paint", { x: "int!", y: "int!", width: "int!", height: "int!", color: "color!", filled: "bool", ...brush }, painted),
+  draw_ellipse: command("paint", { x: "int!", y: "int!", width: "int!", height: "int!", color: "color!", filled: "bool", ...brush }, painted),
+  flood_fill: command("fill", { x: "int!", y: "int!", color: "color!", tolerance: "int", contiguous: "bool", ...brush }, painted),
+  replace_color: command("fill", { fromColor: "color!", toColor: "color!", tolerance: "int", ...brush }, painted),
   batch_animation_edits: command("composite", { operations: "array!", ...preview }, {
     ...edited, operationsApplied: "int!", framesTouched: "int!", pixelsChanged: "int!", alsoChangedFrames: "array",
   }),
@@ -246,8 +248,10 @@ export const COMMAND_CONTRACTS = {
   // The bridge remembers the last changes that it was asked for, by the identifier that came with them.
   // `startedAt` is when it began to remember, in seconds.
   get_operation: command("read", { operation: "string!" }, {
-    success: "bool!", status: "enum:unknown,running,done,failed,cancelled", result: "object", error: "object", startedAt: "int!",
+    success: "bool!", status: "enum:unknown,running,done,failed,cancelled", result: "object", error: "object", painting: "object", startedAt: "int!",
   }),
+  // Only for the painting of the same client.
+  control_painting: command("read", { action: "enum:status,pause,continue,cancel" }, { success: "bool!", active: "bool!", painted: "int", total: "int", paused: "bool" }),
   cancel_operation: command("read", { operation: "string!" }, { success: "bool!", status: "enum:cancelled,running,done,failed" }),
 
   // --- Files and dialogs

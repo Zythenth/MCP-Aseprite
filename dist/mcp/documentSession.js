@@ -5,6 +5,7 @@
  * call, and the editor refuses it when another sprite is active or when somebody changed it.
  */
 import { AsyncLocalStorage } from "node:async_hooks";
+import { contractOf } from "../bridge/contracts/commands.js";
 import { runOperation } from "../bridge/operations.js";
 /** Documents remembered; more than that were surely closed. */
 const MAX_REMEMBERED = 100;
@@ -16,8 +17,11 @@ export class DocumentSession {
     last = null;
     turn = Promise.resolve();
     calls = new AsyncLocalStorage();
-    constructor(dispatcher) {
-        const send = async (command, params, timeoutMs, extras) => {
+    /** `paintingInterval` is for the commands that the user can see being painted. */
+    constructor(dispatcher, paintingInterval = () => 0) {
+        const send = async (command, asked, timeoutMs, extras) => {
+            const intervalMs = contractOf(command)?.params.intervalMs ? paintingInterval() : 0;
+            const params = intervalMs > 0 ? { intervalMs, ...asked } : asked;
             const call = this.calls.getStore();
             if (!call)
                 return runOperation(dispatcher, command, params ?? {}, timeoutMs, extras);

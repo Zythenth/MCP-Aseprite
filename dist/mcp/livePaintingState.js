@@ -12,11 +12,8 @@ export const LIVE_PAINTING_STAGES = [
 ];
 const MAX_SNAPSHOTS = 16;
 const MAX_SNAPSHOT_BYTES = 64 * 1024 * 1024;
-export const LIVE_PAINTING_DELAY_MS = {
-    slow: 900,
-    normal: 350,
-    fast: 100,
-};
+/** How many times the usual time between one pixel and the next. */
+const PACE = { slow: 3, normal: 1, fast: 0.25 };
 function cloneImage(image) {
     return { width: image.width, height: image.height, data: new Uint8Array(image.data) };
 }
@@ -97,7 +94,6 @@ export class LivePaintingState {
             title: run.title,
             status: run.status,
             speed: run.speed,
-            recommendedDelayMs: LIVE_PAINTING_DELAY_MS[run.speed],
             commentaryMode: run.commentaryMode,
             stageOrder: [...run.stageOrder],
             completedStages: completed,
@@ -201,6 +197,11 @@ export class LivePaintingState {
             throw new Error("Only a paused live painting process can continue.");
         run.status = "active";
         return this.getSummary();
+    }
+    /** Milliseconds between one pixel and the next, from the usual ones and the speed. */
+    pixelInterval(usual) {
+        const active = this.run && ["active", "paused"].includes(this.run.status);
+        return usual === 0 ? 0 : Math.max(1, Math.round(usual * (active ? PACE[this.run.speed] : 1)));
     }
     setSpeed(speed) {
         const run = this.getRunOrThrow();

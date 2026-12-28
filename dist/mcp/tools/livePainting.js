@@ -39,7 +39,7 @@ export function registerLivePaintingTools(server, dispatcher, state, livePaintin
     const release = async () => { await dispatcher.send("release_document", {}).catch(() => undefined); };
     server.tool("start_live_painting", "Starts an observable live pixel-art process. It captures the initial canvas, then only one atomic Aseprite mutation is allowed per declared stage so each completed stage can be safely undone and reviewed.", {
         title: z.string().min(1).max(120),
-        speed: speedSchema.optional().default("normal").describe("Display pacing hint: slow (900ms), normal (350ms), or fast (100ms) between completed stages"),
+        speed: speedSchema.optional().default("normal").describe("How fast the user sees the pixels appear in Aseprite"),
         commentaryMode: z.boolean().optional().default(false).describe("Require a short explanation for every stage"),
         stages: z.array(stageSchema).min(1).max(LIVE_PAINTING_STAGES.length).optional().default([...LIVE_PAINTING_STAGES]),
         frameNumber: z.number().int().positive().optional().describe("Frame captured as the initial visual state"),
@@ -72,7 +72,7 @@ export function registerLivePaintingTools(server, dispatcher, state, livePaintin
             return bridgeToolError(error);
         }
     });
-    server.tool("get_live_painting_status", "Returns live painting controls, current stage, next stage, and the recommended delay for the selected speed.", {}, async () => textResult({ active: Boolean(livePainting.getSummary()), livePainting: livePainting.getSummary(), ...others() }));
+    server.tool("get_live_painting_status", "Returns live painting controls, current stage and next stage.", {}, async () => textResult({ active: Boolean(livePainting.getSummary()), livePainting: livePainting.getSummary(), ...others() }));
     server.tool("begin_live_painting_stage", "Opens the next planned live painting stage. Paint exactly one atomic Aseprite operation, inspect it in the editor, then complete the stage to capture its PNG snapshot.", {
         stage: stageSchema,
         description: z.string().min(1).max(1000),
@@ -82,7 +82,7 @@ export function registerLivePaintingTools(server, dispatcher, state, livePaintin
             // Until the stage ends, or this server does, nobody else changes the sprite.
             const { mark } = await dispatcher.send("reserve_document", { seconds: STAGE_SECONDS, reason: `painting stage '${params.stage}'` });
             const stage = livePainting.beginStage({ name: params.stage, description: params.description, comment: params.comment, mark });
-            return textResult({ success: true, stage, recommendedDelayMs: livePainting.getSummary().recommendedDelayMs });
+            return textResult({ success: true, stage });
         }
         catch (error) {
             if (!livePainting.getSummary()?.activeStage)
@@ -143,7 +143,7 @@ export function registerLivePaintingTools(server, dispatcher, state, livePaintin
             return bridgeToolError(error);
         }
     });
-    server.tool("set_live_painting_speed", "Changes the pacing hint for subsequent live painting stages without changing the sprite.", { speed: speedSchema }, async (params) => {
+    server.tool("set_live_painting_speed", "Changes how fast the user sees the pixels of the next stages appear, without changing the sprite.", { speed: speedSchema }, async (params) => {
         try {
             return textResult({ success: true, livePainting: livePainting.setSpeed(params.speed) });
         }

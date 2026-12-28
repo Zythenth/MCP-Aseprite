@@ -4,6 +4,9 @@ export declare const DEFAULT_PORT = 32123;
 export declare const DEFAULT_WS_PORT = 32123;
 export declare const DEFAULT_HOST = "127.0.0.1";
 export declare const DEFAULT_COMMAND_TIMEOUT_MS = 8000;
+export declare const DEFAULT_PAINTING_INTERVAL_MS = 16;
+/** Larger paintings show more than one pixel at a time, to end in this time. */
+export declare const MAX_PAINTING_MS = 6000;
 export declare const WS_HEARTBEAT_INTERVAL_MS = 15000;
 export declare const WS_HEARTBEAT_TIMEOUT_MS = 30000;
 export declare const DEFAULT_SCALE = 8;
@@ -52,6 +55,8 @@ export declare function parsePort(val: string | undefined, defaultVal?: number):
  * Falls back to defaultVal only when the input is absent (undefined) or blank (empty/whitespace-only).
  */
 export declare function parseCommandTimeout(val: string | undefined, defaultVal?: number): number;
+/** Milliseconds between one pixel and the next, as the user sees them being painted. Zero paints at once. */
+export declare function parsePaintingInterval(value: string | undefined): number;
 export declare function isLoopbackHost(value: string): boolean;
 export declare function isPrivateIpv4(value: string): boolean;
 /** Remote mode deliberately accepts only private LAN/VM IPv4 addresses, never wildcard or public binds. */
@@ -70,6 +75,7 @@ export declare const REMOTE_MODE: boolean;
 export declare const HOST: string;
 export declare const REMOTE_PEERS: string[];
 export declare const COMMAND_TIMEOUT_MS: number;
+export declare const PAINTING_INTERVAL_MS: number;
 export declare const ALLOWED_PATHS: string[];
 /** Empty while no folder is allowed: the server starts, and the file tools explain what to set. */
 export declare const PROJECT_ROOT: string;
@@ -79,6 +85,7 @@ export declare const config: {
     readonly port: number;
     readonly host: string;
     readonly commandTimeoutMs: number;
+    readonly paintingIntervalMs: number;
     readonly remoteMode: boolean;
     readonly remotePeers: string[];
     readonly readOnly: boolean;

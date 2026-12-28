@@ -652,6 +652,10 @@ if _G.__ASEPRITE_MCP_BRIDGE then
     pcall(function() app.events:off(oldState.sitechangeListenerId) end)
     oldState.sitechangeListenerId = nil
   end
+  if oldState.commandListenerId then
+    pcall(function() app.events:off(oldState.commandListenerId) end)
+    oldState.commandListenerId = nil
+  end
   if oldState.spriteListeners then
     for _, l in pairs(oldState.spriteListeners) do
       pcall(function() l.spr.events:off(l.code) end)
@@ -1300,7 +1304,7 @@ end
 function documents.forgetSteps(document)
   local history, serial = document.sprite.undoHistory, document.history and document.history.serial or 0
   local steps = {}
-  for index = 1, history.undoSteps + history.redoSteps do steps[index] = { serial = serial + index } end
+  for index = 1, history.undoSteps + history.redoSteps do steps[index] = { serial = serial + index, below = index > 1 and serial + index - 1 or serial > 0 and -1 or 0 } end
   document.history = { steps = steps, position = history.undoSteps, serial = serial + #steps }
 end
 
@@ -1315,15 +1319,20 @@ function documents.recordStep(document, fromUndo)
     for index = position + 1, history.position do
       if steps[index] then steps[index].undoneBy = client or "user" end
     end
+    if not client and documents.painting and documents.painting.sprite == document.sprite then
+      documents.painting.stop, documents.painting.paused = "The user undid something during the painting.", false
+    end
     history.position = position
     return
   end
   local expected = (app.preferences.undo.allow_nonlinear_history and #steps or history.position) + 1
+  local below = history.position > 0 and steps[history.position].serial or steps[1] and steps[1].below or 0
   -- With a size limit, the editor drops the oldest steps, some of them after this event.
   for _ = position + 1, expected do table.remove(steps, 1) end
   for index = #steps, position, -1 do steps[index] = nil end
   history.serial = history.serial + 1
-  steps[position] = { serial = history.serial, client = client, command = client and state.runningCommand }
+  if position > 1 then below = steps[position - 1].serial end
+  steps[position] = { serial = history.serial, below = below, client = client, command = client and state.runningCommand }
   history.position = position
 end
 
@@ -1351,7 +1360,8 @@ function documents.since(document, mark)
   local steps, position = documents.steps(document)
   local serial, client = mark:match("^(%d+)@(.+)$")
   serial = tonumber(serial)
-  local start = serial == 0 and (#steps == 0 or steps[1].serial == 1) and 0 or nil
+  -- The step of the mark may have been dropped, but none after it.
+  local start = (#steps == 0 and serial == 0 or #steps > 0 and steps[1].below == serial) and 0 or nil
   for index, step in ipairs(steps) do if step.serial == serial then start = index end end
   if not start then
     fail("STEP_FORGOTTEN", "Nothing was done: that point is not in the undo history of the sprite any more.")
@@ -1667,7 +1677,7 @@ end
 -- Command Contract
 -- ------------------------------------------------------------------------------
 -- BEGIN GENERATED CONTRACT (npm run generate:contract; do not edit by hand)
-local BRIDGE_VERSION, BRIDGE_BUILD = "0.1.0", "6883f698bcbe"
+local BRIDGE_VERSION, BRIDGE_BUILD = "0.1.0", "8443c4a36e50"
 local COMMAND_CONTRACT = {
   aseprite_status = { access = "read", readOnly = true, params = { } },
   get_sprite_info = { access = "read", readOnly = true, params = { } },
@@ -1679,14 +1689,14 @@ local COMMAND_CONTRACT = {
   get_canvas = { access = "read", readOnly = true, params = { frameNumber = "int", layerName = "string", region = "rect" } },
   get_pixel_grid = { access = "read", readOnly = true, params = { layerName = "string", layerIndex = "int", frameNumber = "int", format = "enum:hex,rgba,indexed,compact", region = "rect" } },
   inspect_sprite = { access = "read", readOnly = true, params = { layerName = "string", layerIndex = "int", frameNumber = "int", format = "enum:hex,rgba,indexed,compact", region = "rect", includePixels = "bool" } },
-  set_pixels = { access = "paint", needsDocument = true, params = { pixels = "array!", layerName = "string", layerIndex = "int", frameNumber = "int", returnPreview = "bool" } },
-  set_pixel = { access = "paint", needsDocument = true, params = { x = "int!", y = "int!", color = "color!", layerName = "string", layerIndex = "int", frameNumber = "int", returnPreview = "bool" } },
-  erase_pixels = { access = "paint", needsDocument = true, params = { points = "array!", layerName = "string", layerIndex = "int", frameNumber = "int", returnPreview = "bool" } },
-  draw_line = { access = "paint", needsDocument = true, params = { x1 = "int!", y1 = "int!", x2 = "int!", y2 = "int!", color = "color!", thickness = "int", layerName = "string", layerIndex = "int", frameNumber = "int", returnPreview = "bool" } },
-  draw_rectangle = { access = "paint", needsDocument = true, params = { x = "int!", y = "int!", width = "int!", height = "int!", color = "color!", filled = "bool", layerName = "string", layerIndex = "int", frameNumber = "int", returnPreview = "bool" } },
-  draw_ellipse = { access = "paint", needsDocument = true, params = { x = "int!", y = "int!", width = "int!", height = "int!", color = "color!", filled = "bool", layerName = "string", layerIndex = "int", frameNumber = "int", returnPreview = "bool" } },
-  flood_fill = { access = "fill", needsDocument = true, params = { x = "int!", y = "int!", color = "color!", tolerance = "int", contiguous = "bool", layerName = "string", layerIndex = "int", frameNumber = "int", returnPreview = "bool" } },
-  replace_color = { access = "fill", needsDocument = true, params = { fromColor = "color!", toColor = "color!", tolerance = "int", layerName = "string", layerIndex = "int", frameNumber = "int", returnPreview = "bool" } },
+  set_pixels = { access = "paint", needsDocument = true, params = { pixels = "array!", layerName = "string", layerIndex = "int", frameNumber = "int", returnPreview = "bool", intervalMs = "int" } },
+  set_pixel = { access = "paint", needsDocument = true, params = { x = "int!", y = "int!", color = "color!", layerName = "string", layerIndex = "int", frameNumber = "int", returnPreview = "bool", intervalMs = "int" } },
+  erase_pixels = { access = "paint", needsDocument = true, params = { points = "array!", layerName = "string", layerIndex = "int", frameNumber = "int", returnPreview = "bool", intervalMs = "int" } },
+  draw_line = { access = "paint", needsDocument = true, params = { x1 = "int!", y1 = "int!", x2 = "int!", y2 = "int!", color = "color!", thickness = "int", layerName = "string", layerIndex = "int", frameNumber = "int", returnPreview = "bool", intervalMs = "int" } },
+  draw_rectangle = { access = "paint", needsDocument = true, params = { x = "int!", y = "int!", width = "int!", height = "int!", color = "color!", filled = "bool", layerName = "string", layerIndex = "int", frameNumber = "int", returnPreview = "bool", intervalMs = "int" } },
+  draw_ellipse = { access = "paint", needsDocument = true, params = { x = "int!", y = "int!", width = "int!", height = "int!", color = "color!", filled = "bool", layerName = "string", layerIndex = "int", frameNumber = "int", returnPreview = "bool", intervalMs = "int" } },
+  flood_fill = { access = "fill", needsDocument = true, params = { x = "int!", y = "int!", color = "color!", tolerance = "int", contiguous = "bool", layerName = "string", layerIndex = "int", frameNumber = "int", returnPreview = "bool", intervalMs = "int" } },
+  replace_color = { access = "fill", needsDocument = true, params = { fromColor = "color!", toColor = "color!", tolerance = "int", layerName = "string", layerIndex = "int", frameNumber = "int", returnPreview = "bool", intervalMs = "int" } },
   batch_animation_edits = { access = "composite", needsDocument = true, params = { operations = "array!", returnPreview = "bool" } },
   undo = { access = "history", needsDocument = true, params = { steps = "int", mark = "string", includeOthers = "bool", returnPreview = "bool" } },
   redo = { access = "history", needsDocument = true, params = { steps = "int", includeOthers = "bool", returnPreview = "bool" } },
@@ -1752,6 +1762,7 @@ local COMMAND_CONTRACT = {
   reserve_document = { access = "context", needsDocument = true, params = { seconds = "int!", reason = "string!" } },
   release_document = { access = "context", needsDocument = true, params = { } },
   get_operation = { access = "read", readOnly = true, params = { operation = "string!" } },
+  control_painting = { access = "read", readOnly = true, params = { action = "enum:status,pause,continue,cancel" } },
   cancel_operation = { access = "read", readOnly = true, params = { operation = "string!" } },
   save_sprite_copy = { access = "file", needsDocument = true, params = { filePath = "path:write!", expectedFilePath = "string" } },
   mark_sprite_saved = { access = "file", params = { filePath = "path:read!", documentId = "string!", expectedRevision = "int!" } },
@@ -2126,6 +2137,10 @@ end
 -- Paints a planned edit and answers with what changed.
 local function paintEdit(params, spr, layer, frame, cel, edit)
   local bounds = editBounds(edit)
+  -- In a history of several branches, the steps that are joined in the end would stay in it.
+  if edit.count > 1 and (params.intervalMs or 0) > 0 and documents.request and not state.isExecutingMcp and not app.preferences.undo.allow_nonlinear_history then
+    return documents.startPainting(params, spr, layer, frame, cel, edit)
+  end
   if edit.count > 0 then
     executeMcpMutation(function()
       applyPixelEdit(spr, layer, frame, cel, edit)
@@ -5285,6 +5300,306 @@ function documents.watch(document)
   pcall(function() spr.events:on('filenamechange', function() documents.report() end) end)
 end
 
+-- Painting that the user sees being done: a few pixels at each tick of a timer, so that the editor
+-- goes on answering. Each tick is a small step of the undo history, so the sprite is always whole,
+-- also when it is saved, closed or changed by the user in the middle. In the end all the steps
+-- become one. One painting at a time.
+local LATER = {}
+local MAX_PAINTING_MS = 6000
+-- Undoing takes some time for each step. Joined at every few ticks, the end does not hold the editor.
+local TICKS_TO_JOIN = 16
+
+local function asPainter(painting, run)
+  local command, client = state.runningCommand, documents.client
+  local nested = state.isExecutingMcp
+  state.runningCommand, documents.client, state.isExecutingMcp = painting.command, painting.client, true
+  local ok, result = pcall(run)
+  state.runningCommand, documents.client, state.isExecutingMcp = command, client, nested
+  if not ok then error(result, 0) end
+  return result
+end
+
+function documents.startPainting(params, spr, layer, frame, cel, edit)
+  local steps = {}
+  for _, change in ipairs(edit.changes) do steps[#steps + 1] = { x = change.x, y = change.y, width = 1, native = change.native } end
+  for _, run in ipairs(edit.runs or {}) do steps[#steps + 1] = { x = run.x, y = run.y, width = run.width, native = edit.native } end
+  local ticks = math.min(edit.count, math.max(1, MAX_PAINTING_MS // params.intervalMs))
+  local painting = {
+    params = params, sprite = spr, layer = layer, frame = frame, cel = cel, edit = edit, steps = steps,
+    command = state.runningCommand, client = documents.client, request = documents.request,
+    width = spr.width, height = spr.height, colorMode = spr.colorMode, recent = {}, tail = {}, ticks = 0,
+    painted = 0, perTick = math.ceil(edit.count / ticks), index = 1, offset = 0,
+    mark = documents.mark(documents.of(spr)), approximations = approximations
+  }
+  -- The cel gets its final size first. The pixels come after it.
+  painting.canvas = asPainter(painting, function()
+    return executeMcpMutation(function()
+      return applyPixelEdit(spr, layer, frame, cel, { changes = {}, count = edit.count, minX = edit.minX, minY = edit.minY, maxX = edit.maxX, maxY = edit.maxY })
+    end)
+  end)
+  documents.painting = painting
+  painting.joined = documents.mark(documents.of(spr))
+  painting.timer = Timer{ interval = params.intervalMs / 1000, ontick = function() documents.paintTick() end }
+  painting.timer:start()
+  return LATER
+end
+
+function documents.endPainting(ok, result)
+  local painting = documents.painting
+  documents.painting = nil
+  pcall(function() painting.timer:stop() end)
+  if ok then
+    local done, problem = pcall(function()
+      if painting.params.returnPreview then addPreview(result, painting.sprite, painting.frame.frameNumber) end
+      return asPainter(painting, function() return documents.complete(result, painting.approximations, documents.of(painting.sprite), painting.layerId, painting.frameNumber) end)
+    end)
+    if not done then ok, result = false, problem end
+  end
+  documents.report()
+  pcall(app.refresh)
+  if documents.tellPainting then documents.tellPainting() end
+  documents.deliver(painting.request, ok, ok and result or describeError(result))
+end
+
+-- Draws on the image of the cel, which keeps only the changed part in the history.
+local function paintRuns(painting, runs)
+  local cel = painting.canvas
+  local origin, width, height = cel.position, cel.image.width, cel.image.height
+  local part, left, top, right, bottom, count = {}, nil, nil, nil, nil, 0
+  local function draw()
+    if #part == 0 then return end
+    if left < origin.x or top < origin.y or right >= origin.x + width or bottom >= origin.y + height then
+      -- The user made the cel smaller.
+      local edit = { changes = {}, minX = left, minY = top, maxX = right, maxY = bottom }
+      for _, run in ipairs(part) do
+        for x = run.x, run.x + run.width - 1 do edit.changes[#edit.changes + 1] = { x = x, y = run.y, native = run.native } end
+      end
+      applyPixelEdit(painting.sprite, painting.layer, painting.frame, cel, edit)
+      origin, width, height = cel.position, cel.image.width, cel.image.height
+    else
+      local patch = Image(cel.image, Rectangle(left - origin.x, top - origin.y, right - left + 1, bottom - top + 1))
+      for _, run in ipairs(part) do patch:clear(Rectangle(run.x - left, run.y - top, run.width, 1), run.native) end
+      cel.image:drawImage(patch, Point(left - origin.x, top - origin.y), 255, BlendMode.SRC)
+    end
+    part, left, top, right, bottom, count = {}, nil, nil, nil, nil, 0
+  end
+  for _, run in ipairs(runs) do
+    local last = run.x + run.width - 1
+    if left and (math.max(right, last) - math.min(left, run.x) + 1) * (math.max(bottom, run.y) - math.min(top, run.y) + 1) > 256 + 8 * (count + run.width) then draw() end
+    part[#part + 1] = run
+    left, top = math.min(left or run.x, run.x), math.min(top or run.y, run.y)
+    right, bottom, count = math.max(right or last, last), math.max(bottom or run.y, run.y), count + run.width
+  end
+  draw()
+end
+
+-- Paints the next `count` pixels.
+local function paintNext(painting, count)
+  local taken = {}
+  while count > 0 and painting.index <= #painting.steps do
+    local step = painting.steps[painting.index]
+    local width = math.min(count, step.width - painting.offset)
+    local x = step.x + painting.offset
+    taken[#taken + 1] = { x = x, y = step.y, width = width, native = step.native }
+    painting.recent[#painting.recent + 1] = taken[#taken]
+    painting.offset, painting.painted, count = painting.offset + width, painting.painted + width, count - width
+    if painting.offset == step.width then painting.index, painting.offset = painting.index + 1, 0 end
+  end
+  paintRuns(painting, taken)
+end
+
+-- Runs with the sprite of the painting active, as undoing needs, and goes back to the one of the user.
+local function withSprite(spr, run)
+  local shown = app.sprite
+  local layer, frame = app.layer, app.frame and app.frame.frameNumber
+  if shown ~= spr then app.sprite = spr end
+  local ok, result = pcall(run)
+  if app.sprite ~= shown then app.sprite = shown end
+  pcall(function() app.layer = layer end)
+  pcall(function() app.frame = math.min(frame, #shown.frames) end)
+  if not ok then error(result, 0) end
+  return result
+end
+
+-- Undoing would show a message each time, and take the user to the frame of the step. Without that
+-- it is also three times faster.
+local function quietly(run)
+  local undo = app.preferences.undo
+  local message, moves = undo.show_tooltip, undo.goto_modified
+  undo.show_tooltip, undo.goto_modified = false, false
+  local ok, result = pcall(run)
+  undo.show_tooltip, undo.goto_modified = message, moves
+  if not ok then error(result, 0) end
+  return result
+end
+
+-- How many steps there are after a mark. None is known when some were dropped by a limit in the size of the history.
+local function stepsAfter(painting, mark)
+  local known, count = pcall(documents.since, documents.of(painting.sprite), mark)
+  return known and count or nil
+end
+
+-- Takes back the steps of the painting that are still on top of the history. Answers whether that was all.
+local function takeBack(painting, mark)
+  return withSprite(painting.sprite, function() return quietly(function()
+    local document = documents.of(painting.sprite)
+    local count = stepsAfter(painting, mark or painting.mark)
+    if not count then return false end
+    while count > 0 do
+      local steps, position = documents.steps(document)
+      if steps[position].client ~= painting.client or steps[position].command ~= painting.command then return false end
+      asPainter(painting, function() app.undo() end)
+      count = count - 1
+    end
+    return true
+  end) end)
+end
+
+local function redoOwn(painting)
+  quietly(function()
+    while true do
+      local steps, position = documents.steps(documents.of(painting.sprite))
+      local step = steps[position + 1]
+      if not step or step.undoneBy ~= painting.client or step.command ~= painting.command then return end
+      app.redo()
+    end
+  end)
+end
+
+-- Makes one step of the ones of the last ticks.
+local function joinRecent(painting)
+  local document = documents.of(painting.sprite)
+  local meanwhile = false
+  if stepsAfter(painting, painting.joined) ~= 0 then
+    if takeBack(painting, painting.joined) then
+      executeMcpMutation(function() paintRuns(painting, painting.recent) end, painting.command)
+    else
+      redoOwn(painting)
+      -- Somebody else changed the sprite, or the history is full. What comes from here on still can be one step.
+      meanwhile = true
+      painting.others = painting.others or stepsAfter(painting, painting.joined) ~= nil
+    end
+  end
+  if meanwhile then painting.base, painting.tail = documents.mark(document), {} else table.move(painting.recent, 1, #painting.recent, #painting.tail + 1, painting.tail) end
+  painting.joined, painting.recent = documents.mark(document), {}
+end
+
+-- Paints what is left at once, and makes one step of everything.
+function documents.finishPainting()
+  local painting = documents.painting
+  local spr, edit = painting.sprite, painting.edit
+  withSprite(spr, function()
+    asPainter(painting, function()
+      joinRecent(painting)
+      paintNext(painting, edit.count)
+      if painting.base then
+        joinRecent(painting)
+        if (stepsAfter(painting, painting.base) or 0) > 1 and takeBack(painting, painting.base) then
+          executeMcpMutation(function() paintRuns(painting, painting.tail) end, painting.command)
+        end
+      end
+    end)
+  end)
+  local alone = not painting.base and takeBack(painting)
+  if alone then
+    withSprite(spr, function()
+      asPainter(painting, function()
+        executeMcpMutation(function() applyPixelEdit(spr, painting.layer, painting.frame, painting.cel, edit) end, painting.command)
+      end)
+    end)
+  end
+  local bounds = editBounds(edit)
+  documents.advance(documents.of(spr), "pixels", edit.count, bounds, false, "mcp_mutation")
+  local result = wroteTo(spr, painting.layer, painting.frame, { pixelsModified = edit.count, pixelsChanged = edit.count, bounds = bounds })
+  if not alone then
+    result.undoSteps = stepsAfter(painting, painting.mark)
+    if painting.others then result.warnings = { "The user changed the sprite while it was being painted. Look at it before going on." } end
+  end
+  documents.endPainting(true, result)
+end
+
+function documents.cancelPainting(reason)
+  local painting = documents.painting
+  local painted, alone = painting.painted, takeBack(painting)
+  if not alone then documents.advance(documents.of(painting.sprite), "pixels", painted, editBounds(painting.edit), true, "mcp_mutation") end
+  documents.endPainting(false, {
+    code = "PAINTING_STOPPED",
+    message = reason .. " " .. (alone and "What was painted was taken back." or "Part of what was painted stays: look at the sprite."),
+    details = { painted = painted, total = painting.edit.count, takenBack = alone }
+  })
+end
+
+function documents.paintTick()
+  local painting = documents.painting
+  if not painting or painting.paused or painting.busy then return end
+  painting.busy = true
+  local ok, problem = pcall(function()
+    local open = false
+    for _, spr in ipairs(app.sprites) do open = open or spr == painting.sprite end
+    if not open then
+      return documents.endPainting(false, { code = "DOCUMENT_CLOSED", message = "The sprite was closed while it was being painted." })
+    end
+    -- A stroke of the user would take in what is painted during it.
+    if app.sprite and documents.userIsDrawing(app.sprite) then return end
+    local spr = painting.sprite
+    if spr.width ~= painting.width or spr.height ~= painting.height or spr.colorMode ~= painting.colorMode then
+      painting.stop = "The size or the color mode of the sprite changed in the middle of the painting."
+    end
+    if painting.stop then return documents.cancelPainting(painting.stop) end
+    -- In a tab that is not shown there is nobody to see it.
+    if painting.painted >= painting.edit.count or app.sprite ~= spr then return documents.finishPainting() end
+    asPainter(painting, function()
+      paintNext(painting, painting.perTick)
+      painting.ticks = painting.ticks + 1
+      if painting.ticks % TICKS_TO_JOIN == 0 then joinRecent(painting) end
+    end)
+    if documents.tellPainting then documents.tellPainting() end
+    app.refresh()
+  end)
+  painting.busy = false
+  if not ok and documents.painting == painting then
+    local tried, alone = pcall(takeBack, painting)
+    if not (tried and alone) then
+      pcall(function() documents.advance(documents.of(painting.sprite), "pixels", painting.painted, editBounds(painting.edit), true, "mcp_mutation") end)
+    end
+    documents.endPainting(false, problem)
+  end
+end
+
+handlers.control_painting = function(params)
+  local painting = documents.painting
+  if not painting then return { success = true, active = false } end
+  if params.action ~= "status" then
+    if painting.client ~= documents.client then error("This painting is of another conversation.") end
+    if params.action == "cancel" then painting.stop, painting.paused = "The painting was cancelled.", false
+    else painting.paused = params.action == "pause" end
+    if documents.tellPainting then documents.tellPainting() end
+  end
+  return {
+    success = true, active = true, painted = painting.painted, total = painting.edit.count, paused = painting.paused == true,
+    documentId = documents.of(painting.sprite).id
+  }
+end
+
+documents.finishBefore = {
+  Exit = true, SpriteSize = true, CanvasSize = true, CropSprite = true, AutocropSprite = true, ChangePixelFormat = true, Rotate = true, Flip = true
+}
+
+-- What the user does in the editor meanwhile. Undoing stops the painting instead of taking pieces of
+-- it, and what goes to a file is finished first.
+function documents.beforeUserCommand(event)
+  local painting = documents.painting
+  if not painting or state.isExecutingMcp or painting.busy or app.sprite ~= painting.sprite then return end
+  if event.name == "Undo" then
+    painting.stop, painting.paused = "The user stopped the painting.", false
+    event.stopPropagation()
+  elseif documents.finishBefore[event.name] or event.name:find("^Save") or event.name:find("^Close") or event.name:find("^Export") then
+    painting.busy = true
+    pcall(documents.finishPainting)
+    painting.busy = false
+  end
+end
+
 local runCommand
 
 -- The editor only gives a turn to another command while the first one waits in a window. Until
@@ -5309,12 +5624,22 @@ runCommand = function(command, params, access, wanted, client, whileWaiting)
   requireAccess(command, params, access)
   documents.check(command, params, wanted)
   if not whileWaiting then documents.waitForUser(command, COMMAND_CONTRACT[command].access) end
+  local painting = documents.painting
+  if painting and COMMAND_CONTRACT[command].access ~= "read" and command ~= "reserve_document" and command ~= "release_document" then
+    fail("PAINTING", "Nothing was done: a painting is going on (" .. painting.painted .. " of " .. painting.edit.count .. " pixels). Wait for it to end.",
+      { painted = painting.painted, total = painting.edit.count, paused = painting.paused == true })
+  end
   approximations = { reported = {}, seen = {}, count = 0 }
   state.runningCommands = state.runningCommands + 1
   documents.wanted = type(wanted) == "table" and wanted or nil
   local layer, frame = activeLayerId(), documents.activeFrame()
   local ok, result = pcall(handlers[command], params)
   documents.wanted = nil
+  if ok and result == LATER then
+    state.runningCommands = state.runningCommands - 1
+    documents.painting.layerId, documents.painting.frameNumber = layer, frame
+    return LATER
+  end
   state.runningCommands = state.runningCommands - 1
   local document = documents.active()
   if document and document.reservation and document.reservation.client == documents.client then
@@ -5324,15 +5649,20 @@ runCommand = function(command, params, access, wanted, client, whileWaiting)
   -- Before the answer, so that the server already knows the sprite when it gets it.
   documents.report()
   if not ok then error(result, 0) end
-  if approximations.count > 0 then
-    result.approximatedColors = approximations.reported
-    result.approximatedColorCount = approximations.count
+  return documents.complete(result, approximations, document, layer, frame, whileWaiting)
+end
+
+-- What every answer has: the sprite, its revision and where the user is.
+function documents.complete(result, approximated, document, layer, frame, whileWaiting)
+  if approximated.count > 0 then
+    result.approximatedColors = approximated.reported
+    result.approximatedColorCount = approximated.count
   end
   if result.documentId == nil then
     result.documentId = document and document.id or JSON_NULL
     result.revision = document and document.revision or 0
   end
-  if document then
+  if document and document == documents.active() then
     result.active = {
       layer = activeLayerId(), layerName = activeLayerName(document.sprite), frame = documents.activeFrame(),
       moved = activeLayerId() ~= layer or documents.activeFrame() ~= frame,
@@ -5367,9 +5697,17 @@ function documents.answer(req)
     return known.status == "done", known.result or known.error
   end
   if id then documents.rememberOperation(id, { status = "running", client = req.client }) end
+  documents.request = req
   local ok, result = pcall(runCommand, req.command, req.params or {}, req.access, req.document, req.client)
+  documents.request = nil
+  if result == LATER then return nil, LATER end
   if not ok then result = describeError(result) end
-  if not id then return ok, result end
+  documents.keepResult(id, req, ok, result)
+  return ok, result
+end
+
+function documents.keepResult(id, req, ok, result)
+  if not id then return end
   if ok then
     -- Pictures are large, and may be asked for again.
     local kept = {}
@@ -5378,13 +5716,33 @@ function documents.answer(req)
       kept.preview, kept.pngBase64, kept.previewError = nil, nil, "The change was made. Its preview was lost: read the sprite."
     end
     documents.rememberOperation(id, { status = "done", client = req.client, result = kept })
-  elseif result.code == "USER_DRAWING" then
+  elseif result.code == "USER_DRAWING" or result.code == "PAINTING" then
     -- The daemon asks again with the same one.
     documents.operations.known[id].status = "waiting"
   else
     documents.rememberOperation(id, { status = "failed", client = req.client, error = result })
   end
-  return ok, result
+end
+
+function documents.send(req, success, result)
+  local text = bridgeJson.encode({ id = req.id, success = success, [success and "result" or "error"] = result })
+  if #text > MAX_MESSAGE_BYTES then
+    -- The server closes the connection of everybody when a message is too large.
+    local problem = "The answer has " .. #text // 1048576 .. " MB, and does not fit in a message. Ask for a smaller part."
+    local response = { id = req.id, success = false, error = { code = "RESPONSE_TOO_LARGE", message = problem } }
+    if req.operation and success then
+      response = { id = req.id, success = true, result = { success = true, changed = result.changed, bounds = result.bounds, previewError = problem,
+        documentId = result.documentId, revision = result.revision, active = result.active } }
+    end
+    text = bridgeJson.encode(response)
+  end
+  pcall(function() state.ws:sendText(text) end)
+end
+
+-- The answer of a painting, when it ends.
+function documents.deliver(req, success, result)
+  documents.keepResult(req.operation, req, success, result)
+  documents.send(req, success, result)
 end
 
 handlers.get_operation = function(params)
@@ -5392,8 +5750,10 @@ handlers.get_operation = function(params)
   if not operation or operation.client ~= documents.client then
     return { success = true, status = "unknown", startedAt = documents.operations.startedAt }
   end
+  local painting = documents.painting
   return {
     success = true, status = operation.status == "waiting" and "unknown" or operation.status,
+    painting = painting and painting.request.operation == params.operation and handlers.control_painting({ action = "status" }) or nil,
     result = operation.result, error = operation.error, startedAt = documents.operations.startedAt
   }
 end
@@ -5401,6 +5761,10 @@ end
 handlers.cancel_operation = function(params)
   local operation = documents.operations.known[params.operation]
   if operation and operation.client ~= documents.client then error("This operation is not yours.") end
+  local painting = documents.painting
+  if painting and painting.request.operation == params.operation then
+    painting.stop, painting.paused = "The painting was cancelled.", false
+  end
   if operation and operation.status ~= "waiting" then return { success = true, status = operation.status } end
   documents.rememberOperation(params.operation, { status = "cancelled", client = documents.client })
   return { success = true, status = "cancelled" }
@@ -5719,18 +6083,7 @@ initWebSocket = function()
           documents.clientLeft(req.data.client)
         elseif req.id and req.command and handlers[req.command] and COMMAND_CONTRACT[req.command] then
           local success, result = documents.answer(req)
-          local text = bridgeJson.encode({ id = req.id, success = success, [success and "result" or "error"] = result })
-          if #text > MAX_MESSAGE_BYTES then
-            -- The server closes the connection of everybody when a message is too large.
-            local problem = "The answer has " .. #text // 1048576 .. " MB, and does not fit in a message. Ask for a smaller part."
-            local response = { id = req.id, success = false, error = { code = "RESPONSE_TOO_LARGE", message = problem } }
-            if req.operation and success then
-              response = { id = req.id, success = true, result = { success = true, changed = result.changed, bounds = result.bounds, previewError = problem,
-                documentId = result.documentId, revision = result.revision, active = result.active } }
-            end
-            text = bridgeJson.encode(response)
-          end
-          pcall(function() state.ws:sendText(text) end)
+          if result ~= LATER then documents.send(req, success, result) end
         elseif req.id then
           local response = {
             id = req.id,
@@ -5787,6 +6140,7 @@ end
 if rawget(_G, "__ASEPRITE_MCP_LAUNCHER_TEST_MODE") then return launcher end
 
 local function stopBridge()
+  if documents.painting then pcall(documents.finishPainting) end
   state.reconnectEnabled = false
   state.connectionGeneration = state.connectionGeneration + 1
   state.wsOpen = false
@@ -5798,6 +6152,17 @@ local function stopBridge()
     pcall(function() state.ws:close() end)
     state.ws = nil
   end
+end
+
+function documents.tellPainting()
+  if not state.dialog then return end
+  local painting = documents.painting
+  -- Drawing the window at every pixel would take longer than painting it.
+  if painting and not painting.paused and painting.painted > 0 and painting.painted < painting.edit.count and os.clock() - (painting.toldAt or 0) < 0.1 then return end
+  if painting then painting.toldAt = os.clock() end
+  state.dialog:modify{ id = "painting_lbl", text = painting and painting.painted .. " of " .. painting.edit.count .. (painting.paused and ", paused" or "") or "nothing now" }
+  state.dialog:modify{ id = "pause_btn", text = painting and painting.paused and "Continue" or "Pause", enabled = painting ~= nil }
+  state.dialog:modify{ id = "stop_btn", enabled = painting ~= nil }
 end
 
 function window.show()
@@ -5813,6 +6178,15 @@ function window.show()
   }
   dlg:label{ id = "status_lbl", label = "Status:", text = state.statusText or "" }
   dlg:label{ id = "port_lbl", label = "Target:", text = WS_BASE_URL .. (PORT_FALLBACK and " (fallback default)" or "") }
+  dlg:label{ id = "painting_lbl", label = "Painting:", text = "" }
+  dlg:button{ id = "pause_btn", text = "Pause", onclick = function()
+    if documents.painting then documents.painting.paused = not documents.painting.paused end
+    documents.tellPainting()
+  end }
+  dlg:button{ id = "stop_btn", text = "Stop painting", onclick = function()
+    if documents.painting then documents.painting.stop, documents.painting.paused = "The user stopped the painting.", false end
+  end }
+  dlg:newrow()
   dlg:button{ id = "reconnect_btn", text = "Reconnect", onclick = function()
     stopBridge()
     initWebSocket()
@@ -5825,6 +6199,7 @@ function window.show()
   dlg:button{ id = "close_btn", text = "Hide", onclick = function() dlg:close() end }
   dlg:show{ wait = false }
   state.dialog = dlg
+  documents.tellPainting()
   -- In the corner next to the tools, and not over the middle of the drawing.
   pcall(function()
     local bounds = state.windowBounds or Rectangle(app.window.width - dlg.bounds.width - 32, 32, dlg.bounds.width, dlg.bounds.height)
@@ -5853,6 +6228,7 @@ end
 state.sitechangeListenerId = app.events:on('sitechange', function()
   if state.runningCommands == 0 then documents.report() end
 end)
+state.commandListenerId = app.events:on('beforecommand', function(event) documents.beforeUserCommand(event) end)
 documents.report()
 
 -- Launch bridge

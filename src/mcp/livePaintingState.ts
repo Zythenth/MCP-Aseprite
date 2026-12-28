@@ -21,11 +21,8 @@ export type LivePaintingStatus = "active" | "paused" | "cancelled" | "completed"
 const MAX_SNAPSHOTS = 16;
 const MAX_SNAPSHOT_BYTES = 64 * 1024 * 1024;
 
-export const LIVE_PAINTING_DELAY_MS: Record<LivePaintingSpeed, number> = {
-  slow: 900,
-  normal: 350,
-  fast: 100,
-};
+/** How many times the usual time between one pixel and the next. */
+const PACE: Record<LivePaintingSpeed, number> = { slow: 3, normal: 1, fast: 0.25 };
 
 export interface LivePaintingSnapshot {
   id: string;
@@ -78,7 +75,6 @@ export interface LivePaintingSummary {
   title: string;
   status: LivePaintingStatus;
   speed: LivePaintingSpeed;
-  recommendedDelayMs: number;
   commentaryMode: boolean;
   stageOrder: LivePaintingStageName[];
   completedStages: Array<Omit<LivePaintingStage, "id"> & { id: string }>;
@@ -181,7 +177,6 @@ export class LivePaintingState {
       title: run.title,
       status: run.status,
       speed: run.speed,
-      recommendedDelayMs: LIVE_PAINTING_DELAY_MS[run.speed],
       commentaryMode: run.commentaryMode,
       stageOrder: [...run.stageOrder],
       completedStages: completed,
@@ -277,6 +272,12 @@ export class LivePaintingState {
     if (run.status !== "paused") throw new Error("Only a paused live painting process can continue.");
     run.status = "active";
     return this.getSummary()!;
+  }
+
+  /** Milliseconds between one pixel and the next, from the usual ones and the speed. */
+  public pixelInterval(usual: number): number {
+    const active = this.run && ["active", "paused"].includes(this.run.status);
+    return usual === 0 ? 0 : Math.max(1, Math.round(usual * (active ? PACE[this.run!.speed] : 1)));
   }
 
   public setSpeed(speed: LivePaintingSpeed): LivePaintingSummary {

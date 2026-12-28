@@ -1867,6 +1867,9 @@ export class MockAsepriteEngine {
         }
       }
 
+      // Everything is painted at once here.
+      case "control_painting":
+        return { success: true, active: false };
       case "reserve_document":
         if (params.seconds < 1 || params.seconds > 600) throw new Error("seconds must be between 1 and 600.");
         this.reservation = { client: this.client!, reason: params.reason, until: Date.now() + params.seconds * 1000 };

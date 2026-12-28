@@ -14,7 +14,8 @@ export declare class DocumentSession {
     private last;
     private turn;
     private readonly calls;
-    constructor(dispatcher: CommandDispatcher);
+    /** `paintingInterval` is for the commands that the user can see being painted. */
+    constructor(dispatcher: CommandDispatcher, paintingInterval?: () => number);
     /** The document that a tool is for, or null when nothing was read yet. */
     target(documentId?: string, expectedRevision?: number): BridgeDocumentRef | null;
     /** The sprite that the running tool is about, once it read or changed something. */

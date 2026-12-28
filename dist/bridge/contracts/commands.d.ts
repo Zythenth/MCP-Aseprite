@@ -109,6 +109,7 @@ export declare const COMMAND_CONTRACTS: {
     reserve_document: CommandContract;
     release_document: CommandContract;
     get_operation: CommandContract;
+    control_painting: CommandContract;
     cancel_operation: CommandContract;
     save_sprite_copy: CommandContract;
     mark_sprite_saved: CommandContract;

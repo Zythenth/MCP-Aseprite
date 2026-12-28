@@ -15,7 +15,7 @@ async function linkableCel(editor: RealEditor): Promise<void> {
 
 describe.skipIf(!hasRealEditor)("layers and frames in the real editor", () => {
   let editor: RealEditor;
-  beforeAll(async () => { editor = await RealEditor.start(); });
+  beforeAll(async () => { editor = await RealEditor.start({ env: { ASEPRITE_PAINTING_INTERVAL: "0" } }); });
   afterAll(async () => { await editor?.stop(); });
 
   it("lists layers of a plain sprite, a group and nested groups", async () => {

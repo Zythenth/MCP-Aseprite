@@ -21,7 +21,7 @@ function gifDelays(bytes: Buffer): number[] {
 
 describe.skipIf(!hasRealEditor)("artwork integrity in the real editor", () => {
   let editor: RealEditor;
-  beforeAll(async () => { editor = await RealEditor.start(); });
+  beforeAll(async () => { editor = await RealEditor.start({ env: { ASEPRITE_PAINTING_INTERVAL: "0" } }); });
   afterAll(async () => { await editor?.stop(); });
   beforeEach(async () => { await editor.ok("new_sprite", { width: 16, height: 16 }); });
 
@@ -416,7 +416,7 @@ describe.skipIf(!hasRealEditor)("editor survival", () => {
     }],
   ];
   it.each(cases)("refuses to delete %s and keeps painting", async (_, name, prepare) => {
-    const editor = await RealEditor.start();
+    const editor = await RealEditor.start({ env: { ASEPRITE_PAINTING_INTERVAL: "0" } });
     try {
       await editor.ok("new_sprite", { width: 8, height: 8 });
       await prepare(editor);
@@ -431,7 +431,7 @@ describe.skipIf(!hasRealEditor)("editor survival", () => {
   });
 
   it("answers with an error on a sprite that lost every layer by other means", async () => {
-    const editor = await RealEditor.start();
+    const editor = await RealEditor.start({ env: { ASEPRITE_PAINTING_INTERVAL: "0" } });
     try {
       await editor.ok("new_sprite", { width: 8, height: 8 });
       await editor.lua("app.sprite:deleteLayer(app.sprite.layers[1])");

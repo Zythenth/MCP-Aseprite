@@ -38,6 +38,7 @@ export async function runOperation(dispatcher, command, params, timeoutMs, extra
     }
 }
 async function askWhatHappened(dispatcher, command, operation, sentAt, reason, until) {
+    let painting;
     while (Date.now() < until) {
         let answer = null;
         try {
@@ -61,7 +62,13 @@ async function askWhatHappened(dispatcher, command, operation, sentAt, reason, u
             // Commands arrive in order, so this one will not come later.
             throw new BridgeError(`Nothing was done: '${command}' did not reach Aseprite${reason.code === BridgeErrorCode.TIMEOUT ? ` in time. ${reason.message}` : ", because the connection to it was lost. It is back now."}`, reason.code);
         }
+        if (answer)
+            painting = answer.painting;
         await pause(PAUSE_MS);
+    }
+    if (painting) {
+        throw new BridgeError(`The painting did not end yet: ${painting.painted} of ${painting.total} pixels${painting.paused ? ", and the user paused it in Aseprite" : ""}. `
+            + `Do not repeat it. Ask get_operation with operationId '${operation}' later.`, BridgeErrorCode.PAINTING, { operationId: operation, ...painting });
     }
     throw new BridgeError(`It is not known yet whether '${command}' was done: Aseprite does not answer. It may be busy, or have a window open that waits for a click. `
         + `Do not repeat it. When Aseprite answers again, ask get_operation with operationId '${operation}'.`, BridgeErrorCode.OPERATION_UNKNOWN, { operationId: operation });

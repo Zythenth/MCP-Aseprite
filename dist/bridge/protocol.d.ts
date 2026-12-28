@@ -26,6 +26,10 @@ export declare enum BridgeErrorCode {
     DOCUMENT_RESERVED = "DOCUMENT_RESERVED",
     EDITOR_WAITING = "EDITOR_WAITING",
     USER_DRAWING = "USER_DRAWING",
+    /** Another painting is being shown to the user. */
+    PAINTING = "PAINTING",
+    /** The user, or the client, stopped it. */
+    PAINTING_STOPPED = "PAINTING_STOPPED",
     /** It was sent, and no answer says yet whether it was done. */
     OPERATION_UNKNOWN = "OPERATION_UNKNOWN",
     CANCELLED = "CANCELLED",

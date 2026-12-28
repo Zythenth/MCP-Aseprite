@@ -195,6 +195,7 @@ Se uma das partes ainda for antiga, a conexão é recusada, e `aseprite_status` 
 ### 3. Modo somente leitura e toolsets
 
 - `ASEPRITE_COMMAND_TIMEOUT` (padrão `8000`, em milissegundos) é o tempo de um comando pequeno. Os que preenchem, exportam ou alteram muitos pixels ganham mais tempo a partir dele.
+- `ASEPRITE_PAINTING_INTERVAL` (padrão `16`, em milissegundos) é o tempo entre um pixel e o seguinte quando o MCP pinta. `0` pinta tudo de uma vez. Veja [Pintura que aparece aos poucos](#pintura-que-aparece-aos-poucos).
 - `ASEPRITE_READ_ONLY=1` não registra ferramentas que alteram o sprite ou gravam arquivos. Inspeção, análise, abertura de documento e escolha de camada e frame permanecem disponíveis. O daemon também recusa os comandos que alteram ou gravam.
 - `ASEPRITE_TOOLSETS` recebe uma lista separada por vírgulas. Valores aceitos: `core`, `visual`, `editing`, `files`, `shapes`, `layers`, `frames`, `palette`, `cels`, `slices`, `selection`, `tiles`, `animation`, `pixel-art` e `review`.
 - `ASEPRITE_MCP_WORK_DIR` muda a pasta do trabalho em andamento, que é `~/.aseprite-mcp/work`. Vazia, nada é guardado em disco. A pasta tem imagens do sprite, só o seu usuário a lê, e o que fica 30 dias sem uso é apagado. Se algo não puder ser guardado, `get_live_painting_status` e `get_animation_workflow` dizem em `notKept`.
@@ -408,7 +409,17 @@ O conjunto completo contém **140 ferramentas únicas**. Para reduzir o contexto
 - `pause_live_painting`, `continue_live_painting`, `cancel_live_painting`, `set_live_painting_speed` e `undo_live_painting_stage` fornecem os controles do processo. Enquanto ativo, o MCP bloqueia edições fora da etapa aberta; `undo_live_painting_stage` volta o sprite exatamente ao ponto em que a etapa começou, e se recusa se você mexeu nele depois. Cancelar não apaga silenciosamente a arte já feita.
 - `get_live_painting_status`, `list_live_painting_snapshots`, `get_live_painting_snapshot` e `render_live_painting_replay` permitem acompanhar e revisar o log visual. São guardados até 16 snapshots e 64 MiB por processo.
 - O trabalho em andamento (pintura ao vivo, workflow de animação, referências, checkpoints e waivers) pertence a cada sprite. Ele espera enquanto outra aba está ativa, continua com `select_document` e sobrevive ao reinício do servidor e do Aseprite. Quando o arquivo é reaberto, a pintura volta pausada e `continue_live_painting` diz se o sprite ainda é o do último snapshot; prévias e revisões da animação precisam ser refeitas.
-- A velocidade é uma recomendação de espaçamento entre snapshots visíveis: `slow` 900 ms, `normal` 350 ms e `fast` 100 ms. Com `commentaryMode: true`, cada etapa exige uma explicação curta do agente.
+- A velocidade é o ritmo com que os pixels aparecem no Aseprite: `normal` é o de `ASEPRITE_PAINTING_INTERVAL`, `slow` leva o triplo do tempo e `fast` um quarto. Com `commentaryMode: true`, cada etapa exige uma explicação curta do agente.
+
+### Pintura que aparece aos poucos
+
+Pixels, linhas, formas, preenchimentos e trocas de cor aparecem um a um no Aseprite, que continua respondendo. Uma pintura grande mostra vários pixels por vez, para terminar em cerca de seis segundos. No fim, tudo é um passo só do desfazer.
+
+- **Pausar e parar:** os botões **Pause** e **Stop painting** ficam na janela da extensão. Parar retira o que já foi pintado, e `Ctrl+Z` no meio faz o mesmo.
+- **Desenhar no meio:** o seu traço fica, e a pintura espera por ele. Nesse caso ela ocupa mais de um passo do desfazer, e o agente é avisado.
+- **Salvar, exportar, fechar ou mudar o tamanho pelo menu:** a pintura termina na hora, antes do comando. O mesmo acontece se você passar para outra aba.
+- **Uma pintura por vez:** até ela acabar, outras alterações do MCP respondem `PAINTING`. Leituras continuam.
+- Com o histórico não linear ativado nas preferências do Aseprite, a pintura aparece de uma vez.
 
 ### Arquivos e exportação
 

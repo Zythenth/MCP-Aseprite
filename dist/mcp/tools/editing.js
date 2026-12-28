@@ -10,6 +10,10 @@ const historyParameters = (action) => ({
     includeOthers: z.boolean().optional().default(false).describe(`Also ${action} steps that are not yours. Only when the user asks for it`),
     returnPreview: z.boolean().optional().default(false),
 });
+/** What an answer says of the change, besides how much changed. */
+function whereAndHow({ layer, layerId, frameNumber, alsoChangedFrames, approximatedColors, approximatedColorCount, previewError, undoSteps, warnings, revision }) {
+    return { layer, layerId, frameNumber, alsoChangedFrames, approximatedColors, approximatedColorCount, previewError, undoSteps, warnings, revision };
+}
 export function registerEditingTools(server, dispatcher) {
     // 1. set_pixels (PRIMARY DRAWING TOOL)
     server.tool("set_pixels", "PRIMARY DRAWING TOOL: Paints tens to thousands of pixels in a single batch operation and single atomic undo step. Returns modified count, affected bounding box, and optional updated preview.", {
@@ -50,14 +54,7 @@ export function registerEditingTools(server, dispatcher) {
                     success: true,
                     pixelsModified: res.pixelsModified ?? res.modifiedPixels ?? params.pixels.length,
                     bounds: res.bounds ?? { x: 0, y: 0, width: 0, height: 0 },
-                    layer: res.layer,
-                    frameNumber: res.frameNumber,
-                    previewError: res.previewError,
-                    layerId: res.layerId,
-                    alsoChangedFrames: res.alsoChangedFrames,
-                    approximatedColors: res.approximatedColors,
-                    approximatedColorCount: res.approximatedColorCount,
-                    revision: res.revision,
+                    ...whereAndHow(res),
                 }, null, 2),
             });
             return { content };
@@ -93,14 +90,7 @@ export function registerEditingTools(server, dispatcher) {
                     success: true,
                     pixelsModified: res.pixelsModified ?? 1,
                     bounds: res.bounds ?? { x: params.x, y: params.y, width: 1, height: 1 },
-                    layer: res.layer,
-                    frameNumber: res.frameNumber,
-                    previewError: res.previewError,
-                    layerId: res.layerId,
-                    alsoChangedFrames: res.alsoChangedFrames,
-                    approximatedColors: res.approximatedColors,
-                    approximatedColorCount: res.approximatedColorCount,
-                    revision: res.revision,
+                    ...whereAndHow(res),
                 }, null, 2),
             });
             return { content };
@@ -137,14 +127,7 @@ export function registerEditingTools(server, dispatcher) {
                     success: true,
                     pixelsErased: res.pixelsErased ?? res.pixelsModified ?? params.pixels.length,
                     bounds: res.bounds ?? { x: 0, y: 0, width: 0, height: 0 },
-                    layer: res.layer,
-                    frameNumber: res.frameNumber,
-                    previewError: res.previewError,
-                    layerId: res.layerId,
-                    alsoChangedFrames: res.alsoChangedFrames,
-                    approximatedColors: res.approximatedColors,
-                    approximatedColorCount: res.approximatedColorCount,
-                    revision: res.revision,
+                    ...whereAndHow(res),
                 }, null, 2),
             });
             return { content };

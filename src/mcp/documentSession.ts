@@ -6,6 +6,7 @@
  */
 
 import { AsyncLocalStorage } from "node:async_hooks";
+import { contractOf } from "../bridge/contracts/commands.js";
 import type { CommandDispatcher } from "../bridge/dispatcher.js";
 import { runOperation } from "../bridge/operations.js";
 import type { BridgeDocumentRef } from "../bridge/protocol.js";
@@ -37,8 +38,11 @@ export class DocumentSession {
   private turn: Promise<unknown> = Promise.resolve();
   private readonly calls = new AsyncLocalStorage<Call>();
 
-  constructor(dispatcher: CommandDispatcher) {
-    const send: CommandDispatcher["send"] = async <T>(command: string, params?: Record<string, unknown>, timeoutMs?: number, extras?: Parameters<CommandDispatcher["send"]>[3]): Promise<T> => {
+  /** `paintingInterval` is for the commands that the user can see being painted. */
+  constructor(dispatcher: CommandDispatcher, paintingInterval: () => number = () => 0) {
+    const send: CommandDispatcher["send"] = async <T>(command: string, asked?: Record<string, unknown>, timeoutMs?: number, extras?: Parameters<CommandDispatcher["send"]>[3]): Promise<T> => {
+      const intervalMs = contractOf(command)?.params.intervalMs ? paintingInterval() : 0;
+      const params = intervalMs > 0 ? { intervalMs, ...asked } : asked;
       const call = this.calls.getStore();
       if (!call) return runOperation<T>(dispatcher, command, params ?? {}, timeoutMs, extras);
       const choosesDocument = ["new_sprite", "open_sprite", "select_document"].includes(command);

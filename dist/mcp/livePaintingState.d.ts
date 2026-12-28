@@ -4,7 +4,6 @@ export declare const LIVE_PAINTING_STAGES: readonly ["sketch", "blocks", "silhou
 export type LivePaintingStageName = (typeof LIVE_PAINTING_STAGES)[number];
 export type LivePaintingSpeed = "slow" | "normal" | "fast";
 export type LivePaintingStatus = "active" | "paused" | "cancelled" | "completed";
-export declare const LIVE_PAINTING_DELAY_MS: Record<LivePaintingSpeed, number>;
 export interface LivePaintingSnapshot {
     id: string;
     kind: "initial" | "stage";
@@ -53,7 +52,6 @@ export interface LivePaintingSummary {
     title: string;
     status: LivePaintingStatus;
     speed: LivePaintingSpeed;
-    recommendedDelayMs: number;
     commentaryMode: boolean;
     stageOrder: LivePaintingStageName[];
     completedStages: Array<Omit<LivePaintingStage, "id"> & {
@@ -106,6 +104,8 @@ export declare class LivePaintingState {
     completeStage(snapshot: Omit<LivePaintingSnapshot, "id" | "kind" | "stage" | "description" | "comment" | "capturedAt">): LivePaintingStage;
     pause(): LivePaintingSummary;
     continue(): LivePaintingSummary;
+    /** Milliseconds between one pixel and the next, from the usual ones and the speed. */
+    pixelInterval(usual: number): number;
     setSpeed(speed: LivePaintingSpeed): LivePaintingSummary;
     cancel(): LivePaintingSummary;
     complete(): LivePaintingSummary;

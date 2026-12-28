@@ -15,6 +15,11 @@ const historyParameters = (action: string) => ({
   returnPreview: z.boolean().optional().default(false),
 });
 
+/** What an answer says of the change, besides how much changed. */
+function whereAndHow({ layer, layerId, frameNumber, alsoChangedFrames, approximatedColors, approximatedColorCount, previewError, undoSteps, warnings, revision }: any): object {
+  return { layer, layerId, frameNumber, alsoChangedFrames, approximatedColors, approximatedColorCount, previewError, undoSteps, warnings, revision };
+}
+
 export function registerEditingTools(
   server: McpServer,
   dispatcher: CommandDispatcher
@@ -68,14 +73,7 @@ export function registerEditingTools(
             success: true,
             pixelsModified: res.pixelsModified ?? res.modifiedPixels ?? params.pixels.length,
             bounds: res.bounds ?? { x: 0, y: 0, width: 0, height: 0 },
-            layer: res.layer,
-            frameNumber: res.frameNumber,
-            previewError: res.previewError,
-            layerId: res.layerId,
-            alsoChangedFrames: res.alsoChangedFrames,
-            approximatedColors: res.approximatedColors,
-            approximatedColorCount: res.approximatedColorCount,
-            revision: res.revision,
+            ...whereAndHow(res),
           }, null, 2),
         });
 
@@ -119,14 +117,7 @@ export function registerEditingTools(
             success: true,
             pixelsModified: res.pixelsModified ?? 1,
             bounds: res.bounds ?? { x: params.x, y: params.y, width: 1, height: 1 },
-            layer: res.layer,
-            frameNumber: res.frameNumber,
-            previewError: res.previewError,
-            layerId: res.layerId,
-            alsoChangedFrames: res.alsoChangedFrames,
-            approximatedColors: res.approximatedColors,
-            approximatedColorCount: res.approximatedColorCount,
-            revision: res.revision,
+            ...whereAndHow(res),
           }, null, 2),
         });
 
@@ -173,14 +164,7 @@ export function registerEditingTools(
             success: true,
             pixelsErased: res.pixelsErased ?? res.pixelsModified ?? params.pixels.length,
             bounds: res.bounds ?? { x: 0, y: 0, width: 0, height: 0 },
-            layer: res.layer,
-            frameNumber: res.frameNumber,
-            previewError: res.previewError,
-            layerId: res.layerId,
-            alsoChangedFrames: res.alsoChangedFrames,
-            approximatedColors: res.approximatedColors,
-            approximatedColorCount: res.approximatedColorCount,
-            revision: res.revision,
+            ...whereAndHow(res),
           }, null, 2),
         });
 

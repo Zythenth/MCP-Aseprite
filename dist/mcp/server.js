@@ -35,7 +35,7 @@ import { PIXEL_ART_WORKFLOW_INSTRUCTIONS } from "./instructions.js";
 import { config } from "../config.js";
 import { logger } from "../logger.js";
 export function createMcpServer(dispatcher, stateTracker, options = {}) {
-    const documents = new DocumentSession(dispatcher || new CommandDispatcher());
+    const documents = new DocumentSession(dispatcher || new CommandDispatcher(), () => work.livePainting.pixelInterval(options.paintingIntervalMs ?? config.paintingIntervalMs));
     const activeDispatcher = documents.dispatcher;
     const activeStateTracker = stateTracker || new BridgeState();
     const work = new DocumentWork(activeStateTracker, options.workFolder === undefined ? workFolder() : options.workFolder, () => documents.documentOfCall);

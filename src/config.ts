@@ -5,6 +5,9 @@ export const DEFAULT_PORT = 32123;
 export const DEFAULT_WS_PORT = DEFAULT_PORT;
 export const DEFAULT_HOST = "127.0.0.1";
 export const DEFAULT_COMMAND_TIMEOUT_MS = 8000;
+export const DEFAULT_PAINTING_INTERVAL_MS = 16;
+/** Larger paintings show more than one pixel at a time, to end in this time. */
+export const MAX_PAINTING_MS = 6000;
 export const WS_HEARTBEAT_INTERVAL_MS = 15000;
 export const WS_HEARTBEAT_TIMEOUT_MS = 30000;
 
@@ -108,6 +111,16 @@ export function parseCommandTimeout(
   return parsed;
 }
 
+/** Milliseconds between one pixel and the next, as the user sees them being painted. Zero paints at once. */
+export function parsePaintingInterval(value: string | undefined): number {
+  const trimmed = (value ?? "").trim();
+  if (trimmed === "") return DEFAULT_PAINTING_INTERVAL_MS;
+  if (!/^[0-9]{1,4}$/.test(trimmed) || Number(trimmed) > 1000) {
+    throw new Error(`Invalid ASEPRITE_PAINTING_INTERVAL '${value}': expected 0 to 1000 milliseconds.`);
+  }
+  return Number(trimmed);
+}
+
 export function isLoopbackHost(value: string): boolean {
   return value === "127.0.0.1" || value === "localhost" || value === "::1";
 }
@@ -205,6 +218,7 @@ export const COMMAND_TIMEOUT_MS = parseCommandTimeout(
   process.env.ASEPRITE_COMMAND_TIMEOUT,
   DEFAULT_COMMAND_TIMEOUT_MS
 );
+export const PAINTING_INTERVAL_MS = parsePaintingInterval(process.env.ASEPRITE_PAINTING_INTERVAL);
 export const ALLOWED_PATHS = getAllowedRoots();
 /** Empty while no folder is allowed: the server starts, and the file tools explain what to set. */
 export const PROJECT_ROOT = ALLOWED_PATHS.length > 0 ? resolveProjectRoot(process.env.ASEPRITE_PROJECT_ROOT, ALLOWED_PATHS) : "";
@@ -215,6 +229,7 @@ export const config = {
   port: PORT,
   host: HOST,
   commandTimeoutMs: COMMAND_TIMEOUT_MS,
+  paintingIntervalMs: PAINTING_INTERVAL_MS,
   remoteMode: REMOTE_MODE,
   remotePeers: REMOTE_PEERS,
   readOnly: READ_ONLY,

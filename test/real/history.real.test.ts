@@ -12,7 +12,7 @@ import { celPixels, hasRealEditor, RealEditor, sleep } from "./harness/editor.js
 
 describe.skipIf(!hasRealEditor)("undo history of the real editor", () => {
   let editor: RealEditor;
-  beforeAll(async () => { editor = await RealEditor.start(); });
+  beforeAll(async () => { editor = await RealEditor.start({ env: { ASEPRITE_PAINTING_INTERVAL: "0" } }); });
   afterAll(async () => { await editor?.stop(); });
 
   it("each command that changes the sprite is one undo step, and any other is none", async () => {

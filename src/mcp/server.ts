@@ -40,9 +40,9 @@ import { logger } from "../logger.js";
 export function createMcpServer(
   dispatcher?: CommandDispatcher,
   stateTracker?: BridgeState,
-  options: { readOnly?: boolean; toolsets?: Toolset[]; workFolder?: string | null } = {}
+  options: { readOnly?: boolean; toolsets?: Toolset[]; workFolder?: string | null; paintingIntervalMs?: number } = {}
 ): McpServer {
-  const documents = new DocumentSession(dispatcher || new CommandDispatcher());
+  const documents = new DocumentSession(dispatcher || new CommandDispatcher(), (): number => work.livePainting.pixelInterval(options.paintingIntervalMs ?? config.paintingIntervalMs));
   const activeDispatcher = documents.dispatcher;
   const activeStateTracker = stateTracker || new BridgeState();
   const work = new DocumentWork(activeStateTracker, options.workFolder === undefined ? workFolder() : options.workFolder, () => documents.documentOfCall);

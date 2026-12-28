@@ -9,6 +9,8 @@ type Extras = NonNullable<Parameters<Send>[3]>;
 export interface OperationStatus {
   status: "unknown" | "running" | "done" | "failed" | "cancelled";
   result?: any;
+  /** While the user sees it being painted. */
+  painting?: { painted: number; total: number; paused: boolean };
   error?: BridgeResponseError;
   /** When the bridge started, in seconds. It remembers nothing from before. */
   startedAt: number;
@@ -54,6 +56,7 @@ export async function runOperation<T>(
 async function askWhatHappened<T>(
   dispatcher: CommandDispatcher, command: string, operation: string, sentAt: number, reason: BridgeError, until: number
 ): Promise<T> {
+  let painting: OperationStatus["painting"];
   while (Date.now() < until) {
     let answer: OperationStatus | null = null;
     try {
@@ -71,7 +74,15 @@ async function askWhatHappened<T>(
       // Commands arrive in order, so this one will not come later.
       throw new BridgeError(`Nothing was done: '${command}' did not reach Aseprite${reason.code === BridgeErrorCode.TIMEOUT ? ` in time. ${reason.message}` : ", because the connection to it was lost. It is back now."}`, reason.code);
     }
+    if (answer) painting = answer.painting;
     await pause(PAUSE_MS);
+  }
+  if (painting) {
+    throw new BridgeError(
+      `The painting did not end yet: ${painting.painted} of ${painting.total} pixels${painting.paused ? ", and the user paused it in Aseprite" : ""}. `
+        + `Do not repeat it. Ask get_operation with operationId '${operation}' later.`,
+      BridgeErrorCode.PAINTING, { operationId: operation, ...painting }
+    );
   }
   throw new BridgeError(
     `It is not known yet whether '${command}' was done: Aseprite does not answer. It may be busy, or have a window open that waits for a click. `

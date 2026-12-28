@@ -643,7 +643,7 @@ export class BridgeWebSocketServer {
       try {
         return await this.dispatcher.send(command, params, timeoutMs && timeoutMs - (Date.now() - started), extras);
       } catch (error) {
-        if (!(error instanceof BridgeError) || error.code !== BridgeErrorCode.USER_DRAWING || Date.now() - started >= patience) throw error;
+        if (!(error instanceof BridgeError) || ![BridgeErrorCode.USER_DRAWING, BridgeErrorCode.PAINTING].includes(error.code as BridgeErrorCode) || Date.now() - started >= patience) throw error;
         await new Promise((resolve) => setTimeout(resolve, 100));
       }
     }

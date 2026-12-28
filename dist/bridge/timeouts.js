@@ -1,4 +1,4 @@
-import { COMMAND_TIMEOUT_MS, MAX_COMMAND_TIMEOUT_MS } from "../config.js";
+import { COMMAND_TIMEOUT_MS, MAX_COMMAND_TIMEOUT_MS, MAX_PAINTING_MS } from "../config.js";
 import { contractOf } from "./contracts/commands.js";
 /** How many times the timeout of a small command each kind of work may take. */
 const FACTOR = {
@@ -18,6 +18,8 @@ function itemsIn(value) {
 /** How long to wait for a command, from what it has to do. ASEPRITE_COMMAND_TIMEOUT is for the small ones. */
 export function commandTimeout(command, params = {}, base = COMMAND_TIMEOUT_MS) {
     const factor = SLOW_READS.get(command) ?? FACTOR[contractOf(command)?.access ?? "read"];
-    return Math.min(MAX_COMMAND_TIMEOUT_MS, Math.round(base * factor + itemsIn(params) * MS_PER_ITEM));
+    // The user may be drawing in the middle, and the painting waits.
+    const painting = params.intervalMs ? MAX_PAINTING_MS * 2 : 0;
+    return Math.min(MAX_COMMAND_TIMEOUT_MS, Math.round(base * factor + itemsIn(params) * MS_PER_ITEM + painting));
 }
 //# sourceMappingURL=timeouts.js.map

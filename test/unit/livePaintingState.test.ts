@@ -73,8 +73,11 @@ describe("LivePaintingState", () => {
     live.pause();
     expect(() => live.beforeSpriteMutation("set_pixels")).toThrow(/paused/i);
     live.continue();
-    expect(live.getSummary()?.recommendedDelayMs).toBe(100);
+    expect([live.pixelInterval(16), live.pixelInterval(0)]).toEqual([4, 0]);
+    live.setSpeed("slow");
+    expect(live.pixelInterval(16)).toBe(48);
     live.cancel();
+    expect(live.pixelInterval(16)).toBe(16);
     expect(() => live.beforeSpriteMutation("set_pixels")).not.toThrow();
   });
 });

@@ -33,6 +33,10 @@ export var BridgeErrorCode;
     BridgeErrorCode["DOCUMENT_RESERVED"] = "DOCUMENT_RESERVED";
     BridgeErrorCode["EDITOR_WAITING"] = "EDITOR_WAITING";
     BridgeErrorCode["USER_DRAWING"] = "USER_DRAWING";
+    /** Another painting is being shown to the user. */
+    BridgeErrorCode["PAINTING"] = "PAINTING";
+    /** The user, or the client, stopped it. */
+    BridgeErrorCode["PAINTING_STOPPED"] = "PAINTING_STOPPED";
     /** It was sent, and no answer says yet whether it was done. */
     BridgeErrorCode["OPERATION_UNKNOWN"] = "OPERATION_UNKNOWN";
     BridgeErrorCode["CANCELLED"] = "CANCELLED";

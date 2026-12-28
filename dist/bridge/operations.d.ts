@@ -5,6 +5,12 @@ type Extras = NonNullable<Parameters<Send>[3]>;
 export interface OperationStatus {
     status: "unknown" | "running" | "done" | "failed" | "cancelled";
     result?: any;
+    /** While the user sees it being painted. */
+    painting?: {
+        painted: number;
+        total: number;
+        paused: boolean;
+    };
     error?: BridgeResponseError;
     /** When the bridge started, in seconds. It remembers nothing from before. */
     startedAt: number;

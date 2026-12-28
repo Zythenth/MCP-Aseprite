@@ -350,7 +350,6 @@ describe("Tier 3: Cross-Feature Interactions", () => {
     expect(speedRes.isError).toBeFalsy();
     const speedData = text(speedRes);
     expect(speedData.livePainting.speed).toBe("slow");
-    expect(speedData.livePainting.recommendedDelayMs).toBe(900);
 
     // 3. Mutate stage 1
     await client.callTool({ name: "begin_live_painting_stage", arguments: { stage: "sketch", description: "Rough sketch" } });
