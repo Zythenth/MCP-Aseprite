@@ -67,14 +67,9 @@ describe("Lua Bridge JSON Codec Security Validations (Static Analysis)", () => {
       expect(luaContent).not.toMatch(/state\.ws:sendText\(\s*json\.encode\(\s*response\s*\)\s*\)/);
     });
 
-    it("ensures revision_changed event payload uses bridgeJson.encode", () => {
-      expect(luaContent).toMatch(/bridgeJson\.encode\(\s*\{[\s\S]*?event\s*=\s*"revision_changed"/);
-      expect(luaContent).not.toMatch(/json\.encode\(\s*\{[\s\S]*?event\s*=\s*"revision_changed"/);
-    });
-
-    it("ensures sprite_switched event payload uses bridgeJson.encode", () => {
-      expect(luaContent).toMatch(/bridgeJson\.encode\(\s*\{[\s\S]*?event\s*=\s*"sprite_switched"/);
-      expect(luaContent).not.toMatch(/json\.encode\(\s*\{[\s\S]*?event\s*=\s*"sprite_switched"/);
+    it("ensures event payloads use bridgeJson.encode", () => {
+      expect(luaContent).toMatch(/bridgeJson\.encode\(\s*\{\s*event\s*=\s*event,/);
+      expect(luaContent).not.toMatch(/(?<!bridgeJ)\bjson\.encode\(/);
     });
 
     it("ensures get_changes_since returns bounds as JSON_NULL sentinel instead of json.null", () => {

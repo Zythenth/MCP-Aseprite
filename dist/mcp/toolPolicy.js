@@ -1,15 +1,17 @@
+import { z } from "zod";
 import { toolParameters } from "./parameters.js";
-import { isReadOnlyTool, toolClass } from "./toolClasses.js";
+import { isReadOnlyTool, toolClass, toolNeedsDocument } from "./toolClasses.js";
 function failure(code, error, details) {
     return {
         content: [{ type: "text", text: JSON.stringify({ success: false, code, error: error instanceof Error ? error.message : String(error), details }, null, 2) }],
         isError: true,
     };
 }
-/** Adds the warnings to the JSON text of a result, where the client already looks. */
-function withWarnings(result, warnings) {
-    if (warnings.length === 0 || !Array.isArray(result?.content))
+/** Adds fields to the JSON text of a result, where the client already looks. */
+function withFields(result, document, warnings, active = null) {
+    if ((!document && warnings.length === 0) || !Array.isArray(result?.content))
         return result;
+    const about = document ? { documentId: document.id, revision: document.revision, ...active } : {};
     const content = [...result.content];
     for (let index = content.length - 1; index >= 0; index--) {
         if (content[index].type !== "text")
@@ -17,32 +19,41 @@ function withWarnings(result, warnings) {
         try {
             const data = JSON.parse(content[index].text);
             if (data && typeof data === "object" && !Array.isArray(data)) {
-                content[index] = { ...content[index], text: JSON.stringify({ ...data, warnings: [...(data.warnings ?? []), ...warnings] }, null, 2) };
+                const all = [...(data.warnings ?? []), ...warnings];
+                content[index] = { ...content[index], text: JSON.stringify({ ...data, ...about, ...(all.length > 0 ? { warnings: all } : {}) }, null, 2) };
                 return { ...result, content };
             }
         }
-        catch { /* Not JSON: the warnings go in a text of their own. */ }
+        catch { /* Not JSON: the fields go in a text of their own. */ }
     }
-    return { ...result, content: [...content, { type: "text", text: JSON.stringify({ warnings }) }] };
+    return { ...result, content: [...content, { type: "text", text: JSON.stringify({ ...about, ...(warnings.length > 0 ? { warnings } : {}) }) }] };
 }
+/** Every tool that changes a sprite takes them. Without them it is for the sprite of the last answer. */
+const DOCUMENT_PARAMETERS = {
+    documentId: z.string().max(64).optional().describe("Sprite this is for. Default: the one of the last answer"),
+    expectedRevision: z.number().int().positive().optional().describe("Revision this was decided on. Default: the last one read or left by your own change"),
+};
 /**
  * The single place where tools are registered. Every tool needs a class, and gets a strict
- * schema, the former parameter names, the read-only filter and the live painting guard.
+ * schema, the former parameter names, the read-only filter, the live painting guard and the
+ * sprite it is for.
  */
-export function createPolicyToolRegistrar(server, readOnly, livePainting) {
+export function createPolicyToolRegistrar(server, readOnly, livePainting, documents) {
     const register = (name, ...rest) => {
         const changesWork = !isReadOnlyTool(name);
         if (readOnly && changesWork)
             return undefined;
         const handler = rest.pop();
         const description = typeof rest[0] === "string" ? rest.shift() : undefined;
-        const { schema, check } = toolParameters(rest[0] ?? {});
+        const needsDocument = toolNeedsDocument(name);
+        const ownDocument = rest[0]?.documentId?.isOptional() === true;
+        const { schema, check } = toolParameters({ ...(rest[0] ?? {}), ...(needsDocument ? DOCUMENT_PARAMETERS : {}) });
         const guarded = changesWork && toolClass(name) !== "control" ? livePainting : undefined;
         // The SDK gets the schema to publish it, and leaves the arguments to the check below.
         const published = schema.strict();
         Object.defineProperty(published, "safeParseAsync", { value: async (input) => ({ success: true, data: input }) });
-        return server.registerTool(name, { description, inputSchema: published }, async (input, extra) => {
-            const { args, warnings, problems } = await check(input);
+        const answer = async (input, extra) => {
+            const { args: checked, warnings, problems } = await check(input);
             if (problems.length > 0)
                 return failure("INVALID_PARAMS", `Invalid parameters for '${name}': ${problems.join("; ")}`, { problems });
             try {
@@ -51,11 +62,32 @@ export function createPolicyToolRegistrar(server, readOnly, livePainting) {
             catch (error) {
                 return failure(undefined, error);
             }
-            const result = await handler(args, extra);
-            if (!result?.isError)
-                guarded?.recordSpriteMutation(name);
-            return withWarnings(result, warnings);
-        });
+            let args = checked;
+            let target = null;
+            if (needsDocument) {
+                const { documentId, expectedRevision, ...others } = checked;
+                args = others;
+                target = documents.target(documentId, expectedRevision);
+                if (!target)
+                    return failure("DOCUMENT_REQUIRED", `Nothing was done: read the active sprite first, for example with aseprite_status or get_canvas, so that '${name}' is for the sprite you saw.`);
+            }
+            if (ownDocument && args.documentId === undefined)
+                args = { ...args, documentId: documents.lastDocumentId ?? undefined };
+            const previous = documents.lastDocumentId;
+            const { result, document } = await documents.run(target, () => handler(args, extra));
+            if (result?.isError)
+                return withFields(result, null, warnings);
+            guarded?.recordSpriteMutation(name);
+            if (document && previous !== null && document.id !== previous && toolClass(name) === "read") {
+                warnings.push("Another sprite is active now, not the one of your last answer. The next changes will be for this one.");
+            }
+            const active = document && documents.remember(document);
+            if (active && toolClass(name) === "read" && document.id === previous) {
+                warnings.push(`The user is on another layer or frame now: '${active.activeLayer}', frame ${active.activeFrame}. The next changes that name no layer or frame go there.`);
+            }
+            return withFields(result, document, warnings, active);
+        };
+        return server.registerTool(name, { description, inputSchema: published }, (input, extra) => needsDocument ? documents.inTurn(() => answer(input, extra)) : answer(input, extra));
     };
     return new Proxy(server, {
         get(target, property) {

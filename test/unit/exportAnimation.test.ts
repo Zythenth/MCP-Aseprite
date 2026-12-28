@@ -85,7 +85,7 @@ describe("export_animation", () => {
       revision: 4,
       capabilities: { animationGif: true, animationInspection: true },
     });
-    stateTracker.updateActiveSprite({
+    stateTracker.setDocument("document-1", 4, {
       filename: "hero.aseprite",
       width: 16,
       height: 16,

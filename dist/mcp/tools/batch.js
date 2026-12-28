@@ -94,7 +94,7 @@ export function registerBatchTools(server, dispatcher, stateTracker) {
                 ...params,
                 operations: ops.map((op) => op.op === "erase_pixels" ? { ...op, pixels: undefined, points: op.pixels } : op),
             }, 30000);
-            return bridgeToolResult(res, stateTracker, params.returnPreview);
+            return bridgeToolResult(res, params.returnPreview);
         }
         catch (error) {
             return bridgeToolError(error);

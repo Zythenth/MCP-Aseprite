@@ -7,10 +7,10 @@ const tilemapSelector = {
     layerIndex: z.number().int().min(0).optional(),
     frameNumber: z.number().int().positive().optional(),
 };
-export function registerTileTools(server, dispatcher, state) {
+export function registerTileTools(server, dispatcher) {
     server.tool("list_tilesets", "Lists tilesets, tile dimensions, base index, and tile count.", {}, async () => {
         try {
-            return bridgeToolResult(await dispatcher.send("list_tilesets", {}, 5000), state);
+            return bridgeToolResult(await dispatcher.send("list_tilesets", {}, 5000));
         }
         catch (error) {
             return bridgeToolError(error);
@@ -27,7 +27,7 @@ export function registerTileTools(server, dispatcher, state) {
             if (params.tileWidth * params.tileHeight * (params.tileCount ?? 1) > MAX_TILESET_PIXELS) {
                 throw new Error(`Tileset exceeds the ${MAX_TILESET_PIXELS.toLocaleString()} pixel safety limit.`);
             }
-            return bridgeToolResult(await dispatcher.send("create_tileset", params, 10000), state, params.returnPreview);
+            return bridgeToolResult(await dispatcher.send("create_tileset", params, 10000), params.returnPreview);
         }
         catch (error) {
             return bridgeToolError(error);
@@ -39,7 +39,7 @@ export function registerTileTools(server, dispatcher, state) {
         if (!params.confirm)
             return confirmationError("delete_tileset");
         try {
-            return bridgeToolResult(await dispatcher.send("delete_tileset", params, 10000), state, params.returnPreview);
+            return bridgeToolResult(await dispatcher.send("delete_tileset", params, 10000), params.returnPreview);
         }
         catch (error) {
             return bridgeToolError(error);
@@ -49,7 +49,7 @@ export function registerTileTools(server, dispatcher, state) {
         tilesetIndex: z.number().int().min(0), tileIndex: z.number().int().min(0),
     }, async (params) => {
         try {
-            return bridgeToolResult(await dispatcher.send("get_tile", params, 10000), state, true);
+            return bridgeToolResult(await dispatcher.send("get_tile", params, 10000), true);
         }
         catch (error) {
             return bridgeToolError(error);
@@ -64,7 +64,7 @@ export function registerTileTools(server, dispatcher, state) {
         returnPreview: z.boolean().optional().default(false),
     }, async (params) => {
         try {
-            return bridgeToolResult(await dispatcher.send("set_tile_pixels", params, 15000), state, params.returnPreview);
+            return bridgeToolResult(await dispatcher.send("set_tile_pixels", params, 15000), params.returnPreview);
         }
         catch (error) {
             return bridgeToolError(error);
@@ -76,7 +76,7 @@ export function registerTileTools(server, dispatcher, state) {
         returnPreview: z.boolean().optional().default(false),
     }, async (params) => {
         try {
-            return bridgeToolResult(await dispatcher.send("create_tilemap_layer", params, 15000), state, params.returnPreview);
+            return bridgeToolResult(await dispatcher.send("create_tilemap_layer", params, 15000), params.returnPreview);
         }
         catch (error) {
             return bridgeToolError(error);
@@ -86,7 +86,7 @@ export function registerTileTools(server, dispatcher, state) {
         ...tilemapSelector,
     }, async (params) => {
         try {
-            return bridgeToolResult(await dispatcher.send("get_tilemap", params, 10000), state);
+            return bridgeToolResult(await dispatcher.send("get_tilemap", params, 10000));
         }
         catch (error) {
             return bridgeToolError(error);
@@ -102,7 +102,7 @@ export function registerTileTools(server, dispatcher, state) {
         returnPreview: z.boolean().optional().default(false),
     }, async (params) => {
         try {
-            return bridgeToolResult(await dispatcher.send("set_tiles", params, 15000), state, params.returnPreview);
+            return bridgeToolResult(await dispatcher.send("set_tiles", params, 15000), params.returnPreview);
         }
         catch (error) {
             return bridgeToolError(error);

@@ -89,7 +89,8 @@ export const MAX_REGISTERED_TEMPORAL_ANALYSES = 32;
 export class AnimationWorkflowState {
     activeWorkflow = null;
     currentSessionId = null;
-    currentSpriteIdentifier = null;
+    /** The sprite that everything here is about, whatever name its file gets. */
+    currentDocumentId = null;
     currentRevision = 1;
     registeredPreviews = new Map();
     loadedReferences = new Map();
@@ -101,8 +102,7 @@ export class AnimationWorkflowState {
     }
     attachToStateTracker(stateTracker) {
         this.currentSessionId = stateTracker.getSessionId();
-        const activeSprite = stateTracker.getActiveSprite();
-        this.currentSpriteIdentifier = activeSprite?.filename || null;
+        this.currentDocumentId = stateTracker.getDocumentId();
         this.currentRevision = stateTracker.getRevision();
         stateTracker.on("connection_change", (data) => {
             if (!data.connected) {
@@ -119,8 +119,7 @@ export class AnimationWorkflowState {
         stateTracker.on("sprite_change", () => {
             // Invalidate even if filename matches
             this.clearWorkflow("Sprite changed");
-            const activeSprite = stateTracker.getActiveSprite();
-            this.currentSpriteIdentifier = activeSprite?.filename || null;
+            this.currentDocumentId = stateTracker.getDocumentId();
         });
         stateTracker.on("revision_change", (data) => {
             this.currentRevision = data.revision;
@@ -129,15 +128,15 @@ export class AnimationWorkflowState {
             this.currentRevision = data.revision;
         });
     }
-    setContext(sessionId, spriteIdentifier, revision) {
+    setContext(sessionId, documentId, revision) {
         if (this.currentSessionId && sessionId && this.currentSessionId !== sessionId) {
             this.clearWorkflow("Session changed");
         }
-        if (this.currentSpriteIdentifier && spriteIdentifier && this.currentSpriteIdentifier !== spriteIdentifier) {
+        if (this.currentDocumentId && documentId && this.currentDocumentId !== documentId) {
             this.clearWorkflow("Sprite changed");
         }
         this.currentSessionId = sessionId;
-        this.currentSpriteIdentifier = spriteIdentifier;
+        this.currentDocumentId = documentId;
         this.currentRevision = revision;
     }
     getRevision() {
@@ -145,9 +144,6 @@ export class AnimationWorkflowState {
     }
     getSessionId() {
         return this.currentSessionId;
-    }
-    getSpriteIdentifier() {
-        return this.currentSpriteIdentifier;
     }
     clearWorkflow(_reason) {
         this.activeWorkflow = null;

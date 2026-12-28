@@ -14,7 +14,7 @@ export function registerCelTools(server, dispatcher, state) {
         ...frameSelector,
     }, async (params) => {
         try {
-            return bridgeToolResult(await dispatcher.send("get_cel", params, 5000), state);
+            return bridgeToolResult(await dispatcher.send("get_cel", params, 5000));
         }
         catch (error) {
             return bridgeToolError(error);
@@ -31,7 +31,7 @@ export function registerCelTools(server, dispatcher, state) {
         returnPreview: z.boolean().optional().default(false),
     }, async (params) => {
         try {
-            return bridgeToolResult(await dispatcher.send("create_cel", params, 10000), state, params.returnPreview);
+            return bridgeToolResult(await dispatcher.send("create_cel", params, 10000), params.returnPreview);
         }
         catch (error) {
             return bridgeToolError(error);
@@ -46,7 +46,7 @@ export function registerCelTools(server, dispatcher, state) {
         if (!params.confirm)
             return confirmationError("delete_cel");
         try {
-            return bridgeToolResult(await dispatcher.send("delete_cel", params, 10000), state, params.returnPreview);
+            return bridgeToolResult(await dispatcher.send("delete_cel", params, 10000), params.returnPreview);
         }
         catch (error) {
             return bridgeToolError(error);
@@ -62,7 +62,7 @@ export function registerCelTools(server, dispatcher, state) {
         returnPreview: z.boolean().optional().default(false),
     }, async (params) => {
         try {
-            return bridgeToolResult(await dispatcher.send("set_cel_position", params, 10000), state, params.returnPreview);
+            return bridgeToolResult(await dispatcher.send("set_cel_position", params, 10000), params.returnPreview);
         }
         catch (error) {
             return bridgeToolError(error);
@@ -75,7 +75,7 @@ export function registerCelTools(server, dispatcher, state) {
         returnPreview: z.boolean().optional().default(false),
     }, async (params) => {
         try {
-            return bridgeToolResult(await dispatcher.send("set_cel_opacity", params, 10000), state, params.returnPreview);
+            return bridgeToolResult(await dispatcher.send("set_cel_opacity", params, 10000), params.returnPreview);
         }
         catch (error) {
             return bridgeToolError(error);
@@ -92,7 +92,7 @@ export function registerCelTools(server, dispatcher, state) {
         returnPreview: z.boolean().optional().default(false),
     }, async (params) => {
         try {
-            return bridgeToolResult(await dispatcher.send("link_cel", params, 10000), state, params.returnPreview);
+            return bridgeToolResult(await dispatcher.send("link_cel", params, 10000), params.returnPreview);
         }
         catch (error) {
             return bridgeToolError(error);
@@ -104,7 +104,7 @@ export function registerCelTools(server, dispatcher, state) {
         returnPreview: z.boolean().optional().default(false),
     }, async (params) => {
         try {
-            return bridgeToolResult(await dispatcher.send("unlink_cel", params, 10000), state, params.returnPreview);
+            return bridgeToolResult(await dispatcher.send("unlink_cel", params, 10000), params.returnPreview);
         }
         catch (error) {
             return bridgeToolError(error);
@@ -122,7 +122,7 @@ export function registerCelTools(server, dispatcher, state) {
     }, async (params) => {
         try {
             requireBridgeCapability(state, "timelineEditing");
-            return bridgeToolResult(await dispatcher.send("copy_cel", params, 10000), state, params.returnPreview);
+            return bridgeToolResult(await dispatcher.send("copy_cel", params, 10000), params.returnPreview);
         }
         catch (error) {
             return bridgeToolError(error);
@@ -140,7 +140,7 @@ export function registerCelTools(server, dispatcher, state) {
     }, async (params) => {
         try {
             requireBridgeCapability(state, "timelineEditing");
-            return bridgeToolResult(await dispatcher.send("move_cel", params, 10000), state, params.returnPreview);
+            return bridgeToolResult(await dispatcher.send("move_cel", params, 10000), params.returnPreview);
         }
         catch (error) {
             return bridgeToolError(error);

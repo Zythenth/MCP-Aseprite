@@ -5,7 +5,7 @@ import { scaleNearestNeighbor } from "../../image/scaling.js";
 import { MAX_PIXELS_BATCH } from "../../config.js";
 import { bridgeToolError, bridgeToolResult } from "./common.js";
 import { hexColor } from "../parameters.js";
-export function registerEditingTools(server, dispatcher, stateTracker) {
+export function registerEditingTools(server, dispatcher) {
     // 1. set_pixels (PRIMARY DRAWING TOOL)
     server.tool("set_pixels", "PRIMARY DRAWING TOOL: Paints tens to thousands of pixels in a single batch operation and single atomic undo step. Returns modified count, affected bounding box, and optional updated preview.", {
         pixels: z.array(z.object({
@@ -22,9 +22,6 @@ export function registerEditingTools(server, dispatcher, stateTracker) {
         try {
             const { previewScale, ...command } = params;
             const res = await dispatcher.send("set_pixels", command, 15000);
-            if (typeof res.revision === "number") {
-                stateTracker.setRevision(res.revision);
-            }
             const content = [];
             // If preview was requested and returned
             const returnedPreview = params.returnPreview ? bridgePreviewPngBase64(res) : undefined;
@@ -48,6 +45,8 @@ export function registerEditingTools(server, dispatcher, stateTracker) {
                     success: true,
                     pixelsModified: res.pixelsModified ?? res.modifiedPixels ?? params.pixels.length,
                     bounds: res.bounds ?? { x: 0, y: 0, width: 0, height: 0 },
+                    layer: res.layer,
+                    frameNumber: res.frameNumber,
                     approximatedColors: res.approximatedColors,
                     approximatedColorCount: res.approximatedColorCount,
                     revision: res.revision,
@@ -71,9 +70,6 @@ export function registerEditingTools(server, dispatcher, stateTracker) {
     }, async (params) => {
         try {
             const res = await dispatcher.send("set_pixel", params, 10000);
-            if (typeof res.revision === "number") {
-                stateTracker.setRevision(res.revision);
-            }
             const content = [];
             const returnedPreview = params.returnPreview ? bridgePreviewPngBase64(res) : undefined;
             if (returnedPreview) {
@@ -89,6 +85,8 @@ export function registerEditingTools(server, dispatcher, stateTracker) {
                     success: true,
                     pixelsModified: res.pixelsModified ?? 1,
                     bounds: res.bounds ?? { x: params.x, y: params.y, width: 1, height: 1 },
+                    layer: res.layer,
+                    frameNumber: res.frameNumber,
                     approximatedColors: res.approximatedColors,
                     approximatedColorCount: res.approximatedColorCount,
                     revision: res.revision,
@@ -113,9 +111,6 @@ export function registerEditingTools(server, dispatcher, stateTracker) {
     }, async (params) => {
         try {
             const res = await dispatcher.send("erase_pixels", { ...params, pixels: undefined, points: params.pixels }, 10000);
-            if (typeof res.revision === "number") {
-                stateTracker.setRevision(res.revision);
-            }
             const content = [];
             const returnedPreview = params.returnPreview ? bridgePreviewPngBase64(res) : undefined;
             if (returnedPreview) {
@@ -131,6 +126,8 @@ export function registerEditingTools(server, dispatcher, stateTracker) {
                     success: true,
                     pixelsErased: res.pixelsErased ?? res.pixelsModified ?? params.pixels.length,
                     bounds: res.bounds ?? { x: 0, y: 0, width: 0, height: 0 },
+                    layer: res.layer,
+                    frameNumber: res.frameNumber,
                     approximatedColors: res.approximatedColors,
                     approximatedColorCount: res.approximatedColorCount,
                     revision: res.revision,
@@ -145,7 +142,7 @@ export function registerEditingTools(server, dispatcher, stateTracker) {
     // 4. undo
     server.tool("undo", "Undoes the most recent editing tool call or transaction on the active sprite.", { returnPreview: z.boolean().optional().default(false) }, async (params) => {
         try {
-            return bridgeToolResult(await dispatcher.send("undo", params, 5000), stateTracker, params.returnPreview);
+            return bridgeToolResult(await dispatcher.send("undo", params, 5000), params.returnPreview);
         }
         catch (error) {
             return bridgeToolError(error);
@@ -154,7 +151,7 @@ export function registerEditingTools(server, dispatcher, stateTracker) {
     // 5. redo
     server.tool("redo", "Redoes the most recently undone editing operation on the active sprite.", { returnPreview: z.boolean().optional().default(false) }, async (params) => {
         try {
-            return bridgeToolResult(await dispatcher.send("redo", params, 5000), stateTracker, params.returnPreview);
+            return bridgeToolResult(await dispatcher.send("redo", params, 5000), params.returnPreview);
         }
         catch (error) {
             return bridgeToolError(error);

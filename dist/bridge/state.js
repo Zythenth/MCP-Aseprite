@@ -1,6 +1,7 @@
 /**
  * src/bridge/state.ts
- * Connection state tracker, active sprite cache, and monotonic revision tracker.
+ * Connection state tracker, and what the editor last told about the active sprite. The bridge
+ * alone counts revisions; this only repeats its numbers.
  */
 import { EventEmitter } from "node:events";
 import { logger } from "../logger.js";
@@ -9,7 +10,8 @@ export class BridgeState extends EventEmitter {
     _connected = false;
     _clientAddress = null;
     _connectedAt = null;
-    _revision = 1;
+    _documentId = null;
+    _revision = 0;
     _activeSprite = null;
     _bridgeProtocolVersion = null;
     _asepriteVersion = null;
@@ -29,6 +31,11 @@ export class BridgeState extends EventEmitter {
     getConnectedAt() {
         return this._connectedAt;
     }
+    /** Identifier of the active sprite, or null when none is active. */
+    getDocumentId() {
+        return this._documentId;
+    }
+    /** Revision of the active sprite. */
     getRevision() {
         return this._revision;
     }
@@ -89,18 +96,23 @@ export class BridgeState extends EventEmitter {
             this._clientAddress = null;
             this._connectedAt = null;
             this._activeSprite = null;
+            this._documentId = null;
             this._resyncRequired = this._sessionId !== null;
             logger.info("BridgeState: Disconnected from client");
         }
         this.emit("connection_change", { connected, clientAddress: this._clientAddress });
     }
-    setRevision(rev) {
-        if (rev > this._revision) {
-            this._revision = rev;
-            logger.debug(`BridgeState: Revision updated to ${this._revision}`);
-            this.emit("revision_change", { revision: this._revision });
-        }
-        return this._revision;
+    /** The active sprite and its revision, as the bridge tells them. */
+    setDocument(documentId, revision, sprite = this._activeSprite) {
+        const switched = documentId !== this._documentId;
+        const moved = switched || revision !== this._revision;
+        this._documentId = documentId;
+        this._revision = revision;
+        this._activeSprite = documentId === null ? null : sprite;
+        if (switched)
+            this.emit("sprite_change", this._activeSprite);
+        if (moved)
+            this.emit("revision_change", { documentId, revision });
     }
     markSynchronized(sessionId, revision) {
         if (sessionId !== this._sessionId || revision !== this._revision)
@@ -110,27 +122,14 @@ export class BridgeState extends EventEmitter {
         this.emit("sync_change", { sessionId, revision, resyncRequired: false, gap: false });
         return true;
     }
-    incrementRevision() {
-        this._revision += 1;
-        logger.debug(`BridgeState: Revision incremented to ${this._revision}`);
-        this.emit("revision_change", { revision: this._revision });
-        return this._revision;
-    }
-    updateActiveSprite(metadata) {
-        this._activeSprite = metadata;
-        this.emit("sprite_change", this._activeSprite);
-    }
     applyStatus(status, clientAddress) {
         const wasConnected = this._connected;
-        const previousSprite = this._activeSprite;
-        const previousRevision = this._revision;
         const previousSessionId = this._sessionId;
         const reportedSessionId = status.sessionId === undefined ? previousSessionId : status.sessionId;
         const sessionChanged = reportedSessionId !== null && reportedSessionId !== previousSessionId;
         this._connected = status.connected;
         this._clientAddress = status.connected ? clientAddress || this._clientAddress : null;
         this._connectedAt = status.connected ? this._connectedAt || new Date() : null;
-        this._revision = sessionChanged ? status.revision : Math.max(this._revision, status.revision);
         this._bridgeProtocolVersion = status.bridgeProtocolVersion === undefined ? this._bridgeProtocolVersion : status.bridgeProtocolVersion;
         this._asepriteVersion = status.asepriteVersion === undefined ? this._asepriteVersion : status.asepriteVersion;
         this._apiVersion = status.apiVersion === undefined ? this._apiVersion : status.apiVersion;
@@ -139,18 +138,6 @@ export class BridgeState extends EventEmitter {
         this._capabilities = status.capabilities === undefined ? this._capabilities : { ...status.capabilities };
         this._resyncRequired = status.sync?.resyncRequired ?? !status.connected;
         this._gap = status.sync?.gap ?? !status.connected;
-        this._activeSprite = status.hasActiveSprite
-            ? {
-                filename: status.filename,
-                width: status.width,
-                height: status.height,
-                colorMode: status.colorMode,
-                layersCount: status.layersCount,
-                framesCount: status.framesCount,
-                activeLayer: status.activeLayer,
-                activeFrame: status.activeFrame,
-            }
-            : null;
         this.setConnectionIssue(status.connected ? null : status.connectionIssue ?? null);
         if (wasConnected !== status.connected) {
             this.emit("connection_change", {
@@ -171,50 +158,20 @@ export class BridgeState extends EventEmitter {
                 gap: this._gap,
             });
         }
-        if (previousSprite?.filename !== this._activeSprite?.filename ||
-            previousSprite?.width !== this._activeSprite?.width ||
-            previousSprite?.height !== this._activeSprite?.height) {
-            this.emit("sprite_change", this._activeSprite);
-        }
-        if (previousRevision !== this._revision) {
-            this.emit("revision_change", { revision: this._revision });
-        }
+        const { filename, width, height, colorMode, layersCount, framesCount, activeLayer, activeFrame } = status;
+        this.setDocument(status.hasActiveSprite ? status.documentId : null, status.revision, status.hasActiveSprite ? { filename, width, height, colorMode, layersCount, framesCount, activeLayer, activeFrame } : null);
     }
     handleBridgeEvent(eventName, data) {
-        if (eventName === "revision_changed") {
-            const incomingRev = typeof data?.revision === "number" ? data.revision : this._revision + 1;
-            this.setRevision(incomingRev);
-            if (typeof data?.activeFrame === "number" && this._activeSprite) {
-                this._activeSprite.activeFrame = data.activeFrame;
-            }
-            if (typeof data?.activeLayer === "string" && this._activeSprite) {
-                this._activeSprite.activeLayer = data.activeLayer;
-            }
-        }
-        else if (eventName === "frame_changed") {
-            const frame = data?.activeFrame ?? data?.frameNumber;
-            if (typeof frame === "number" && this._activeSprite) {
-                this._activeSprite.activeFrame = frame;
-            }
-            this.emit("frame_change", { activeFrame: frame, frameId: data?.frameId });
-        }
-        else if (eventName === "layer_changed") {
-            const layer = data?.activeLayer ?? data?.layerName;
-            if (typeof layer === "string" && this._activeSprite) {
-                this._activeSprite.activeLayer = layer;
-            }
-            this.emit("layer_change", { activeLayer: layer, layerId: data?.layerId });
-        }
-        else if (eventName === "sprite_switched") {
-            if (data?.activeSprite) {
-                this.updateActiveSprite(data.activeSprite);
-            }
-            this.incrementRevision();
-        }
+        if (data?.documentId === undefined || typeof data.revision !== "number")
+            return;
+        this.setDocument(data.documentId, data.revision, data.activeSprite ?? null);
+        if (eventName === "frame_changed" || eventName === "layer_changed")
+            this.emit("selection_change", this._activeSprite);
     }
     getStatus() {
         return {
             connected: this._connected,
+            documentId: this._documentId,
             hasActiveSprite: this._activeSprite !== null,
             filename: this._activeSprite?.filename || "",
             width: this._activeSprite?.width || 0,

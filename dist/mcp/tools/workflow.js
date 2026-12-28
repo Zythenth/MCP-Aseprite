@@ -61,7 +61,7 @@ const targetSelectionSchema = z
     .strict();
 export function registerWorkflowTools(server, _dispatcher, stateTracker, workflowState) {
     const syncState = () => {
-        workflowState.setContext(stateTracker.getSessionId(), stateTracker.getActiveSprite()?.filename || null, stateTracker.getRevision());
+        workflowState.setContext(stateTracker.getSessionId(), stateTracker.getDocumentId(), stateTracker.getRevision());
     };
     // 1. create_animation_workflow
     server.tool("create_animation_workflow", "Initializes a new animation workflow session requiring a connected bridge and active sprite.", {

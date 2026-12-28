@@ -29,6 +29,7 @@ export class MockClient {
   private shouldRun = false;
   private reconnectTimer: NodeJS.Timeout | null = null;
   private isConnectedState = false;
+  private reported: { documentId: string | null; revision: number; frame: number; layer: string } | null = null;
   private readonly sessionId: string;
 
   constructor(engine: MockAsepriteEngine, options: MockClientOptions = {}) {
@@ -90,7 +91,7 @@ export class MockClient {
             asepriteVersion: "mock",
             apiVersion: 0,
             sessionId: this.sessionId,
-            revision: this.engine.revision,
+            revision: this.engine.hasActiveSprite ? this.engine.revision : 0,
             capabilities: {
               mock: true,
               animationBatch: true,
@@ -119,6 +120,8 @@ export class MockClient {
               acknowledgement.data?.sessionId === this.sessionId
             ) {
               this.isConnectedState = true;
+              this.reported = null;
+              this.report();
               logger.info(`[MockClient] Authenticated with ${this.host}:${this.port}`);
               resolveOnce();
               return;
@@ -183,6 +186,18 @@ export class MockClient {
     }
   }
 
+  /** Tells the server what changed in the active sprite, as the bridge does. */
+  public report(): void {
+    const { documentId, revision, openDocuments: _open, connected: _connected, hasActiveSprite, ...sprite } = this.engine.getStatus();
+    const now = { documentId, revision, frame: sprite.activeFrame, layer: sprite.activeLayer };
+    const known = this.reported;
+    const event = known?.documentId !== documentId ? "sprite_switched" : known.revision !== revision ? "revision_changed"
+      : known.frame !== now.frame ? "frame_changed" : known.layer !== now.layer ? "layer_changed" : null;
+    if (!event || !this.isConnected()) return;
+    this.reported = now;
+    this.ws!.send(JSON.stringify({ event, data: { documentId, revision, sessionId: this.sessionId, activeSprite: hasActiveSprite ? sprite : null } }));
+  }
+
   private handleRawMessage(raw: WebSocket.RawData): void {
     let msg: BridgeRequestMessage;
     try {
@@ -199,7 +214,8 @@ export class MockClient {
 
     let response: BridgeResponseMessage;
     try {
-      const result = this.engine.executeCommand(msg.command, msg.params ?? {});
+      this.engine.requireDocument(msg.command, msg.params ?? {}, msg.document);
+      const result = this.engine.runFor(msg.command, msg.params ?? {}, msg.document);
       response = {
         id: msg.id,
         success: true,
@@ -216,6 +232,7 @@ export class MockClient {
       };
     }
 
+    this.report();
     if (this.ws && this.ws.readyState === WebSocket.OPEN) {
       this.ws.send(JSON.stringify(response));
     }

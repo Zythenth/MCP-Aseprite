@@ -27,6 +27,10 @@ export var BridgeErrorCode;
     BridgeErrorCode["TIMEOUT"] = "TIMEOUT";
     BridgeErrorCode["DISCONNECTED"] = "DISCONNECTED";
     BridgeErrorCode["UNKNOWN_COMMAND"] = "UNKNOWN_COMMAND";
+    BridgeErrorCode["DOCUMENT_REQUIRED"] = "DOCUMENT_REQUIRED";
+    BridgeErrorCode["DOCUMENT_NOT_ACTIVE"] = "DOCUMENT_NOT_ACTIVE";
+    BridgeErrorCode["DOCUMENT_CLOSED"] = "DOCUMENT_CLOSED";
+    BridgeErrorCode["REVISION_CHANGED"] = "REVISION_CHANGED";
     BridgeErrorCode["READ_ONLY"] = "READ_ONLY";
     BridgeErrorCode["PATH_NOT_ALLOWED"] = "PATH_NOT_ALLOWED";
     BridgeErrorCode["CONFIRMATION_REQUIRED"] = "CONFIRMATION_REQUIRED";
@@ -40,6 +44,13 @@ export function isBridgeResponseMessage(msg) {
         typeof msg.id === "string" &&
         "success" in msg &&
         typeof msg.success === "boolean");
+}
+function isDocumentRef(value) {
+    if (typeof value !== "object" || value === null)
+        return false;
+    const { id, revision, layer, frame } = value;
+    return typeof id === "string" && id.length <= 64 && (layer === undefined || typeof layer === "string")
+        && [revision, frame].every((number) => number === undefined || Number.isSafeInteger(number));
 }
 export function isBridgeRequestMessage(msg) {
     if (typeof msg !== "object" || msg === null || Array.isArray(msg))
@@ -55,7 +66,8 @@ export function isBridgeRequestMessage(msg) {
         request.params !== null &&
         !Array.isArray(request.params) &&
         (request.timeoutMs === undefined ||
-            (Number.isSafeInteger(request.timeoutMs) && request.timeoutMs > 0)));
+            (Number.isSafeInteger(request.timeoutMs) && request.timeoutMs > 0)) &&
+        (request.document === undefined || isDocumentRef(request.document)));
 }
 export function isBridgeEventMessage(msg) {
     return (typeof msg === "object" &&

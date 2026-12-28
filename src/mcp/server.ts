@@ -31,6 +31,7 @@ import { ReviewState } from "./reviewState.js";
 import { AnimationWorkflowState } from "./animationWorkflowState.js";
 import { ApprovalState } from "./approvalState.js";
 import { LivePaintingState } from "./livePaintingState.js";
+import { DocumentSession } from "./documentSession.js";
 import { createPolicyToolRegistrar } from "./toolPolicy.js";
 import type { Toolset } from "../config.js";
 import { registerMcpResources } from "./resources/index.js";
@@ -43,7 +44,8 @@ export function createMcpServer(
   stateTracker?: BridgeState,
   options: { readOnly?: boolean; toolsets?: Toolset[] } = {}
 ): McpServer {
-  const activeDispatcher = dispatcher || new CommandDispatcher();
+  const documents = new DocumentSession(dispatcher || new CommandDispatcher());
+  const activeDispatcher = documents.dispatcher;
   const activeStateTracker = stateTracker || new BridgeState();
   const reviewState = new ReviewState();
   const workflowState = new AnimationWorkflowState(activeStateTracker);
@@ -65,26 +67,26 @@ export function createMcpServer(
       instructions: PIXEL_ART_WORKFLOW_INSTRUCTIONS,
     }
   );
-  const toolRegistrar = createPolicyToolRegistrar(server, readOnly, livePaintingState);
+  const toolRegistrar = createPolicyToolRegistrar(server, readOnly, livePaintingState, documents);
 
   // Register Core and Specialized Tools
   registerStatusTool(toolRegistrar, activeDispatcher, activeStateTracker);
-  if (enabledToolsets.has("visual")) registerVisualTools(toolRegistrar, activeDispatcher, activeStateTracker);
+  if (enabledToolsets.has("visual")) registerVisualTools(toolRegistrar, activeDispatcher);
   if (enabledToolsets.has("editing")) {
-    registerEditingTools(toolRegistrar, activeDispatcher, activeStateTracker);
+    registerEditingTools(toolRegistrar, activeDispatcher);
     registerLivePaintingTools(toolRegistrar, activeDispatcher, activeStateTracker, livePaintingState);
   }
   if (enabledToolsets.has("files")) registerFileTools(toolRegistrar, activeDispatcher, activeStateTracker, workflowState, approvalState);
   if (enabledToolsets.has("files")) registerEngineExportTools(toolRegistrar, activeDispatcher, activeStateTracker);
   if (enabledToolsets.has("files")) registerBatchExportTools(toolRegistrar, activeDispatcher);
   if (enabledToolsets.has("shapes")) registerShapeTools(toolRegistrar, activeDispatcher, activeStateTracker);
-  if (enabledToolsets.has("layers")) registerLayerTools(toolRegistrar, activeDispatcher, activeStateTracker);
+  if (enabledToolsets.has("layers")) registerLayerTools(toolRegistrar, activeDispatcher);
   if (enabledToolsets.has("frames")) registerFrameTools(toolRegistrar, activeDispatcher, activeStateTracker);
-  if (enabledToolsets.has("palette")) registerPaletteTools(toolRegistrar, activeDispatcher, activeStateTracker);
+  if (enabledToolsets.has("palette")) registerPaletteTools(toolRegistrar, activeDispatcher);
   if (enabledToolsets.has("cels")) registerCelTools(toolRegistrar, activeDispatcher, activeStateTracker);
-  if (enabledToolsets.has("slices")) registerSliceTools(toolRegistrar, activeDispatcher, activeStateTracker);
-  if (enabledToolsets.has("selection")) registerSelectionTools(toolRegistrar, activeDispatcher, activeStateTracker);
-  if (enabledToolsets.has("tiles")) registerTileTools(toolRegistrar, activeDispatcher, activeStateTracker);
+  if (enabledToolsets.has("slices")) registerSliceTools(toolRegistrar, activeDispatcher);
+  if (enabledToolsets.has("selection")) registerSelectionTools(toolRegistrar, activeDispatcher);
+  if (enabledToolsets.has("tiles")) registerTileTools(toolRegistrar, activeDispatcher);
   if (enabledToolsets.has("animation")) {
     registerAnimationInspectionTools(toolRegistrar, activeDispatcher, activeStateTracker, workflowState);
     registerBatchTools(toolRegistrar, activeDispatcher, activeStateTracker);

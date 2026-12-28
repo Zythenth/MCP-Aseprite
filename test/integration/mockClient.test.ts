@@ -61,12 +61,12 @@ describe("MockBridge WebSocket Integration Tests", () => {
     // 2. Set pixel
     const setRes = await dispatcher.send<BridgeSetPixelsResult>("set_pixels", {
       pixels: [{ x: 10, y: 10, color: "#FF00FFFF" }],
-    });
+    }, undefined, { document: { id: status.documentId!, revision: status.revision } });
     expect(setRes.pixelsModified).toBe(1);
     expect(setRes.revision).toBe(2);
 
     // 3. Undo
-    const undoRes = await dispatcher.send<{ success: boolean; revision: number }>("undo", {});
+    const undoRes = await dispatcher.send<{ success: boolean; revision: number }>("undo", {}, undefined, { document: { id: status.documentId!, revision: 2 } });
     expect(undoRes.success).toBe(true);
     expect(undoRes.revision).toBe(3);
   });

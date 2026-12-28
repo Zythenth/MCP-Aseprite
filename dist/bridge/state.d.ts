@@ -1,23 +1,16 @@
 /**
  * src/bridge/state.ts
- * Connection state tracker, active sprite cache, and monotonic revision tracker.
+ * Connection state tracker, and what the editor last told about the active sprite. The bridge
+ * alone counts revisions; this only repeats its numbers.
  */
 import { EventEmitter } from "node:events";
-import { type BridgeHelloData, type BridgeStatusResult } from "./protocol.js";
-export interface ActiveSpriteMetadata {
-    filename: string;
-    width: number;
-    height: number;
-    colorMode: string;
-    layersCount: number;
-    framesCount: number;
-    activeLayer: string;
-    activeFrame: number;
-}
+import { type ActiveSpriteMetadata, type BridgeEventData, type BridgeHelloData, type BridgeStatusResult } from "./protocol.js";
+export type { ActiveSpriteMetadata };
 export declare class BridgeState extends EventEmitter {
     private _connected;
     private _clientAddress;
     private _connectedAt;
+    private _documentId;
     private _revision;
     private _activeSprite;
     private _bridgeProtocolVersion;
@@ -32,6 +25,9 @@ export declare class BridgeState extends EventEmitter {
     isConnected(): boolean;
     getClientAddress(): string | null;
     getConnectedAt(): Date | null;
+    /** Identifier of the active sprite, or null when none is active. */
+    getDocumentId(): string | null;
+    /** Revision of the active sprite. */
     getRevision(): number;
     getActiveSprite(): ActiveSpriteMetadata | null;
     getSessionId(): string | null;
@@ -43,12 +39,11 @@ export declare class BridgeState extends EventEmitter {
         resyncRequired: boolean;
     };
     setConnected(connected: boolean, clientAddress?: string): void;
-    setRevision(rev: number): number;
+    /** The active sprite and its revision, as the bridge tells them. */
+    setDocument(documentId: string | null, revision: number, sprite?: ActiveSpriteMetadata | null): void;
     markSynchronized(sessionId: string, revision: number): boolean;
-    incrementRevision(): number;
-    updateActiveSprite(metadata: ActiveSpriteMetadata | null): void;
     applyStatus(status: BridgeStatusResult, clientAddress?: string): void;
-    handleBridgeEvent(eventName: string, data: any): void;
+    handleBridgeEvent(eventName: string, data: BridgeEventData): void;
     getStatus(): BridgeStatusResult;
 }
 export { BridgeState as ConnectionStateTracker };

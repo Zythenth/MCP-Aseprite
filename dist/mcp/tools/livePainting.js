@@ -24,8 +24,6 @@ function textResult(value) {
 }
 async function captureCanvas(dispatcher, state, frameNumber, layerName) {
     const result = await dispatcher.send("get_canvas", { frameNumber: frameNumber, layerName }, 10_000);
-    if (typeof result.revision === "number")
-        state.setRevision(result.revision);
     return {
         frameNumber: result.frameNumber,
         layerName,
@@ -142,8 +140,6 @@ export function registerLivePaintingTools(server, dispatcher, state, livePaintin
         try {
             livePainting.getLastUndoableStage();
             const result = await dispatcher.send("undo", { returnPreview: false }, 10_000);
-            if (typeof result.revision === "number")
-                state.setRevision(result.revision);
             const undone = livePainting.confirmUndoLastStage();
             return textResult({ success: true, undoneStage: undone, undoResult: result, livePainting: livePainting.getSummary() });
         }

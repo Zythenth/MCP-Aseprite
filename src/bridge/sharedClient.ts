@@ -38,6 +38,7 @@ function isStatusResult(value: unknown): value is AsepriteStatusResult {
     typeof status.width === "number" &&
     typeof status.height === "number" &&
     typeof status.colorMode === "string" &&
+    (status.documentId === null || typeof status.documentId === "string") &&
     typeof status.layersCount === "number" &&
     typeof status.framesCount === "number" &&
     typeof status.activeLayer === "string" &&

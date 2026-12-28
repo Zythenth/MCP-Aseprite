@@ -174,10 +174,7 @@ export function registerFileTools(server, dispatcher, stateTracker, workflowStat
     }, async (params) => {
         try {
             const res = await dispatcher.send("new_sprite", params, 10000);
-            if (typeof res.revision === "number") {
-                stateTracker.setRevision(res.revision);
-            }
-            return bridgeToolResult({ ...res, message: `Created new ${res.width}x${res.height} ${res.colorMode ?? "rgb"} sprite` }, stateTracker, params.returnPreview);
+            return bridgeToolResult({ ...res, message: `Created new ${res.width}x${res.height} ${res.colorMode ?? "rgb"} sprite` }, params.returnPreview);
         }
         catch (err) {
             return bridgeToolError(err);
@@ -191,12 +188,19 @@ export function registerFileTools(server, dispatcher, stateTracker, workflowStat
         try {
             const canonicalPath = validateOpenPath(params.filePath, undefined, true);
             const res = await dispatcher.send("open_sprite", { filePath: canonicalPath, asAnimation: params.asAnimation ?? false }, 15000);
-            if (typeof res.revision === "number") {
-                stateTracker.setRevision(res.revision);
-            }
             return {
                 content: [{ type: "text", text: JSON.stringify(res, null, 2) }],
             };
+        }
+        catch (err) {
+            return bridgeToolError(err);
+        }
+    });
+    server.tool("select_document", "Makes another open sprite the active one. aseprite_status lists the open sprites in openDocuments.", {
+        documentId: z.string().max(64).describe("documentId of an open sprite"),
+    }, async (params) => {
+        try {
+            return bridgeToolResult(await dispatcher.send("select_document", params, 10_000));
         }
         catch (err) {
             return bridgeToolError(err);
@@ -336,10 +340,7 @@ export function registerFileTools(server, dispatcher, stateTracker, workflowStat
     }, async (params) => {
         try {
             const res = await dispatcher.send("resize_canvas", params, 10000);
-            if (typeof res.revision === "number") {
-                stateTracker.setRevision(res.revision);
-            }
-            return bridgeToolResult(res, stateTracker, params.returnPreview);
+            return bridgeToolResult(res, params.returnPreview);
         }
         catch (err) {
             return bridgeToolError(err);
@@ -679,8 +680,6 @@ export function registerFileTools(server, dispatcher, stateTracker, workflowStat
                 throw new Error("The connected Aseprite bridge cannot inspect animations. Reinstall the bundled Lua bridge.");
             }
             const inspection = await dispatcher.send("inspect_animation", {}, 10_000);
-            if (typeof inspection.revision === "number")
-                stateTracker.setRevision(inspection.revision);
             const playback = resolveAnimationPlayback(inspection, { ...params, tagName });
             if (playback.frameNumbers.length > MAX_ANIMATION_EXPORT_FRAMES) {
                 throw new Error(`Animation export is limited to ${MAX_ANIMATION_EXPORT_FRAMES} playback frames.`);

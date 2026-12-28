@@ -73,7 +73,6 @@ export function registerEngineExportTools(server: McpServer, dispatcher: Command
         const outputDirectory = validateDirectoryPath(args.outputDirectory, roots, true, projectRoot);
         const baseName = fileStem(args.baseName);
         const inspection = await dispatcher.send<AnimationInspection>("inspect_animation", {}, 10_000);
-        if (typeof inspection.revision === "number") state.setRevision(inspection.revision);
         if (!inspection.frames.length) throw new Error("The active sprite has no frames.");
         for (const event of args.events) {
           if (!inspection.frames.some((frame) => frame.frameNumber === event.frameNumber)) throw new Error(`Event '${event.name}' targets missing frame ${event.frameNumber}.`);

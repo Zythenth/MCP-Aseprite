@@ -2,14 +2,12 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { CommandDispatcher } from "../../bridge/dispatcher.js";
-import { BridgeState } from "../../bridge/state.js";
 import { bridgeToolError, bridgeToolResult } from "./common.js";
 import { hexColor } from "../parameters.js";
 
 export function registerPaletteTools(
   server: McpServer,
-  dispatcher: CommandDispatcher,
-  stateTracker: BridgeState
+  dispatcher: CommandDispatcher
 ): void {
   // get_palette
   server.tool(
@@ -38,7 +36,7 @@ export function registerPaletteTools(
     async (params) => {
       try {
         const res = await dispatcher.send<any>("set_palette_color", params, 5000);
-        return bridgeToolResult(res, stateTracker, params.returnPreview);
+        return bridgeToolResult(res, params.returnPreview);
       } catch (error) { return bridgeToolError(error); }
     }
   );

@@ -159,7 +159,7 @@ describe("Aseprite Tools & Mock Engine Execution", () => {
       ],
     });
 
-    const diff = engine.executeCommand("get_changes_since", { sinceRevision: rev0 });
+    const diff = engine.executeCommand("get_changes_since", { documentId: engine.documentId, sinceRevision: rev0 });
     expect(diff.changed).toBe(true);
     expect(diff.sinceRevision).toBe(rev0);
     expect(diff.currentRevision).toBe(engine.revision);
@@ -171,8 +171,10 @@ describe("Aseprite Tools & Mock Engine Execution", () => {
   });
 
   it("get_changes_since returns changed: false when sinceRevision matches currentRevision", () => {
-    const diff = engine.executeCommand("get_changes_since", { sinceRevision: engine.revision });
+    const diff = engine.executeCommand("get_changes_since", { documentId: engine.documentId, sinceRevision: engine.revision });
     expect(diff).toEqual({
+      documentId: engine.documentId,
+      revision: engine.revision,
       changed: false,
       sinceRevision: engine.revision,
       currentRevision: engine.revision,
@@ -186,7 +188,7 @@ describe("Aseprite Tools & Mock Engine Execution", () => {
   });
 
   it("get_changes_since returns fullRefreshRequired for future revision", () => {
-    const diff = engine.executeCommand("get_changes_since", { sinceRevision: engine.revision + 50 });
+    const diff = engine.executeCommand("get_changes_since", { documentId: engine.documentId, sinceRevision: engine.revision + 50 });
     expect(diff.changed).toBe(true);
     expect(diff.fullRefreshRequired).toBe(true);
   });
@@ -197,7 +199,7 @@ describe("Aseprite Tools & Mock Engine Execution", () => {
     engine.executeCommand("create_layer", { name: "NewLayer" });
     engine.executeCommand("set_pixels", { pixels: [{ x: 2, y: 2, color: "#00FF00FF" }] });
 
-    const diff = engine.executeCommand("get_changes_since", { sinceRevision: rev0 });
+    const diff = engine.executeCommand("get_changes_since", { documentId: engine.documentId, sinceRevision: rev0 });
     expect(diff.changed).toBe(true);
     expect(diff.fullRefreshRequired).toBe(true);
   });
@@ -207,7 +209,7 @@ describe("Aseprite Tools & Mock Engine Execution", () => {
     engine.executeCommand("set_pixels", { pixels: [{ x: 1, y: 1, color: "#FF0000FF" }] });
     engine.executeCommand("undo", {});
 
-    const diff = engine.executeCommand("get_changes_since", { sinceRevision: rev0 });
+    const diff = engine.executeCommand("get_changes_since", { documentId: engine.documentId, sinceRevision: rev0 });
     expect(diff.changed).toBe(true);
     expect(diff.fullRefreshRequired).toBe(true);
   });
@@ -220,11 +222,11 @@ describe("Aseprite Tools & Mock Engine Execution", () => {
       });
     }
 
-    const prunedDiff = engine.executeCommand("get_changes_since", { sinceRevision: baseRev });
+    const prunedDiff = engine.executeCommand("get_changes_since", { documentId: engine.documentId, sinceRevision: baseRev });
     expect(prunedDiff.changed).toBe(true);
     expect(prunedDiff.fullRefreshRequired).toBe(true);
 
-    const recentDiff = engine.executeCommand("get_changes_since", { sinceRevision: engine.revision - 10 });
+    const recentDiff = engine.executeCommand("get_changes_since", { documentId: engine.documentId, sinceRevision: engine.revision - 10 });
     expect(recentDiff.changed).toBe(true);
     expect(recentDiff.fullRefreshRequired).toBe(false);
     expect(recentDiff.pixelsChanged).toBe(10);

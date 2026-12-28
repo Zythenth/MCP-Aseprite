@@ -3,6 +3,7 @@ import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { checkCommandResult } from "../../src/bridge/contracts/validate.js";
 import { CommandDispatcher } from "../../src/bridge/dispatcher.js";
+import type { BridgeDocumentRef } from "../../src/bridge/protocol.js";
 import { SharedBridgeClient } from "../../src/bridge/sharedClient.js";
 import { BridgeState } from "../../src/bridge/state.js";
 import { MockAsepriteEngine } from "../../src/mock/mockEngine.js";
@@ -34,20 +35,24 @@ describe.skipIf(!hasRealEditor)("command contract: simulated editor against the 
       for (const directory of [realDirectory, mockDirectory]) fs.mkdirSync(directory, { recursive: true });
       const engine = new MockAsepriteEngine();
       const differences: unknown[] = [];
-      const sprites: Record<string, number> = {};
+      const sprites: Record<string, BridgeDocumentRef> = {};
       for (const [index, step] of scenario.steps.entries()) {
         const run = async (execute: () => unknown, directory: string) => {
           try {
             const result: any = await execute();
-            if (result.spriteId) sprites[directory] = result.spriteId;
+            if (result.documentId) sprites[directory] = { id: result.documentId, revision: result.revision };
             const problems = checkCommandResult(step.command, result);
             return { success: true, result: normalize(result, step, directory), ...(problems.length ? { problems } : {}) };
           } catch (error: any) {
             return { success: false, code: error.code === "MOCK_EXECUTION_ERROR" || !error.code ? "EXECUTION_ERROR" : error.code };
           }
         };
-        const real = await run(() => dispatcher.send(step.command, withDirectory(step.params, realDirectory, sprites[realDirectory]), 15_000), realDirectory);
-        const simulated = await run(() => engine.executeCommand(step.command, withDirectory(step.params, mockDirectory, sprites[mockDirectory])), mockDirectory);
+        const real = await run(() => dispatcher.send(step.command, withDirectory(step.params, realDirectory, sprites[realDirectory]?.id), 15_000, { document: sprites[realDirectory] }), realDirectory);
+        const simulated = await run(() => {
+          const params = withDirectory(step.params, mockDirectory, sprites[mockDirectory]?.id);
+          engine.requireDocument(step.command, params, sprites[mockDirectory]);
+          return engine.runFor(step.command, params);
+        }, mockDirectory);
         try { expect(simulated).toEqual(real); } catch (error: any) {
           differences.push({ step: index, command: step.command, params: step.params, diff: String(error.message).slice(0, 1500), real, simulated });
         }

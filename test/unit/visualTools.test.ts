@@ -34,7 +34,7 @@ describe("visual tools with in-memory bridge canvas", () => {
         throw new Error(`Unexpected command: ${command}`);
       },
     };
-    const state: any = { setRevision: () => undefined };
+    const state: any = {};
     registerVisualTools(server, dispatcher, state);
   });
 

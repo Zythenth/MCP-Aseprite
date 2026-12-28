@@ -82,7 +82,7 @@ export function registerWorkflowTools(
   const syncState = () => {
     workflowState.setContext(
       stateTracker.getSessionId(),
-      stateTracker.getActiveSprite()?.filename || null,
+      stateTracker.getDocumentId(),
       stateTracker.getRevision()
     );
   };

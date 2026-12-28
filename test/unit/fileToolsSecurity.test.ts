@@ -45,7 +45,6 @@ describe("File MCP Tools Security Seams (registerFileTools)", () => {
     };
 
     const fakeStateTracker: any = {
-      setRevision: () => {},
       getRevision: () => 1,
     };
 

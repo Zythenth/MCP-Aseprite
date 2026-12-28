@@ -29,10 +29,8 @@ function scaledImage(image, scale) {
     const scaled = scaleNearestNeighbor(image.data, image.width, image.height, scale);
     return { width: scaled.width, height: scaled.height, data: scaled.data };
 }
-async function fetchFrame(dispatcher, state, frameNumber) {
+async function fetchFrame(dispatcher, frameNumber) {
     const result = await dispatcher.send("get_canvas", { frameNumber: frameNumber }, 10_000);
-    if (typeof result.revision === "number")
-        state.setRevision(result.revision);
     try {
         return decodeBridgeCanvas(result);
     }
@@ -40,10 +38,8 @@ async function fetchFrame(dispatcher, state, frameNumber) {
         throw new Error(`Frame ${frameNumber} did not return valid canvas data: ${error instanceof Error ? error.message : String(error)}`);
     }
 }
-async function getFrameContext(dispatcher, state) {
+async function getFrameContext(dispatcher) {
     const info = await dispatcher.send("get_sprite_info", {}, 5_000);
-    if (typeof info.revision === "number")
-        state.setRevision(info.revision);
     const frameCount = Array.isArray(info.frames) ? info.frames.length : 0;
     if (frameCount < 1)
         throw new Error("The active sprite has no animation frames.");
@@ -69,8 +65,6 @@ function requireAnimationCapability(state, name) {
 async function fetchAnimationInspection(dispatcher, state) {
     requireAnimationCapability(state, "animationInspection");
     const inspection = await dispatcher.send("inspect_animation", {}, 10_000);
-    if (typeof inspection.revision === "number")
-        state.setRevision(inspection.revision);
     if (!Number.isInteger(inspection.width) || !Number.isInteger(inspection.height)
         || inspection.width < 1 || inspection.height < 1
         || !Array.isArray(inspection.frames) || !Array.isArray(inspection.tags) || !Array.isArray(inspection.layers)) {
@@ -78,12 +72,12 @@ async function fetchAnimationInspection(dispatcher, state) {
     }
     return inspection;
 }
-async function fetchPlaybackFrames(dispatcher, state, frameNumbers) {
+async function fetchPlaybackFrames(dispatcher, frameNumbers) {
     const unique = [...new Set(frameNumbers)];
     const cache = new Map();
     for (let offset = 0; offset < unique.length; offset += 8) {
         const batch = unique.slice(offset, offset + 8);
-        const frames = await Promise.all(batch.map((frameNumber) => fetchFrame(dispatcher, state, frameNumber)));
+        const frames = await Promise.all(batch.map((frameNumber) => fetchFrame(dispatcher, frameNumber)));
         batch.forEach((frameNumber, index) => cache.set(frameNumber, frames[index]));
     }
     return frameNumbers.map((frameNumber) => cache.get(frameNumber));
@@ -191,7 +185,7 @@ export function registerAnimationInspectionTools(server, dispatcher, state, work
             }
             const loop = params.loop ?? playback.loopsContinuously;
             const gif = params.includeGif ? await renderPlaybackGif(dispatcher, playback, scale, loop) : undefined;
-            const frames = await fetchPlaybackFrames(dispatcher, state, playback.frameNumbers);
+            const frames = await fetchPlaybackFrames(dispatcher, playback.frameNumbers);
             const verification = await fetchAnimationInspection(dispatcher, state);
             if (typeof inspection.revision === "number" && verification.revision !== inspection.revision) {
                 throw new Error("The sprite changed while the preview was being rendered; render again for a coherent review.");
@@ -267,7 +261,7 @@ export function registerAnimationInspectionTools(server, dispatcher, state, work
                 throw new Error(`Animation temporal analysis is limited to ${MAX_ANALYSIS_FRAMES} playback frames.`);
             }
             assertAnimationPixelBudget(inspection.width, inspection.height, playback.frameNumbers.length, 1);
-            const frames = await fetchPlaybackFrames(dispatcher, state, playback.frameNumbers);
+            const frames = await fetchPlaybackFrames(dispatcher, playback.frameNumbers);
             const verification = await fetchAnimationInspection(dispatcher, state);
             const effectiveRevision = inspection.revision ?? state.getRevision();
             if (typeof inspection.revision === "number" && verification.revision !== inspection.revision) {
@@ -383,7 +377,7 @@ export function registerAnimationInspectionTools(server, dispatcher, state, work
         scale: z.number().int().min(1).max(16).optional().default(4).describe("Nearest-neighbor preview scale"),
     }, async (params) => {
         try {
-            const context = await getFrameContext(dispatcher, state);
+            const context = await getFrameContext(dispatcher);
             const center = params.frameNumber ?? context.activeFrame;
             if (center > context.frameCount)
                 throw new Error(`frameNumber must be between 1 and ${context.frameCount}.`);
@@ -391,9 +385,9 @@ export function registerAnimationInspectionTools(server, dispatcher, state, work
             const nextNumbers = Array.from({ length: Math.min(params.after ?? 1, context.frameCount - center) }, (_, index) => center + index + 1);
             assertAnimationPixelBudget(context.width, context.height, previousNumbers.length + 1 + nextNumbers.length, params.scale ?? 4);
             const [previous, current, next] = await Promise.all([
-                Promise.all(previousNumbers.map((frame) => fetchFrame(dispatcher, state, frame))),
-                fetchFrame(dispatcher, state, center),
-                Promise.all(nextNumbers.map((frame) => fetchFrame(dispatcher, state, frame))),
+                Promise.all(previousNumbers.map((frame) => fetchFrame(dispatcher, frame))),
+                fetchFrame(dispatcher, center),
+                Promise.all(nextNumbers.map((frame) => fetchFrame(dispatcher, frame))),
             ]);
             const onion = composeOnionSkin(previous, current, next, params.opacity ?? 0.35);
             const scale = params.scale ?? 4;
@@ -418,7 +412,7 @@ export function registerAnimationInspectionTools(server, dispatcher, state, work
         scale: z.number().int().min(1).max(8).optional().default(2),
     }, async (params) => {
         try {
-            const context = await getFrameContext(dispatcher, state);
+            const context = await getFrameContext(dispatcher);
             const from = params.fromFrame ?? 1;
             const to = params.toFrame ?? context.frameCount;
             if (from > to || to > context.frameCount) {
@@ -437,7 +431,7 @@ export function registerAnimationInspectionTools(server, dispatcher, state, work
                 throw new Error(`Rendered filmstrip exceeds the ${MAX_RENDERED_PIXELS.toLocaleString()} pixel safety limit.`);
             }
             const frameNumbers = Array.from({ length: count }, (_, index) => from + index);
-            const frames = await Promise.all(frameNumbers.map((frame) => fetchFrame(dispatcher, state, frame)));
+            const frames = await Promise.all(frameNumbers.map((frame) => fetchFrame(dispatcher, frame)));
             const filmstrip = composeFilmstrip(frames.map((frame) => scaledImage(frame, scale)), columns, gap);
             return imageToolResult(filmstrip, {
                 fromFrame: from,
@@ -461,14 +455,14 @@ export function registerAnimationInspectionTools(server, dispatcher, state, work
         scale: z.number().int().min(1).max(16).optional().default(4),
     }, async (params) => {
         try {
-            const context = await getFrameContext(dispatcher, state);
+            const context = await getFrameContext(dispatcher);
             if (params.frameA > context.frameCount || params.frameB > context.frameCount) {
                 throw new Error(`Frame numbers must be between 1 and ${context.frameCount}.`);
             }
             assertAnimationPixelBudget(context.width, context.height, 2, params.scale ?? 4);
             const [before, after] = await Promise.all([
-                fetchFrame(dispatcher, state, params.frameA),
-                fetchFrame(dispatcher, state, params.frameB),
+                fetchFrame(dispatcher, params.frameA),
+                fetchFrame(dispatcher, params.frameB),
             ]);
             const diff = compareFrames(before, after, params.threshold ?? 0);
             const scale = params.scale ?? 4;

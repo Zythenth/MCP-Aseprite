@@ -88,11 +88,11 @@ describe.skipIf(!hasRealEditor)("connection of the real editor", () => {
 
   it("another program with the token keeps to the rules that it states, on the real disk", async () => {
     editor = await RealEditor.start();
-    await editor.ok("new_sprite", { width: 4, height: 4 });
+    const document = { id: (await editor.ok("new_sprite", { width: 4, height: 4 })).documentId };
     const ask = async (access: object, command: string, params: object): Promise<any> => {
       const program = await RawConnection.open(editor!.port);
       await program.authenticate("client", editor!.token, clientIdentity({ access }));
-      program.send({ id: "raw", command, params });
+      program.send({ id: "raw", command, params, document });
       let answer = await program.next();
       while (answer && answer.id !== "raw") answer = await program.next();
       program.socket.terminate();
@@ -118,15 +118,16 @@ describe.skipIf(!hasRealEditor)("connection of the real editor", () => {
       while (!dispatcher.isConnected() && Date.now() < deadline) await sleep(100);
       const free = { readOnly: false, folders: [editor.workspace] };
       const inside = path.join(editor.workspace, "a.png");
-      await dispatcher.send("new_sprite", { width: 4, height: 4 }, 8000, free);
-      await expect(dispatcher.send("export_png", { outputPath: inside }, 8000)).rejects.toMatchObject({ code: "READ_ONLY" });
-      await expect(dispatcher.send("set_pixel", { x: 0, y: 0, color: "#FF0000FF" }, 8000, { ...free, readOnly: true })).rejects.toMatchObject({ code: "READ_ONLY" });
+      const { documentId: id } = await dispatcher.send<{ documentId: string }>("new_sprite", { width: 4, height: 4 }, 8000, { access: free });
+      const document = { id };
+      await expect(dispatcher.send("export_png", { outputPath: inside }, 8000, { document })).rejects.toMatchObject({ code: "READ_ONLY" });
+      await expect(dispatcher.send("set_pixel", { x: 0, y: 0, color: "#FF0000FF" }, 8000, { access: { ...free, readOnly: true }, document })).rejects.toMatchObject({ code: "READ_ONLY" });
       for (const outputPath of [path.join(editor.home, "a.png"), `${editor.workspace}-other/a.png`, `${editor.workspace}/../a.png`]) {
-        await expect(dispatcher.send("export_png", { outputPath }, 8000, free), outputPath).rejects.toMatchObject({ code: "PATH_NOT_ALLOWED" });
+        await expect(dispatcher.send("export_png", { outputPath }, 8000, { access: free, document }), outputPath).rejects.toMatchObject({ code: "PATH_NOT_ALLOWED" });
       }
       await expect(dispatcher.send("get_sprite_info", {}, 8000)).resolves.toMatchObject({ width: 4 });
-      await dispatcher.send("render_animation_gif", { frameNumbers: [1] }, 8000, { readOnly: true, folders: [] });
-      await dispatcher.send("export_png", { outputPath: inside }, 8000, free);
+      await dispatcher.send("render_animation_gif", { frameNumbers: [1] }, 8000, { access: { readOnly: true, folders: [] } });
+      await dispatcher.send("export_png", { outputPath: inside }, 8000, { access: free, document });
       expect(fs.existsSync(inside)).toBe(true);
     } finally { await daemon.close(); }
   });

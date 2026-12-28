@@ -14,7 +14,6 @@ export function registerApprovalTools(server, dispatcher, stateTracker, approval
                 throw new Error("Aseprite returned an invalid human approval decision.");
             }
             const revision = typeof result.revision === "number" ? result.revision : stateTracker.getRevision();
-            stateTracker.setRevision(revision);
             const receipt = approvalState.record({
                 decision: result.decision,
                 feedback: result.feedback ?? "",

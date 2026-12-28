@@ -1,9 +1,9 @@
 import { z } from "zod";
 import { bridgeToolError, bridgeToolResult } from "./common.js";
-export function registerSelectionTools(server, dispatcher, state) {
+export function registerSelectionTools(server, dispatcher) {
     server.tool("get_selection", "Gets the persistent sprite selection bounds and origin.", {}, async () => {
         try {
-            return bridgeToolResult(await dispatcher.send("get_selection", {}, 5000), state);
+            return bridgeToolResult(await dispatcher.send("get_selection", {}, 5000));
         }
         catch (error) {
             return bridgeToolError(error);
@@ -16,7 +16,7 @@ export function registerSelectionTools(server, dispatcher, state) {
         returnPreview: z.boolean().optional().default(false),
     }, async (params) => {
         try {
-            return bridgeToolResult(await dispatcher.send("set_selection", params, 5000), state, params.returnPreview);
+            return bridgeToolResult(await dispatcher.send("set_selection", params, 5000), params.returnPreview);
         }
         catch (error) {
             return bridgeToolError(error);
@@ -26,7 +26,7 @@ export function registerSelectionTools(server, dispatcher, state) {
         returnPreview: z.boolean().optional().default(false),
     }, async (params) => {
         try {
-            return bridgeToolResult(await dispatcher.send("clear_selection", params, 5000), state, params.returnPreview);
+            return bridgeToolResult(await dispatcher.send("clear_selection", params, 5000), params.returnPreview);
         }
         catch (error) {
             return bridgeToolError(error);
@@ -36,7 +36,7 @@ export function registerSelectionTools(server, dispatcher, state) {
         returnPreview: z.boolean().optional().default(false),
     }, async (params) => {
         try {
-            return bridgeToolResult(await dispatcher.send("invert_selection", params, 5000), state, params.returnPreview);
+            return bridgeToolResult(await dispatcher.send("invert_selection", params, 5000), params.returnPreview);
         }
         catch (error) {
             return bridgeToolError(error);

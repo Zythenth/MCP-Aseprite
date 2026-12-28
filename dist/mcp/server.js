@@ -30,13 +30,15 @@ import { ReviewState } from "./reviewState.js";
 import { AnimationWorkflowState } from "./animationWorkflowState.js";
 import { ApprovalState } from "./approvalState.js";
 import { LivePaintingState } from "./livePaintingState.js";
+import { DocumentSession } from "./documentSession.js";
 import { createPolicyToolRegistrar } from "./toolPolicy.js";
 import { registerMcpResources } from "./resources/index.js";
 import { PIXEL_ART_WORKFLOW_INSTRUCTIONS } from "./instructions.js";
 import { config } from "../config.js";
 import { logger } from "../logger.js";
 export function createMcpServer(dispatcher, stateTracker, options = {}) {
-    const activeDispatcher = dispatcher || new CommandDispatcher();
+    const documents = new DocumentSession(dispatcher || new CommandDispatcher());
+    const activeDispatcher = documents.dispatcher;
     const activeStateTracker = stateTracker || new BridgeState();
     const reviewState = new ReviewState();
     const workflowState = new AnimationWorkflowState(activeStateTracker);
@@ -54,13 +56,13 @@ export function createMcpServer(dispatcher, stateTracker, options = {}) {
         },
         instructions: PIXEL_ART_WORKFLOW_INSTRUCTIONS,
     });
-    const toolRegistrar = createPolicyToolRegistrar(server, readOnly, livePaintingState);
+    const toolRegistrar = createPolicyToolRegistrar(server, readOnly, livePaintingState, documents);
     // Register Core and Specialized Tools
     registerStatusTool(toolRegistrar, activeDispatcher, activeStateTracker);
     if (enabledToolsets.has("visual"))
-        registerVisualTools(toolRegistrar, activeDispatcher, activeStateTracker);
+        registerVisualTools(toolRegistrar, activeDispatcher);
     if (enabledToolsets.has("editing")) {
-        registerEditingTools(toolRegistrar, activeDispatcher, activeStateTracker);
+        registerEditingTools(toolRegistrar, activeDispatcher);
         registerLivePaintingTools(toolRegistrar, activeDispatcher, activeStateTracker, livePaintingState);
     }
     if (enabledToolsets.has("files"))
@@ -72,19 +74,19 @@ export function createMcpServer(dispatcher, stateTracker, options = {}) {
     if (enabledToolsets.has("shapes"))
         registerShapeTools(toolRegistrar, activeDispatcher, activeStateTracker);
     if (enabledToolsets.has("layers"))
-        registerLayerTools(toolRegistrar, activeDispatcher, activeStateTracker);
+        registerLayerTools(toolRegistrar, activeDispatcher);
     if (enabledToolsets.has("frames"))
         registerFrameTools(toolRegistrar, activeDispatcher, activeStateTracker);
     if (enabledToolsets.has("palette"))
-        registerPaletteTools(toolRegistrar, activeDispatcher, activeStateTracker);
+        registerPaletteTools(toolRegistrar, activeDispatcher);
     if (enabledToolsets.has("cels"))
         registerCelTools(toolRegistrar, activeDispatcher, activeStateTracker);
     if (enabledToolsets.has("slices"))
-        registerSliceTools(toolRegistrar, activeDispatcher, activeStateTracker);
+        registerSliceTools(toolRegistrar, activeDispatcher);
     if (enabledToolsets.has("selection"))
-        registerSelectionTools(toolRegistrar, activeDispatcher, activeStateTracker);
+        registerSelectionTools(toolRegistrar, activeDispatcher);
     if (enabledToolsets.has("tiles"))
-        registerTileTools(toolRegistrar, activeDispatcher, activeStateTracker);
+        registerTileTools(toolRegistrar, activeDispatcher);
     if (enabledToolsets.has("animation")) {
         registerAnimationInspectionTools(toolRegistrar, activeDispatcher, activeStateTracker, workflowState);
         registerBatchTools(toolRegistrar, activeDispatcher, activeStateTracker);

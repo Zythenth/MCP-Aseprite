@@ -22,8 +22,6 @@ export function registerReviewTools(server, dispatcher, state, reviews) {
                 frameNumber: params.frameNumber,
                 layerName: params.layerName,
             }, 10_000);
-            if (typeof result.revision === "number")
-                state.setRevision(result.revision);
             const checkpoint = reviews.addCheckpoint({
                 label: params.label,
                 sessionId,
@@ -62,8 +60,6 @@ export function registerReviewTools(server, dispatcher, state, reviews) {
                 frameNumber: checkpoint.frameNumber,
                 layerName: checkpoint.layerName,
             }, 10_000);
-            if (typeof result.revision === "number")
-                state.setRevision(result.revision);
             const diff = compareFrames(checkpoint.image, decodeBridgeCanvas(result), params.threshold ?? 0);
             const encoded = encodeRgbaToPngBase64(diff.data, diff.width, diff.height);
             return { content: [

@@ -19,14 +19,12 @@ import { hexColor } from "../parameters.js";
 
 async function fetchCanvas(
   dispatcher: CommandDispatcher,
-  state: BridgeState,
   params: { frameNumber?: number; layerName?: string }
 ) {
   const result = await dispatcher.send<any>("get_canvas", {
     frameNumber: params.frameNumber,
     layerName: params.layerName,
   }, 10_000);
-  if (typeof result.revision === "number") state.setRevision(result.revision);
   return { image: decodeBridgeCanvas(result), revision: result.revision, frameNumber: result.frameNumber };
 }
 
@@ -46,7 +44,7 @@ export function registerPixelArtTools(
     },
     async (params) => {
       try {
-        const canvas = await fetchCanvas(dispatcher, state, params);
+        const canvas = await fetchCanvas(dispatcher, params);
         const report = lintPixelArt(canvas.image, params.maxFindings ?? 200);
         const sessionId = state.getSessionId();
         const waiverResult = reviews && sessionId
@@ -91,7 +89,7 @@ export function registerPixelArtTools(
     },
     async (params) => {
       try {
-        const canvas = await fetchCanvas(dispatcher, state, params);
+        const canvas = await fetchCanvas(dispatcher, params);
         const analysis = analyzeImagePalette(canvas.image, params.nearDuplicateThreshold ?? 3);
         return {
           content: [{ type: "text" as const, text: JSON.stringify({
@@ -213,7 +211,7 @@ export function registerPixelArtTools(
         return bridgeToolResult({
           ...result,
           dither: { matrixSize: params.matrixSize ?? 4, amount: params.amount ?? 0.5, region: params.region },
-        }, state, params.returnPreview ?? true);
+        }, params.returnPreview ?? true);
       } catch (error) {
         return bridgeToolError(error);
       }

@@ -105,7 +105,7 @@ describe("Extended structural sprite tools", () => {
   it("returns structured incremental changes without a false journal gap", () => {
     const base = engine.revision;
     engine.executeCommand("create_slice", { name: "slice", bounds: { x: 0, y: 0, width: 2, height: 2 } });
-    const diff = engine.executeCommand("get_changes_since", { sinceRevision: base, sessionId: engine.sessionId });
+    const diff = engine.executeCommand("get_changes_since", { documentId: engine.documentId, sinceRevision: base, sessionId: engine.sessionId });
     expect(diff.gap).toBe(false);
     expect(diff.resyncRequired).toBe(false);
     expect(diff.changes).toHaveLength(1);

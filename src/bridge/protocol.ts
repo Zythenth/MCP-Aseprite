@@ -28,11 +28,24 @@ export enum BridgeErrorCode {
   TIMEOUT = "TIMEOUT",
   DISCONNECTED = "DISCONNECTED",
   UNKNOWN_COMMAND = "UNKNOWN_COMMAND",
+  DOCUMENT_REQUIRED = "DOCUMENT_REQUIRED",
+  DOCUMENT_NOT_ACTIVE = "DOCUMENT_NOT_ACTIVE",
+  DOCUMENT_CLOSED = "DOCUMENT_CLOSED",
+  REVISION_CHANGED = "REVISION_CHANGED",
   READ_ONLY = "READ_ONLY",
   PATH_NOT_ALLOWED = "PATH_NOT_ALLOWED",
   CONFIRMATION_REQUIRED = "CONFIRMATION_REQUIRED",
   CANNOT_DELETE_LAST_LAYER = "CANNOT_DELETE_LAST_LAYER",
   CANNOT_DELETE_LAST_FRAME = "CANNOT_DELETE_LAST_FRAME",
+}
+
+/** A sprite and the revision of it that a command was written for. */
+export interface BridgeDocumentRef {
+  id: string;
+  revision?: number;
+  /** Layer and frame for a command that does not name them. The active ones when absent. */
+  layer?: string;
+  frame?: number;
 }
 
 export interface BridgeRequestMessage {
@@ -42,6 +55,8 @@ export interface BridgeRequestMessage {
   timeoutMs?: number;
   /** Added by the daemon, never by a client: the bridge checks the same rules again. */
   access?: { readOnly: boolean; folders: string[] };
+  /** Commands that change something are refused without it. See needsDocument. */
+  document?: BridgeDocumentRef;
 }
 
 export interface BridgeResponseError {
@@ -63,18 +78,25 @@ export type BridgeEventType =
   | "frame_changed"
   | "layer_changed";
 
+/** What the editor tells about the active sprite. */
+export interface ActiveSpriteMetadata {
+  filename: string;
+  width: number;
+  height: number;
+  colorMode: string;
+  layersCount: number;
+  framesCount: number;
+  activeLayer: string;
+  activeFrame: number;
+}
+
+/** Every event tells the whole situation; its name only says what is new. */
 export interface BridgeEventData {
+  documentId?: string | null;
   revision?: number;
   sessionId?: string;
-  reason?: string;
   fromUndo?: boolean;
-  activeFrame?: number;
-  activeLayer?: string;
-  activeSprite?: {
-    filename: string;
-    width: number;
-    height: number;
-  };
+  activeSprite?: ActiveSpriteMetadata | null;
   [key: string]: unknown;
 }
 
@@ -178,6 +200,13 @@ export function isBridgeResponseMessage(msg: unknown): msg is BridgeResponseMess
   );
 }
 
+function isDocumentRef(value: unknown): value is BridgeDocumentRef {
+  if (typeof value !== "object" || value === null) return false;
+  const { id, revision, layer, frame } = value as Record<string, unknown>;
+  return typeof id === "string" && id.length <= 64 && (layer === undefined || typeof layer === "string")
+    && [revision, frame].every((number) => number === undefined || Number.isSafeInteger(number));
+}
+
 export function isBridgeRequestMessage(msg: unknown): msg is BridgeRequestMessage {
   if (typeof msg !== "object" || msg === null || Array.isArray(msg)) return false;
   const request = msg as Record<string, unknown>;
@@ -192,7 +221,8 @@ export function isBridgeRequestMessage(msg: unknown): msg is BridgeRequestMessag
     request.params !== null &&
     !Array.isArray(request.params) &&
     (request.timeoutMs === undefined ||
-      (Number.isSafeInteger(request.timeoutMs) && (request.timeoutMs as number) > 0))
+      (Number.isSafeInteger(request.timeoutMs) && (request.timeoutMs as number) > 0)) &&
+    (request.document === undefined || isDocumentRef(request.document))
   );
 }
 
@@ -228,6 +258,9 @@ export interface BridgeBounds {
 
 export interface BridgeStatusResult {
   connected: boolean;
+  /** Of the active sprite. Null when none is active. */
+  documentId: string | null;
+  openDocuments?: Array<{ documentId: string; filename: string; isModified: boolean; isActive: boolean }>;
   hasActiveSprite: boolean;
   filename: string;
   width: number;

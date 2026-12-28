@@ -17,7 +17,7 @@ export function registerShapeTools(server, dispatcher, stateTracker) {
     }, async (params) => {
         try {
             const res = await dispatcher.send("draw_line", params, 10000);
-            return bridgeToolResult(res, stateTracker, params.returnPreview ?? false);
+            return bridgeToolResult(res, params.returnPreview ?? false);
         }
         catch (err) {
             return bridgeToolError(err);
@@ -38,7 +38,7 @@ export function registerShapeTools(server, dispatcher, stateTracker) {
     }, async (params) => {
         try {
             const res = await dispatcher.send("draw_rectangle", params, 10000);
-            return bridgeToolResult(res, stateTracker, params.returnPreview ?? false);
+            return bridgeToolResult(res, params.returnPreview ?? false);
         }
         catch (err) {
             return bridgeToolError(err);
@@ -59,7 +59,7 @@ export function registerShapeTools(server, dispatcher, stateTracker) {
     }, async (params) => {
         try {
             const res = await dispatcher.send("draw_ellipse", params, 10000);
-            return bridgeToolResult(res, stateTracker, params.returnPreview ?? false);
+            return bridgeToolResult(res, params.returnPreview ?? false);
         }
         catch (err) {
             return bridgeToolError(err);
@@ -78,7 +78,7 @@ export function registerShapeTools(server, dispatcher, stateTracker) {
     }, async (params) => {
         try {
             const res = await dispatcher.send("flood_fill", params, 15000);
-            return bridgeToolResult(res, stateTracker, params.returnPreview ?? false);
+            return bridgeToolResult(res, params.returnPreview ?? false);
         }
         catch (err) {
             return bridgeToolError(err);
@@ -95,7 +95,7 @@ export function registerShapeTools(server, dispatcher, stateTracker) {
     }, async (params) => {
         try {
             const res = await dispatcher.send("replace_color", params, 15000);
-            return bridgeToolResult(res, stateTracker, params.returnPreview ?? false);
+            return bridgeToolResult(res, params.returnPreview ?? false);
         }
         catch (err) {
             return bridgeToolError(err);
@@ -103,12 +103,11 @@ export function registerShapeTools(server, dispatcher, stateTracker) {
     });
     // 6. get_changes_since
     server.tool("get_changes_since", "Differential inspection: returns modified regions and pixel deltas since a specified revision number, avoiding re-reading the entire canvas.", {
+        documentId: z.string().max(64).optional().describe("Sprite that the revision is of. Default: the one of the last answer"),
         sinceRevision: z.number().int().nonnegative().describe("Base revision to diff against"),
     }, async (params) => {
         try {
             const res = await dispatcher.send("get_changes_since", { ...params, sessionId: stateTracker.getSessionId() }, 10000);
-            if (typeof res.currentRevision === "number")
-                stateTracker.setRevision(res.currentRevision);
             if (res.resyncRequired === false &&
                 res.gap === false &&
                 res.fullRefreshRequired !== true &&

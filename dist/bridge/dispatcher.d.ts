@@ -19,7 +19,7 @@ export declare class CommandDispatcher extends EventEmitter {
     setActiveSocket(socket: WebSocket | null): void;
     isConnected(): boolean;
     generateId(): string;
-    send<T = unknown>(command: string, params?: Record<string, unknown>, timeoutMs?: number, access?: BridgeRequestMessage["access"]): Promise<T>;
+    send<T = unknown>(command: string, params?: Record<string, unknown>, timeoutMs?: number, { access, document }?: Pick<BridgeRequestMessage, "access" | "document">): Promise<T>;
     handleIncomingMessage(raw: string): void;
     private handleResponse;
     private handleEvent;
