@@ -358,7 +358,8 @@ export const MAX_REGISTERED_TEMPORAL_ANALYSES = 32;
 export class AnimationWorkflowState {
   private activeWorkflow: AnimationWorkflowData | null = null;
   private currentSessionId: string | null = null;
-  private currentSpriteIdentifier: string | null = null;
+  /** The sprite that everything here is about, whatever name its file gets. */
+  private currentDocumentId: string | null = null;
   private currentRevision: number = 1;
   private registeredPreviews = new Map<string, PreviewEvidence>();
   private loadedReferences = new Map<string, LoadedReferenceEvidence>();
@@ -372,8 +373,7 @@ export class AnimationWorkflowState {
 
   public attachToStateTracker(stateTracker: BridgeState): void {
     this.currentSessionId = stateTracker.getSessionId();
-    const activeSprite = stateTracker.getActiveSprite();
-    this.currentSpriteIdentifier = activeSprite?.filename || null;
+    this.currentDocumentId = stateTracker.getDocumentId();
     this.currentRevision = stateTracker.getRevision();
 
     stateTracker.on("connection_change", (data: { connected: boolean }) => {
@@ -393,8 +393,7 @@ export class AnimationWorkflowState {
     stateTracker.on("sprite_change", () => {
       // Invalidate even if filename matches
       this.clearWorkflow("Sprite changed");
-      const activeSprite = stateTracker.getActiveSprite();
-      this.currentSpriteIdentifier = activeSprite?.filename || null;
+      this.currentDocumentId = stateTracker.getDocumentId();
     });
 
     stateTracker.on("revision_change", (data: { revision: number }) => {
@@ -406,15 +405,15 @@ export class AnimationWorkflowState {
     });
   }
 
-  public setContext(sessionId: string | null, spriteIdentifier: string | null, revision: number): void {
+  public setContext(sessionId: string | null, documentId: string | null, revision: number): void {
     if (this.currentSessionId && sessionId && this.currentSessionId !== sessionId) {
       this.clearWorkflow("Session changed");
     }
-    if (this.currentSpriteIdentifier && spriteIdentifier && this.currentSpriteIdentifier !== spriteIdentifier) {
+    if (this.currentDocumentId && documentId && this.currentDocumentId !== documentId) {
       this.clearWorkflow("Sprite changed");
     }
     this.currentSessionId = sessionId;
-    this.currentSpriteIdentifier = spriteIdentifier;
+    this.currentDocumentId = documentId;
     this.currentRevision = revision;
   }
 
@@ -424,10 +423,6 @@ export class AnimationWorkflowState {
 
   public getSessionId(): string | null {
     return this.currentSessionId;
-  }
-
-  public getSpriteIdentifier(): string | null {
-    return this.currentSpriteIdentifier;
   }
 
   public clearWorkflow(_reason?: string): void {

@@ -109,7 +109,7 @@ describe("Animation Workflow State and Tools - Full Contract Verification", () =
       capabilities: { animationBatch: true, animationGif: true, animationInspection: true },
     });
     stateTracker.setConnected(true, "127.0.0.1");
-    stateTracker.updateActiveSprite({
+    stateTracker.setDocument("document-1", 1, {
       filename: "C:/sprites/hero.aseprite",
       width: 32,
       height: 48,
@@ -193,7 +193,7 @@ describe("Animation Workflow State and Tools - Full Contract Verification", () =
       expect(workflowState.getWorkflow()).not.toBeNull();
 
       // Trigger sprite_change event with same filename
-      stateTracker.updateActiveSprite({
+      stateTracker.setDocument("document-2", 1, {
         filename: "C:/sprites/hero.aseprite",
         width: 32,
         height: 48,
@@ -617,7 +617,7 @@ describe("Animation Workflow State and Tools - Full Contract Verification", () =
       expect(gate.gates.qaApproved.passed).toBe(true);
 
       // Revision increments in Aseprite
-      stateTracker.setRevision(2);
+      stateTracker.setDocument(stateTracker.getDocumentId(), 2);
 
       const staleGate = workflowState.validateCompletion();
       expect(staleGate.isComplete).toBe(false);
@@ -691,7 +691,7 @@ describe("Animation Workflow State and Tools - Full Contract Verification", () =
           qa: { reviewerId: "qa_agent", authorId: "author_agent", revision: 1, result: "aprovado" },
         });
 
-        stateTracker.setRevision(2);
+        stateTracker.setDocument(stateTracker.getDocumentId(), 2);
         const beforeBlocked = commands.length;
         const blocked = await exportAnimation({
           format: "png",
@@ -904,7 +904,7 @@ describe("Animation Workflow State and Tools - Full Contract Verification", () =
       workflowState.registerLoadedReference(validReferenceEvidence);
       expect(workflowState.getLoadedReferences().length).toBe(1);
 
-      stateTracker.updateActiveSprite({
+      stateTracker.setDocument("document-3", 1, {
         filename: "C:/sprites/different_hero.aseprite",
         width: 32,
         height: 48,

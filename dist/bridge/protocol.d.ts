@@ -20,11 +20,23 @@ export declare enum BridgeErrorCode {
     TIMEOUT = "TIMEOUT",
     DISCONNECTED = "DISCONNECTED",
     UNKNOWN_COMMAND = "UNKNOWN_COMMAND",
+    DOCUMENT_REQUIRED = "DOCUMENT_REQUIRED",
+    DOCUMENT_NOT_ACTIVE = "DOCUMENT_NOT_ACTIVE",
+    DOCUMENT_CLOSED = "DOCUMENT_CLOSED",
+    REVISION_CHANGED = "REVISION_CHANGED",
     READ_ONLY = "READ_ONLY",
     PATH_NOT_ALLOWED = "PATH_NOT_ALLOWED",
     CONFIRMATION_REQUIRED = "CONFIRMATION_REQUIRED",
     CANNOT_DELETE_LAST_LAYER = "CANNOT_DELETE_LAST_LAYER",
     CANNOT_DELETE_LAST_FRAME = "CANNOT_DELETE_LAST_FRAME"
+}
+/** A sprite and the revision of it that a command was written for. */
+export interface BridgeDocumentRef {
+    id: string;
+    revision?: number;
+    /** Layer and frame for a command that does not name them. The active ones when absent. */
+    layer?: string;
+    frame?: number;
 }
 export interface BridgeRequestMessage {
     id: string;
@@ -36,6 +48,8 @@ export interface BridgeRequestMessage {
         readOnly: boolean;
         folders: string[];
     };
+    /** Commands that change something are refused without it. See needsDocument. */
+    document?: BridgeDocumentRef;
 }
 export interface BridgeResponseError {
     code: string;
@@ -49,18 +63,24 @@ export interface BridgeResponseMessage<T = unknown> {
     error?: BridgeResponseError;
 }
 export type BridgeEventType = "revision_changed" | "sprite_switched" | "frame_changed" | "layer_changed";
+/** What the editor tells about the active sprite. */
+export interface ActiveSpriteMetadata {
+    filename: string;
+    width: number;
+    height: number;
+    colorMode: string;
+    layersCount: number;
+    framesCount: number;
+    activeLayer: string;
+    activeFrame: number;
+}
+/** Every event tells the whole situation; its name only says what is new. */
 export interface BridgeEventData {
+    documentId?: string | null;
     revision?: number;
     sessionId?: string;
-    reason?: string;
     fromUndo?: boolean;
-    activeFrame?: number;
-    activeLayer?: string;
-    activeSprite?: {
-        filename: string;
-        width: number;
-        height: number;
-    };
+    activeSprite?: ActiveSpriteMetadata | null;
     [key: string]: unknown;
 }
 /** "bridge" is the Aseprite extension, which runs commands; "client" is an MCP server, which sends them. */
@@ -160,6 +180,14 @@ export interface BridgeBounds {
 }
 export interface BridgeStatusResult {
     connected: boolean;
+    /** Of the active sprite. Null when none is active. */
+    documentId: string | null;
+    openDocuments?: Array<{
+        documentId: string;
+        filename: string;
+        isModified: boolean;
+        isActive: boolean;
+    }>;
     hasActiveSprite: boolean;
     filename: string;
     width: number;

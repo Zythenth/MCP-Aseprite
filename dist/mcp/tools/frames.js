@@ -32,7 +32,7 @@ export function registerFrameTools(server, dispatcher, stateTracker) {
     }, async (params) => {
         try {
             const res = await dispatcher.send("create_frame", params, 5000);
-            return bridgeToolResult(res, stateTracker, params.returnPreview);
+            return bridgeToolResult(res, params.returnPreview);
         }
         catch (err) {
             return bridgeToolError(err);
@@ -45,7 +45,7 @@ export function registerFrameTools(server, dispatcher, stateTracker) {
     }, async (params) => {
         try {
             const res = await dispatcher.send("duplicate_frame", params, 5000);
-            return bridgeToolResult(res, stateTracker, params.returnPreview);
+            return bridgeToolResult(res, params.returnPreview);
         }
         catch (err) {
             return bridgeToolError(err);
@@ -61,7 +61,7 @@ export function registerFrameTools(server, dispatcher, stateTracker) {
             return confirmationError("delete_frame");
         try {
             const res = await dispatcher.send("delete_frame", params, 5000);
-            return bridgeToolResult(res, stateTracker, params.returnPreview);
+            return bridgeToolResult(res, params.returnPreview);
         }
         catch (err) {
             return bridgeToolError(err);
@@ -75,7 +75,7 @@ export function registerFrameTools(server, dispatcher, stateTracker) {
     }, async (params) => {
         try {
             const res = await dispatcher.send("set_frame_duration", params, 5000);
-            return bridgeToolResult(res, stateTracker, params.returnPreview);
+            return bridgeToolResult(res, params.returnPreview);
         }
         catch (err) {
             return bridgeToolError(err);
@@ -93,7 +93,7 @@ export function registerFrameTools(server, dispatcher, stateTracker) {
     }, async (params) => {
         try {
             const res = await dispatcher.send("create_tag", params, 5000);
-            return bridgeToolResult(res, stateTracker, params.returnPreview);
+            return bridgeToolResult(res, params.returnPreview);
         }
         catch (err) {
             return bridgeToolError(err);
@@ -116,7 +116,7 @@ export function registerFrameTools(server, dispatcher, stateTracker) {
     }, async (params) => {
         try {
             requireBridgeCapability(stateTracker, "timelineEditing");
-            return bridgeToolResult(await dispatcher.send("move_frame", params, 15000), stateTracker, params.returnPreview);
+            return bridgeToolResult(await dispatcher.send("move_frame", params, 15000), params.returnPreview);
         }
         catch (error) {
             return bridgeToolError(error);
@@ -145,7 +145,7 @@ export function registerFrameTools(server, dispatcher, stateTracker) {
                 throw new Error("Range mode requires all of 'fromFrame', 'toFrame', and 'durationMs'.");
             }
             requireBridgeCapability(stateTracker, "timelineEditing");
-            return bridgeToolResult(await dispatcher.send("set_frame_durations", params, 10000), stateTracker, params.returnPreview);
+            return bridgeToolResult(await dispatcher.send("set_frame_durations", params, 10000), params.returnPreview);
         }
         catch (error) {
             return bridgeToolError(error);
@@ -163,7 +163,7 @@ export function registerFrameTools(server, dispatcher, stateTracker) {
     }, async (params) => {
         try {
             requireBridgeCapability(stateTracker, "timelineEditing");
-            return bridgeToolResult(await dispatcher.send("update_tag", params, 10000), stateTracker, params.returnPreview);
+            return bridgeToolResult(await dispatcher.send("update_tag", params, 10000), params.returnPreview);
         }
         catch (error) {
             return bridgeToolError(error);
@@ -178,7 +178,7 @@ export function registerFrameTools(server, dispatcher, stateTracker) {
             return confirmationError("delete_tag");
         try {
             requireBridgeCapability(stateTracker, "timelineEditing");
-            return bridgeToolResult(await dispatcher.send("delete_tag", params, 10000), stateTracker, params.returnPreview);
+            return bridgeToolResult(await dispatcher.send("delete_tag", params, 10000), params.returnPreview);
         }
         catch (error) {
             return bridgeToolError(error);

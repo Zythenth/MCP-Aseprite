@@ -20,8 +20,9 @@ Observar -> analisar -> editar -> inspecionar novamente -> corrigir
 - **Inspeção visual rica**: previews em PNG com escala nearest-neighbor, réguas de coordenadas e grades customizáveis.
 - **Leitura precisa de pixels**: formatos hexadecimal (`#RRGGBBAA`), RGBA, indexado e compacto otimizado para economia de tokens.
 - **Edição em lote e Undo atômico**: operações em lote agrupadas em uma única entrada de histórico de Undo.
-- **138 ferramentas MCP tipadas**: pixels, formas, referências locais, arquivos, camadas/grupos, frames/tags, cels, slices, seleções, tilesets/tilemaps, preview animado, revisão visual, análise de pixel art, tween, smear, aprovação humana, pintura ao vivo, ações direcionais e exportação para engines.
+- **139 ferramentas MCP tipadas**: pixels, formas, referências locais, arquivos, camadas/grupos, frames/tags, cels, slices, seleções, tilesets/tilemaps, preview animado, revisão visual, análise de pixel art, tween, smear, aprovação humana, pintura ao vivo, ações direcionais e exportação para engines.
 - **Estrutura nativa do Aseprite**: cels vinculados, grupos aninhados, pivôs/nine-patch, blend modes, merge/flatten e exportação avançada por tag, intervalo e camada.
+- **Cada mudança no sprite certo**: toda resposta diz de qual sprite aberto ela fala (`documentId`) e em qual versão (`revision`). Se você troca de aba, fecha o arquivo ou pinta algo no meio do caminho, a ferramenta seguinte é recusada sem alterar nada, até o agente olhar de novo. Clicar em outra camada ou em outro frame não atrapalha: a pintura continua onde o agente viu, e a resposta diz a camada e o frame.
 - **Ciclo visual incremental**: preview opcional após mutações, filmstrip, onion skin, comparação exata entre frames, checkpoints e histórico de alterações por revisão.
 - **Qualidade de pixel art**: lint heurístico, CIEDE2000, análise de paleta, rampas com hue shift e dithering Bayer determinístico.
 - **Segurança de arquivos**: contenção estrita de caminhos (`ASEPRITE_ALLOWED_PATHS`), política no-clobber por padrão (`overwrite: true` explícito) e validação de arquivo esperado no salvamento.
@@ -316,7 +317,7 @@ No Windows via PowerShell:
 
 ## Resumo das Ferramentas MCP
 
-O conjunto completo contém **138 ferramentas únicas**. Para reduzir o contexto enviado ao modelo, exponha somente os toolsets necessários.
+O conjunto completo contém **139 ferramentas únicas**. Para reduzir o contexto enviado ao modelo, exponha somente os toolsets necessários.
 
 ### Convenções dos parâmetros
 
@@ -326,6 +327,7 @@ O conjunto completo contém **138 ferramentas únicas**. Para reduzir o contexto
 - Em sprites indexados e em tons de cinza, uma cor que o sprite não pode guardar vira a mais próxima, e a resposta traz a troca em `approximatedColors`. Um sprite indexado novo começa com o índice 0 transparente e 32 cores.
 
 ### Inspeção Visual e Leitura
+- `select_document`: volta para outro sprite aberto, pelo `documentId`. `aseprite_status` lista os abertos em `openDocuments`.
 - `aseprite_status`: Estado da conexão, arquivo ativo, tamanho do canvas, camada e frame selecionados e revisão atual.
 - `get_sprite_info`: Estrutura hierárquica de camadas, frames, opacidades e blend modes.
 - `inspect_sprite`: Preview PNG combinado com matriz de dados de pixels.
@@ -441,6 +443,12 @@ Ferramentas destrutivas exigem `confirm: true`; gravações em caminho existente
 - Se receber `Access denied: path is outside allowed roots`, `No folder is allowed yet` ou `PATH_NOT_ALLOWED`, adicione o diretório do arquivo à variável `ASEPRITE_ALLOWED_PATHS`.
 - Certifique-se de que os caminhos em `ASEPRITE_ALLOWED_PATHS` sejam absolutos e usem `;` como separador no Windows.
 - Para usar caminhos relativos, defina `ASEPRITE_PROJECT_ROOT` dentro de uma das raízes autorizadas.
+
+### A ferramenta responde que nada foi feito
+- `REVISION_CHANGED`: o sprite mudou depois da última leitura, por você ou por outro cliente. O agente precisa olhar de novo antes de alterar.
+- `DOCUMENT_NOT_ACTIVE`: outra aba está ativa. Volte para o sprite, ou peça ao agente para usar `select_document`.
+- `DOCUMENT_CLOSED`: o sprite foi fechado. O mesmo arquivo, aberto de novo, conta como outro sprite.
+- `DOCUMENT_REQUIRED`: o agente tentou alterar antes de olhar qualquer sprite nesta conversa.
 
 ### Arquivo já existe e não é salvo
 - Por padrão, o servidor adota a política no-clobber. Ao salvar em um arquivo existente via `save_sprite_as` ou exportar via `export_png`, inclua `"overwrite": true` nos argumentos da ferramenta.

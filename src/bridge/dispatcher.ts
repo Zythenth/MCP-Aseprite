@@ -66,7 +66,7 @@ export class CommandDispatcher extends EventEmitter {
     command: string,
     params: Record<string, unknown> = {},
     timeoutMs: number = DEFAULT_COMMAND_TIMEOUT_MS,
-    access?: BridgeRequestMessage["access"]
+    { access, document }: Pick<BridgeRequestMessage, "access" | "document"> = {}
   ): Promise<T> {
     if (!this.isConnected()) {
       throw new BridgeError(
@@ -90,7 +90,7 @@ export class CommandDispatcher extends EventEmitter {
     }
 
     const id = this.generateId();
-    const requestMessage: BridgeRequestMessage = { id, command, params, timeoutMs, ...(access ? { access } : {}) };
+    const requestMessage: BridgeRequestMessage = { id, command, params, timeoutMs, access, document };
     const serialized = JSON.stringify(requestMessage);
     const payloadBytes = Buffer.byteLength(serialized, "utf-8");
 

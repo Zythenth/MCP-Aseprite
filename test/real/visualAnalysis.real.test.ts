@@ -94,9 +94,10 @@ describe.skipIf(!hasRealEditor)("visual analysis of art drawn in the real editor
     await load("large", Array.from({ length: 24 }, (_, frame) => enlarge(sentry(frame))));
     let running = true;
     const analysis = editor.call("analyze_animation_temporal", { tagName: "cycle" }).finally(() => { running = false; });
-    const waits: number[] = [];
-    while (running) waits.push((await editor.call("aseprite_status")).ms);
+    let answers = 0;
+    while (running) { await editor.call("aseprite_status"); answers++; }
     expect(accusations((await analysis).json)).toEqual([]);
-    expect(Math.max(...waits)).toBeLessThan(2_000);
+    // Counted, not timed, because a busy computer delays every answer. A blocked server gives none until the end.
+    expect(answers).toBeGreaterThanOrEqual(20);
   });
 });

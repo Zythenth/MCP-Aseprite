@@ -48,14 +48,12 @@ async function insertDuplicatedFrame(dispatcher, sourceFrame, insertAt, duration
     }
     await dispatcher.send("set_frame_duration", { frameNumber: insertAt, durationMs }, 10_000);
 }
-async function writeGeneratedGrid(dispatcher, state, frameNumber, layer, grid) {
-    const result = await dispatcher.send("set_pixels", {
+async function writeGeneratedGrid(dispatcher, frameNumber, layer, grid) {
+    await dispatcher.send("set_pixels", {
         frameNumber,
         pixels: toPixels(grid),
         ...selectors(layer),
     }, 30_000);
-    if (typeof result.revision === "number")
-        state.setRevision(result.revision);
 }
 export function registerPixelMotionTools(server, dispatcher, state) {
     const layerSchema = {
@@ -81,7 +79,7 @@ export function registerPixelMotionTools(server, dispatcher, state) {
                 const frameNumber = params.fromFrame + index;
                 const tween = buildClusterTween(source, target, index / (params.inBetweenFrames + 1), params.easing);
                 await insertDuplicatedFrame(dispatcher, params.fromFrame, frameNumber, params.durationMs);
-                await writeGeneratedGrid(dispatcher, state, frameNumber, layer, tween.grid);
+                await writeGeneratedGrid(dispatcher, frameNumber, layer, tween.grid);
                 generated.push({ frameNumber, movedClusters: tween.movedClusters, unmatchedClusters: tween.unmatchedClusters });
             }
             return { content: [{ type: "text", text: JSON.stringify({
@@ -114,7 +112,7 @@ export function registerPixelMotionTools(server, dispatcher, state) {
             const smear = buildSmearFrame(source, target, params.stretch);
             const frameNumber = params.fromFrame + 1;
             await insertDuplicatedFrame(dispatcher, params.fromFrame, frameNumber, params.durationMs);
-            await writeGeneratedGrid(dispatcher, state, frameNumber, layer, smear.grid);
+            await writeGeneratedGrid(dispatcher, frameNumber, layer, smear.grid);
             return { content: [{ type: "text", text: JSON.stringify({
                             success: true,
                             frameNumber,

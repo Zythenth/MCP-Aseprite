@@ -39,7 +39,8 @@ describe("access rules enforced by the daemon", () => {
     let count = 0;
     return async (command, params = {}, extra = {}) => {
       const id = `raw_${++count}`;
-      connection.send({ id, command, params, ...extra });
+      const { documentId } = bridge.engine;
+      connection.send({ id, command, params, document: { id: documentId }, ...extra });
       for (;;) {
         const answer = await connection.next();
         if (answer === null || answer.id === id) return answer;

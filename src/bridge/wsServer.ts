@@ -581,7 +581,7 @@ export class BridgeWebSocketServer {
     }
 
     void this.dispatcher
-      .send(request.command, request.params, request.timeoutMs, access)
+      .send(request.command, request.params, request.timeoutMs, { access, document: request.document })
       .then((result) => {
         this.sendPeerResponse(socket, { id: request.id, success: true, result });
       })

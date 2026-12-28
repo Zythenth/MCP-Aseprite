@@ -50,7 +50,6 @@ describe("reference discovery, loading, and project saving", () => {
       },
     };
     registerFileTools(server, dispatcher, {
-      setRevision: () => {},
       getRevision: () => 1,
       getCapabilities: () => ({ referenceImageDecode: true }),
     } as any);

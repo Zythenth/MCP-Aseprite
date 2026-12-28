@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { bridgeToolError, bridgeToolResult } from "./common.js";
 import { hexColor } from "../parameters.js";
-export function registerPaletteTools(server, dispatcher, stateTracker) {
+export function registerPaletteTools(server, dispatcher) {
     // get_palette
     server.tool("get_palette", "Retrieves all colors in the active sprite's color palette with index, RGBA, and HEX values.", {}, async () => {
         try {
@@ -20,7 +20,7 @@ export function registerPaletteTools(server, dispatcher, stateTracker) {
     }, async (params) => {
         try {
             const res = await dispatcher.send("set_palette_color", params, 5000);
-            return bridgeToolResult(res, stateTracker, params.returnPreview);
+            return bridgeToolResult(res, params.returnPreview);
         }
         catch (error) {
             return bridgeToolError(error);

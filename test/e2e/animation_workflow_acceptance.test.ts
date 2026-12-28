@@ -68,7 +68,7 @@ describe("Animation workflow E2E acceptance", () => {
       },
     });
     state.setConnected(true, "127.0.0.1");
-    state.updateActiveSprite({
+    state.setDocument("document-1", 1, {
       filename: path.join(root, "hero.aseprite"),
       width: 2,
       height: 1,
@@ -120,6 +120,7 @@ describe("Animation workflow E2E acceptance", () => {
         if (command === "get_canvas") return { success: true, pngBase64: framePng, revision };
         if (command === "batch_animation_edits") {
           revision += 1;
+          state.setDocument("document-1", revision);
           return {
             success: true,
             changed: true,

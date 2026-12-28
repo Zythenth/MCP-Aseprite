@@ -301,17 +301,17 @@ export declare const MAX_REGISTERED_TEMPORAL_ANALYSES = 32;
 export declare class AnimationWorkflowState {
     private activeWorkflow;
     private currentSessionId;
-    private currentSpriteIdentifier;
+    /** The sprite that everything here is about, whatever name its file gets. */
+    private currentDocumentId;
     private currentRevision;
     private registeredPreviews;
     private loadedReferences;
     private registeredTemporalAnalyses;
     constructor(stateTracker?: BridgeState);
     attachToStateTracker(stateTracker: BridgeState): void;
-    setContext(sessionId: string | null, spriteIdentifier: string | null, revision: number): void;
+    setContext(sessionId: string | null, documentId: string | null, revision: number): void;
     getRevision(): number;
     getSessionId(): string | null;
-    getSpriteIdentifier(): string | null;
     clearWorkflow(_reason?: string): void;
     registerLoadedReference(ref: LoadedReferenceEvidence): void;
     getLoadedReference(identifierOrHash: string): LoadedReferenceEvidence | undefined;

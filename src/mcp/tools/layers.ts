@@ -2,13 +2,11 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { CommandDispatcher } from "../../bridge/dispatcher.js";
-import { BridgeState } from "../../bridge/state.js";
 import { bridgeToolError, bridgeToolResult, confirmationError } from "./common.js";
 
 export function registerLayerTools(
   server: McpServer,
-  dispatcher: CommandDispatcher,
-  stateTracker: BridgeState
+  dispatcher: CommandDispatcher
 ): void {
   // list_layers
   server.tool(
@@ -37,7 +35,7 @@ export function registerLayerTools(
     async (params) => {
       try {
         const res = await dispatcher.send<any>("create_layer", params, 10000);
-        return bridgeToolResult(res, stateTracker, params.returnPreview);
+        return bridgeToolResult(res, params.returnPreview);
       } catch (err: any) {
         return bridgeToolError(err);
       }
@@ -56,7 +54,7 @@ export function registerLayerTools(
     async (params) => {
       try {
         const res = await dispatcher.send<any>("rename_layer", params, 5000);
-        return bridgeToolResult(res, stateTracker, params.returnPreview);
+        return bridgeToolResult(res, params.returnPreview);
       } catch (err: any) {
         return bridgeToolError(err);
       }
@@ -81,7 +79,7 @@ export function registerLayerTools(
       }
       try {
         const res = await dispatcher.send<any>("delete_layer", { ...params, name: layerName }, 10000);
-        return bridgeToolResult(res, stateTracker, params.returnPreview);
+        return bridgeToolResult(res, params.returnPreview);
       } catch (err: any) {
         return bridgeToolError(err);
       }
@@ -117,7 +115,7 @@ export function registerLayerTools(
     async ({ layerName, ...params }) => {
       try {
         const res = await dispatcher.send<any>("set_layer_visibility", { ...params, name: layerName }, 5000);
-        return bridgeToolResult(res, stateTracker, params.returnPreview);
+        return bridgeToolResult(res, params.returnPreview);
       } catch (err: any) {
         return bridgeToolError(err);
       }
@@ -136,7 +134,7 @@ export function registerLayerTools(
     async ({ layerName, ...params }) => {
       try {
         const res = await dispatcher.send<any>("set_layer_opacity", { ...params, name: layerName }, 5000);
-        return bridgeToolResult(res, stateTracker, params.returnPreview);
+        return bridgeToolResult(res, params.returnPreview);
       } catch (err: any) {
         return bridgeToolError(err);
       }
@@ -155,7 +153,7 @@ export function registerLayerTools(
     async ({ layerName, ...params }) => {
       try {
         const res = await dispatcher.send<any>("move_layer", { ...params, name: layerName }, 5000);
-        return bridgeToolResult(res, stateTracker, params.returnPreview);
+        return bridgeToolResult(res, params.returnPreview);
       } catch (err: any) {
         return bridgeToolError(err);
       }
@@ -174,7 +172,7 @@ export function registerLayerTools(
     async (params) => {
       try {
         const res = await dispatcher.send<any>("create_group", params, 5000);
-        return bridgeToolResult(res, stateTracker, params.returnPreview);
+        return bridgeToolResult(res, params.returnPreview);
       } catch (err: any) {
         return bridgeToolError(err);
       }
@@ -182,7 +180,7 @@ export function registerLayerTools(
   );
 
   server.tool("list_layer_tree", "Lists the complete recursive layer/group hierarchy with stable UUIDs and local stack indexes.", {}, async () => {
-    try { return bridgeToolResult(await dispatcher.send("list_layer_tree", {}, 5000), stateTracker); }
+    try { return bridgeToolResult(await dispatcher.send("list_layer_tree", {}, 5000)); }
     catch (error) { return bridgeToolError(error); }
   });
 
@@ -192,7 +190,7 @@ export function registerLayerTools(
     targetIndex: z.number().int().positive().optional().describe("1-based index within the new parent"),
     returnPreview: z.boolean().optional().default(false),
   }, async ({ layerName, ...params }) => {
-    try { return bridgeToolResult(await dispatcher.send("move_layer_to_group", { ...params, name: layerName }, 10000), stateTracker, params.returnPreview); }
+    try { return bridgeToolResult(await dispatcher.send("move_layer_to_group", { ...params, name: layerName }, 10000), params.returnPreview); }
     catch (error) { return bridgeToolError(error); }
   });
 
@@ -200,7 +198,7 @@ export function registerLayerTools(
     layerName: z.string().min(1).max(128),
     returnPreview: z.boolean().optional().default(false),
   }, async ({ layerName, ...params }) => {
-    try { return bridgeToolResult(await dispatcher.send("ungroup_layer", { ...params, name: layerName }, 10000), stateTracker, params.returnPreview); }
+    try { return bridgeToolResult(await dispatcher.send("ungroup_layer", { ...params, name: layerName }, 10000), params.returnPreview); }
     catch (error) { return bridgeToolError(error); }
   });
 
@@ -214,7 +212,7 @@ export function registerLayerTools(
     ]),
     returnPreview: z.boolean().optional().default(false),
   }, async (params) => {
-    try { return bridgeToolResult(await dispatcher.send("set_layer_blend_mode", params, 10000), stateTracker, params.returnPreview); }
+    try { return bridgeToolResult(await dispatcher.send("set_layer_blend_mode", params, 10000), params.returnPreview); }
     catch (error) { return bridgeToolError(error); }
   });
 
@@ -225,7 +223,7 @@ export function registerLayerTools(
     returnPreview: z.boolean().optional().default(false),
   }, async (params) => {
     if (!params.confirm) return confirmationError("merge_down_layer");
-    try { return bridgeToolResult(await dispatcher.send("merge_down_layer", params, 15000), stateTracker, params.returnPreview); }
+    try { return bridgeToolResult(await dispatcher.send("merge_down_layer", params, 15000), params.returnPreview); }
     catch (error) { return bridgeToolError(error); }
   });
 
@@ -234,7 +232,7 @@ export function registerLayerTools(
     returnPreview: z.boolean().optional().default(false),
   }, async (params) => {
     if (!params.confirm) return confirmationError("flatten_layers");
-    try { return bridgeToolResult(await dispatcher.send("flatten_layers", params, 15000), stateTracker, params.returnPreview); }
+    try { return bridgeToolResult(await dispatcher.send("flatten_layers", params, 15000), params.returnPreview); }
     catch (error) { return bridgeToolError(error); }
   });
 }

@@ -5,10 +5,8 @@ import { FileWriteError } from "../../security/safeWrite.js";
 
 export function bridgeToolResult(
   result: any,
-  stateTracker: BridgeState,
   returnPreview = false
 ): any {
-  if (typeof result?.revision === "number") stateTracker.setRevision(result.revision);
   const content: any[] = [];
   const previewPng = returnPreview ? bridgePreviewPngBase64(result ?? {}) : undefined;
   if (previewPng) {

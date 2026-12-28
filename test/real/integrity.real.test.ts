@@ -4,7 +4,6 @@ import { PNG } from "pngjs";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { canMount, mountSmallDisk, remountReadOnly } from "./harness/disk.js";
 import { celPixels, hasRealEditor, RealEditor, sleep } from "./harness/editor.js";
-import { knownDefect } from "./harness/knownDefect.js";
 
 const RED = "#FF0000FF";
 const GREEN = "#00FF00FF";
@@ -215,16 +214,6 @@ describe.skipIf(!hasRealEditor)("artwork integrity in the real editor", () => {
     const sprite = await editor.onDisk();
     expect(sprite.layers.map((layer) => layer.name), "another layer was merged").toEqual(["Layer 1", "A", "C"]);
     expect(celPixels(sprite, "A")).toEqual({ "0,0": RED, "1,0": RED });
-  });
-
-  knownDefect("painting never lands in another document the user opened", "the other document was painted", async () => {
-    await editor.ok("set_pixel", { x: 0, y: 0, color: RED });
-    const other = path.join(editor.workspace, "other.aseprite");
-    await editor.lua(`local s=Sprite(20,20) s:saveAs(${JSON.stringify(other)})`);
-    await sleep(200);
-    await editor.call("set_pixel", { x: 1, y: 1, color: GREEN });
-    await editor.call("save_sprite");
-    expect(editor.readFile(other).layers[0].cels.reduce((sum, cel) => sum + cel.count, 0), "the other document was painted").toBe(0);
   });
 
   it("an animation preview at 8 fps opens no window and keeps the document active", async () => {

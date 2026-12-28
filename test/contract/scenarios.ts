@@ -29,7 +29,7 @@ export const SCENARIOS: Scenario[] = [
     steps: [
       canvas(), s("aseprite_status"), s("get_sprite_info"), s("list_layers"), s("list_layer_tree"), s("list_frames"), s("list_tags"),
       s("list_slices"), s("list_tilesets"), s("get_selection"), s("inspect_animation"), s("get_cel"), s("get_canvas"), s("inspect_sprite"),
-      s("get_changes_since", { sinceRevision: 1 }),
+      s("get_changes_since", { documentId: "@SPRITE@", sinceRevision: 1 }), s("get_changes_since", { documentId: "@SPRITE@", sinceRevision: 0 }), s("get_changes_since", { sinceRevision: 1 }), s("get_changes_since", { documentId: "another", sinceRevision: 1 }),
     ],
   },
   {
@@ -39,7 +39,7 @@ export const SCENARIOS: Scenario[] = [
       s("set_pixel", { x: 1, y: 1, color: RED }), s("set_pixel", { x: 4, y: 4, color: GREEN, returnPreview: true }),
       s("erase_pixels", { points: [{ x: 1, y: 1 }] }), s("erase_pixels", { points: [{ x: 0, y: 0 }] }),
       grid(), grid({ format: "hex", region: { x: 1, y: 1, width: 2, height: 3 } }), grid({ format: "rgba", region: { x: 4, y: 4, width: 1, height: 1 } }),
-      s("get_canvas", { frameNumber: 1, layerName: "Layer 1" }), s("get_cel"), s("get_changes_since", { sinceRevision: 2 }),
+      s("get_canvas", { frameNumber: 1, layerName: "Layer 1" }), s("get_cel"), s("get_changes_since", { documentId: "@SPRITE@", sinceRevision: 2 }),
       s("set_pixel", { x: 0, y: 0, color: RED, layerName: "missing" }), s("set_pixel", { x: 0, y: 0, color: RED, frameNumber: 7 }),
     ],
   },
@@ -81,7 +81,7 @@ export const SCENARIOS: Scenario[] = [
     name: "undo and redo",
     steps: [
       canvas(), s("set_pixel", { x: 1, y: 1, color: RED }), s("set_pixel", { x: 2, y: 2, color: RED }), s("undo"), grid(), s("redo"), grid(),
-      s("get_changes_since", { sinceRevision: 3 }),
+      s("get_changes_since", { documentId: "@SPRITE@", sinceRevision: 3 }),
       s("set_frame_duration", { frameNumber: 1, durationMs: 1001 }), s("list_frames"), s("undo"), s("list_frames"),
       s("rename_layer", { oldName: "Layer 1", newName: "Base" }), s("undo"), s("list_layers"), s("set_selection", { x: 1, y: 1, width: 2, height: 2 }), s("undo"), s("get_selection"),
     ],
@@ -93,7 +93,7 @@ export const SCENARIOS: Scenario[] = [
   },
   {
     name: "undoing a new layer",
-    pending: { reason: "creating a layer takes two undo steps in the editor, one for the layer and one for its name", differs: ["list_layers"] },
+    pending: { reason: "creating a layer takes two undo steps in the editor, one for the layer and one for its name", differs: ["undo", "list_layers"] },
     steps: [canvas(), s("create_layer", { name: "Above" }), s("undo"), s("list_layers")],
   },
   {
@@ -223,15 +223,15 @@ export const SCENARIOS: Scenario[] = [
     name: "files",
     steps: [
       canvas(4, 4), s("set_pixel", { x: 0, y: 0, color: RED }), s("save_sprite_copy", { filePath: "@DIR@/copy.aseprite" }), s("save_sprite_copy", { filePath: "@DIR@/copy.aseprite" }),
-      s("mark_sprite_saved", { filePath: "@DIR@/copy.aseprite", spriteId: "@SPRITE@", expectedRevision: 2 }), s("aseprite_status"),
+      s("mark_sprite_saved", { filePath: "@DIR@/copy.aseprite", documentId: "@SPRITE@", expectedRevision: 2 }), s("aseprite_status"),
       s("save_sprite_copy", { filePath: "@DIR@/again.aseprite", expectedFilePath: "@DIR@/copy.aseprite" }), s("save_sprite_copy", { filePath: "@DIR@/other.aseprite", expectedFilePath: "@DIR@/other.aseprite" }),
-      s("set_pixel", { x: 1, y: 0, color: RED }), s("mark_sprite_saved", { filePath: "@DIR@/again.aseprite", spriteId: "@SPRITE@", expectedRevision: 2 }), s("mark_sprite_saved", { filePath: "@DIR@/again.aseprite", spriteId: -1, expectedRevision: 2 }),
-      s("mark_sprite_saved", { filePath: "@DIR@/copy.aseprite", spriteId: "@SPRITE@", expectedRevision: 3 }),
+      s("set_pixel", { x: 1, y: 0, color: RED }), s("mark_sprite_saved", { filePath: "@DIR@/again.aseprite", documentId: "@SPRITE@", expectedRevision: 2 }), s("mark_sprite_saved", { filePath: "@DIR@/again.aseprite", documentId: "another", expectedRevision: 2 }),
+      s("mark_sprite_saved", { filePath: "@DIR@/copy.aseprite", documentId: "@SPRITE@", expectedRevision: 3 }),
       s("save_sprite_copy", { filePath: "@DIR@/flat.png" }), s("create_tag", { name: "one", fromFrame: 1, toFrame: 1 }), s("save_sprite_copy", { filePath: "@DIR@/tagged.png" }), s("delete_tag", { name: "one", confirm: true }),
       s("export_png", { outputPath: "@DIR@/art.png", scale: 2 }), s("export_png", { outputPath: "@DIR@/art.png" }), s("load_reference_image", { filePath: "@DIR@/art.png" }, ["width", "height", "pngBase64"]),
       s("create_frame", {}), s("export_sprite_sheet", { outputPath: "@DIR@/sheet.png", fromFrame: 1, toFrame: 2 }),
       s("export_sprite_sheet", { outputPath: "@DIR@/grid.png", frameNumbers: [1, 2, 1], layout: "grid", columns: 2, spacing: 1 }),
-      s("render_animation_gif", { frameNumbers: [1, 2], scale: 2 }, ["gifBase64", "sizeBytes", "outputPath"]), s("open_sprite", { filePath: "@DIR@/again.aseprite" }, ["filename"]), s("aseprite_status", {}, ["filename"]),
+      s("render_animation_gif", { frameNumbers: [1, 2], scale: 2 }, ["gifBase64", "sizeBytes", "outputPath"]), s("open_sprite", { filePath: "@DIR@/again.aseprite" }, ["filename"]), s("open_sprite", { filePath: "@DIR@/again.aseprite" }), s("select_document", { documentId: "@SPRITE@" }), s("select_document", { documentId: "another" }), s("aseprite_status", {}, ["filename"]),
     ],
   },
 ];

@@ -74,7 +74,6 @@ describe("animation inspection and preview tools", () => {
     const state: any = {
       getCapabilities: () => ({ ...capabilities }),
       getRevision: () => revision,
-      setRevision: (value: number) => { revision = value; },
     };
     registerAnimationInspectionTools(server, dispatcher, state);
   });

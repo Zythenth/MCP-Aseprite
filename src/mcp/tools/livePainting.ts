@@ -35,7 +35,6 @@ function textResult(value: unknown): any {
 
 async function captureCanvas(dispatcher: CommandDispatcher, state: BridgeState, frameNumber?: number, layerName?: string) {
   const result = await dispatcher.send<any>("get_canvas", { frameNumber: frameNumber, layerName }, 10_000);
-  if (typeof result.revision === "number") state.setRevision(result.revision);
   return {
     frameNumber: result.frameNumber,
     layerName,
@@ -188,7 +187,6 @@ export function registerLivePaintingTools(
       try {
         livePainting.getLastUndoableStage();
         const result = await dispatcher.send<any>("undo", { returnPreview: false }, 10_000);
-        if (typeof result.revision === "number") state.setRevision(result.revision);
         const undone = livePainting.confirmUndoLastStage();
         return textResult({ success: true, undoneStage: undone, undoResult: result, livePainting: livePainting.getSummary() });
       } catch (error) {

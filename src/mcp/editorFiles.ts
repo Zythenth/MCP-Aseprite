@@ -64,7 +64,7 @@ export async function saveActiveSprite(
   const saved = { success: true as const, filename, sizeBytes: (files[0] as FileSummary).sizeBytes };
   try {
     const marked = await dispatcher.send<any>("mark_sprite_saved", {
-      filePath: filename, spriteId: copy.spriteId, expectedRevision: copy.revision,
+      filePath: filename, documentId: copy.documentId, expectedRevision: copy.revision,
     }, 15_000);
     return {
       ...saved, isModified: marked.isModified, revision: marked.revision,

@@ -70,17 +70,15 @@ async function insertDuplicatedFrame(
 
 async function writeGeneratedGrid(
   dispatcher: CommandDispatcher,
-  state: BridgeState,
   frameNumber: number,
   layer: LayerSelector,
   grid: PixelGrid
 ): Promise<void> {
-  const result = await dispatcher.send<{ revision?: unknown }>("set_pixels", {
+  await dispatcher.send("set_pixels", {
     frameNumber,
     pixels: toPixels(grid),
     ...selectors(layer),
   }, 30_000);
-  if (typeof result.revision === "number") state.setRevision(result.revision);
 }
 
 export function registerPixelMotionTools(server: McpServer, dispatcher: CommandDispatcher, state: BridgeState): void {
@@ -111,7 +109,7 @@ export function registerPixelMotionTools(server: McpServer, dispatcher: CommandD
           const frameNumber = params.fromFrame + index;
           const tween = buildClusterTween(source, target, index / (params.inBetweenFrames + 1), params.easing);
           await insertDuplicatedFrame(dispatcher, params.fromFrame, frameNumber, params.durationMs);
-          await writeGeneratedGrid(dispatcher, state, frameNumber, layer, tween.grid);
+          await writeGeneratedGrid(dispatcher, frameNumber, layer, tween.grid);
           generated.push({ frameNumber, movedClusters: tween.movedClusters, unmatchedClusters: tween.unmatchedClusters });
         }
         return { content: [{ type: "text" as const, text: JSON.stringify({
@@ -148,7 +146,7 @@ export function registerPixelMotionTools(server: McpServer, dispatcher: CommandD
         const smear = buildSmearFrame(source, target, params.stretch);
         const frameNumber = params.fromFrame + 1;
         await insertDuplicatedFrame(dispatcher, params.fromFrame, frameNumber, params.durationMs);
-        await writeGeneratedGrid(dispatcher, state, frameNumber, layer, smear.grid);
+        await writeGeneratedGrid(dispatcher, frameNumber, layer, smear.grid);
         return { content: [{ type: "text" as const, text: JSON.stringify({
           success: true,
           frameNumber,

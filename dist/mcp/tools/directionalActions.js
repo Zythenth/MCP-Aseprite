@@ -89,10 +89,8 @@ function keyPoseOutputIndices(keyPoseCount, frameCount) {
         throw new Error("Key poses collapse onto the same output frame; increase the requested frame count.");
     return positions;
 }
-async function inspect(dispatcher, state) {
+async function inspect(dispatcher) {
     const result = await dispatcher.send("inspect_animation", {}, 10_000);
-    if (typeof result.revision === "number")
-        state.setRevision(result.revision);
     const tags = Array.isArray(result.tags)
         ? result.tags
         : result.tags && typeof result.tags === "object" && Object.keys(result.tags).length === 0
@@ -193,7 +191,7 @@ export function registerDirectionalActionTools(server, dispatcher, state) {
             if (totalFrames > MAX_TIMELINE_FRAMES) {
                 throw new Error(`Directional timeline would create ${totalFrames} frames; the limit is ${MAX_TIMELINE_FRAMES}. Reduce frames or directions.`);
             }
-            const before = await inspect(dispatcher, state);
+            const before = await inspect(dispatcher);
             ensureSourceFrame(before, args.sourceFrame);
             const conflicts = plan.tags.filter((tag) => before.tags.some((existing) => existing.name === tag.name));
             if (conflicts.length)
@@ -223,7 +221,7 @@ export function registerDirectionalActionTools(server, dispatcher, state) {
                     events: plan.events.map((event) => ({ ...event, frameNumber: frames[event.frameOffset] })),
                 });
             }
-            const after = await inspect(dispatcher, state);
+            const after = await inspect(dispatcher);
             const missing = tagNamesMissing(after, createdTags.map((tag) => tag.name));
             if (missing.length)
                 throw new Error(`Aseprite did not retain created tag '${missing[0]}'.`);
@@ -276,7 +274,7 @@ export function registerDirectionalActionTools(server, dispatcher, state) {
                 if (!suppliedKeyPoses.has(direction))
                     throw new Error(`Missing artist-drawn key poses for direction '${direction}'.`);
             }
-            const before = await inspect(dispatcher, state);
+            const before = await inspect(dispatcher);
             const conflicts = plan.tags.filter((tag) => before.tags.some((existing) => existing.name === tag.name));
             if (conflicts.length)
                 throw new Error(`Refusing to overwrite existing tag '${conflicts[0].name}'. Choose another tagPrefix.`);
@@ -377,7 +375,7 @@ export function registerDirectionalActionTools(server, dispatcher, state) {
                     events: plan.events.map((event) => ({ ...event, frameNumber: frames[event.frameOffset] })),
                 });
             }
-            const after = await inspect(dispatcher, state);
+            const after = await inspect(dispatcher);
             const missing = tagNamesMissing(after, generatedTags.map((tag) => tag.name));
             if (missing.length)
                 throw new Error(`Aseprite did not retain generated tag '${missing[0]}'.`);
@@ -418,7 +416,7 @@ export function registerDirectionalActionTools(server, dispatcher, state) {
     }, async (args) => {
         try {
             const plan = planFromArgs(args);
-            const inspection = await inspect(dispatcher, state);
+            const inspection = await inspect(dispatcher);
             const missing = tagNamesMissing(inspection, plan.tags.map((tag) => tag.name));
             if (missing.length)
                 throw new Error(`Missing required directional tag '${missing[0]}'.`);
@@ -427,8 +425,6 @@ export function registerDirectionalActionTools(server, dispatcher, state) {
                 const playback = resolveAnimationPlayback(inspection, { tagName: tag.name });
                 const frames = await Promise.all(playback.frameNumbers.map(async (frameNumber) => {
                     const canvas = await dispatcher.send("get_canvas", { frameNumber: frameNumber }, 10_000);
-                    if (typeof canvas.revision === "number")
-                        state.setRevision(canvas.revision);
                     return decodeBridgeCanvas(canvas);
                 }));
                 const contacts = contactsForTag(args.contacts, tag.name);
@@ -539,7 +535,7 @@ export function registerDirectionalActionTools(server, dispatcher, state) {
             const decision = evaluateMirrorability(args);
             if (!decision.mirrorable)
                 throw new Error(`Mirroring blocked: ${decision.blockingReasons.join(" ")}`);
-            const before = await inspect(dispatcher, state);
+            const before = await inspect(dispatcher);
             if (before.tags.some((tag) => tag.name === args.targetTagName))
                 throw new Error(`Refusing to overwrite existing tag '${args.targetTagName}'.`);
             const sourceTag = before.tags.find((tag) => tag.name === args.sourceTagName);
@@ -604,7 +600,7 @@ export function registerDirectionalActionTools(server, dispatcher, state) {
                 fromFrame: sourceTag.from,
                 toFrame: sourceTag.to,
             }, 10_000);
-            const after = await inspect(dispatcher, state);
+            const after = await inspect(dispatcher);
             if (!after.tags.some((tag) => tag.name === args.targetTagName))
                 throw new Error(`Aseprite did not retain mirror tag '${args.targetTagName}'.`);
             const sourceTagAfter = after.tags.find((tag) => tag.name === args.sourceTagName);

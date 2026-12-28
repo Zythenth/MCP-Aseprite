@@ -653,17 +653,14 @@ end
 _G.__ASEPRITE_MCP_BRIDGE = {}
 local state = _G.__ASEPRITE_MCP_BRIDGE
 
-state.revision = 1
 state.isExecutingMcp = false
-state.hookedSprites = {}
+state.runningCommands = 0
 state.spriteListeners = {}
 state.sitechangeListenerId = nil
-state.changeJournal = {}
 state.sessionId = tostring(os.time()) .. "-" .. tostring(math.random(10000000, 99999999)) .. "-" .. tostring({}):gsub("table: ", "")
 state.authenticated = false
-state.lastSpriteId = nil
-state.lastFrameNumber = nil
-state.lastLayerId = nil
+-- What the server already knows about the active sprite.
+state.reported = {}
 state.connectionGeneration = 0
 state.reconnectEnabled = true
 state.reconnectTimer = nil
@@ -1203,29 +1200,46 @@ local function nativePixels(spr, layer, pixels)
 end
 
 -- ------------------------------------------------------------------------------
--- Helper: Metadata Change Journal (Limit 128)
+-- Helper: Identity and Revision of Each Sprite
 -- ------------------------------------------------------------------------------
-local function resetChangeJournal()
-  state.changeJournal = {}
+-- Every open sprite has an identifier that no other one ever gets, not even the same file
+-- opened again, and a revision that only grows. Commands say which sprite and which revision
+-- they were written for, and do nothing when it is another.
+local documents = { open = {} }
+
+function documents.of(spr)
+  if not spr then return nil end
+  local document = documents.open[spr.id]
+  if not document then
+    document = { id = tostring(Uuid()), revision = 1, journal = {}, sprite = spr, shownLayers = documents.shownLayers(spr) }
+    documents.open[spr.id] = document
+    documents.watch(document)
+  end
+  return document
 end
 
-local function recordChange(rev, scope, count, bounds, fullRefreshRequired, reason)
-  local entry = {
-    revision = rev,
+function documents.active()
+  return documents.of(app.sprite)
+end
+
+function documents.find(id)
+  for _, spr in ipairs(app.sprites) do
+    local document = documents.of(spr)
+    if document.id == id then return document end
+  end
+end
+
+function documents.advance(document, scope, count, bounds, fullRefreshRequired, reason)
+  document.revision = document.revision + 1
+  table.insert(document.journal, {
+    revision = document.revision,
     scope = scope,
     pixelsChanged = count or 0,
     bounds = bounds or JSON_NULL,
     fullRefreshRequired = fullRefreshRequired or false,
     reason = reason
-  }
-  table.insert(state.changeJournal, entry)
-  if #state.changeJournal > MAX_CHANGE_JOURNAL_ENTRIES then
-    table.remove(state.changeJournal, 1)
-  end
-end
-
-local function recordPixelChange(rev, count, bounds)
-  recordChange(rev, "pixels", count, bounds, false, "mcp_mutation")
+  })
+  if #document.journal > MAX_CHANGE_JOURNAL_ENTRIES then table.remove(document.journal, 1) end
 end
 
 local function rectToTable(rect)
@@ -1235,19 +1249,10 @@ end
 
 local function finishMutation(params, result, scope, bounds, frameNumber, fullRefreshRequired)
   local spr = app.sprite
-  state.revision = state.revision + 1
   result = result or {}
   result.success = true
-  result.revision = state.revision
   result.bounds = bounds or (spr and rectToTable(spr.bounds)) or { x = 0, y = 0, width = 0, height = 0 }
-  recordChange(
-    state.revision,
-    scope or "structure",
-    0,
-    result.bounds,
-    fullRefreshRequired == true,
-    "mcp_mutation"
-  )
+  if spr then documents.advance(documents.of(spr), scope or "structure", 0, result.bounds, fullRefreshRequired == true, "mcp_mutation") end
   if params and params.returnPreview and spr then
     attachFramePreview(result, spr, frameNumber)
   end
@@ -1319,6 +1324,34 @@ local function requireImageLayerWithout(spr, removed)
   end
 end
 
+-- Layer and frame of a command that does not name them: the ones that the server was told were
+-- active, and not where the user clicked meanwhile.
+function documents.impliedLayer(spr)
+  local wanted = documents.wanted
+  if wanted and wanted.layer and documents.of(spr).id == wanted.id then
+    local layers = {}
+    collectLayersRecursive(spr, layers)
+    for _, layer in ipairs(layers) do
+      if tostring(layer.id or layer.name) == wanted.layer then return layer end
+    end
+  end
+  return activeLayerOf(spr) or spr.layers[1]
+end
+
+function documents.impliedFrame(spr)
+  local wanted = documents.wanted
+  if wanted and wanted.frame and spr.frames[wanted.frame] and documents.of(spr).id == wanted.id then return wanted.frame end
+  return app.frame and app.frame.frameNumber or 1
+end
+
+-- Showing or hiding a layer sends no event, and changes what the canvas shows.
+function documents.shownLayers(spr)
+  local layers, shown = {}, {}
+  collectLayersRecursive(spr, layers)
+  for index, layer in ipairs(layers) do shown[index] = layer.isVisible and "1" or "0" end
+  return table.concat(shown)
+end
+
 local function resolveAnyLayer(spr, params, nameKey, indexKey)
   nameKey = nameKey or "layerName"
   indexKey = indexKey or "layerIndex"
@@ -1348,7 +1381,7 @@ local function resolveAnyLayer(spr, params, nameKey, indexKey)
   if byName and byIndex and byName ~= byIndex then
     error("Conflicting layer selectors.")
   end
-  return byName or byIndex or activeLayerOf(spr) or spr.layers[1]
+  return byName or byIndex or documents.impliedLayer(spr)
 end
 
 -- A lock protects everything below it, so a locked group protects its layers too.
@@ -1413,9 +1446,7 @@ local function resolveTargetFrame(spr, rawFrame)
     end
     return spr.frames[rawFrame]
   end
-  if app.frame then return app.frame end
-  if #spr.frames >= 1 then return spr.frames[1] end
-  error("Sprite has no frames.")
+  return spr.frames[documents.impliedFrame(spr)]
 end
 
 local function colorDiff(c1, c2)
@@ -1431,86 +1462,87 @@ end
 local COMMAND_CONTRACT = {
   aseprite_status = { access = "read", readOnly = true, params = { } },
   get_sprite_info = { access = "read", readOnly = true, params = { } },
-  get_changes_since = { access = "read", readOnly = true, params = { sinceRevision = "any", sessionId = "string" } },
+  get_changes_since = { access = "read", readOnly = true, params = { documentId = "string", sinceRevision = "any", sessionId = "string" } },
   new_sprite = { access = "document", params = { width = "int", height = "int", colorMode = "enum:rgb,grayscale,indexed", returnPreview = "bool" } },
   open_sprite = { access = "document", readOnly = true, params = { filePath = "path:read!", asAnimation = "bool" } },
-  resize_canvas = { access = "document", params = { width = "int!", height = "int!", anchor = "enum:top_left,center,top_right,bottom_left,bottom_right", returnPreview = "bool" } },
+  select_document = { access = "document", readOnly = true, params = { documentId = "string!" } },
+  resize_canvas = { access = "document", needsDocument = true, params = { width = "int!", height = "int!", anchor = "enum:top_left,center,top_right,bottom_left,bottom_right", returnPreview = "bool" } },
   get_canvas = { access = "read", readOnly = true, params = { frameNumber = "int", layerName = "string" } },
   get_pixel_grid = { access = "read", readOnly = true, params = { layerName = "string", layerIndex = "int", frameNumber = "int", format = "enum:hex,rgba,indexed,compact", region = "rect" } },
   inspect_sprite = { access = "read", readOnly = true, params = { layerName = "string", layerIndex = "int", frameNumber = "int", format = "enum:hex,rgba,indexed,compact", region = "rect" } },
-  set_pixels = { access = "paint", params = { pixels = "array!", layerName = "string", layerIndex = "int", frameNumber = "int", returnPreview = "bool" } },
-  set_pixel = { access = "paint", params = { x = "int!", y = "int!", color = "color!", layerName = "string", layerIndex = "int", frameNumber = "int", returnPreview = "bool" } },
-  erase_pixels = { access = "paint", params = { points = "array!", layerName = "string", layerIndex = "int", frameNumber = "int", returnPreview = "bool" } },
-  draw_line = { access = "paint", params = { x1 = "int!", y1 = "int!", x2 = "int!", y2 = "int!", color = "color!", thickness = "int", layerName = "string", layerIndex = "int", frameNumber = "int", returnPreview = "bool" } },
-  draw_rectangle = { access = "paint", params = { x = "int!", y = "int!", width = "int!", height = "int!", color = "color!", filled = "bool", layerName = "string", layerIndex = "int", frameNumber = "int", returnPreview = "bool" } },
-  draw_ellipse = { access = "paint", params = { x = "int!", y = "int!", width = "int!", height = "int!", color = "color!", filled = "bool", layerName = "string", layerIndex = "int", frameNumber = "int", returnPreview = "bool" } },
-  flood_fill = { access = "fill", params = { x = "int!", y = "int!", color = "color!", tolerance = "int", contiguous = "bool", layerName = "string", layerIndex = "int", frameNumber = "int", returnPreview = "bool" } },
-  replace_color = { access = "fill", params = { fromColor = "color!", toColor = "color!", tolerance = "int", layerName = "string", layerIndex = "int", frameNumber = "int", returnPreview = "bool" } },
-  batch_animation_edits = { access = "composite", params = { operations = "array!", returnPreview = "bool" } },
-  undo = { access = "history", params = { returnPreview = "bool" } },
-  redo = { access = "history", params = { returnPreview = "bool" } },
+  set_pixels = { access = "paint", needsDocument = true, params = { pixels = "array!", layerName = "string", layerIndex = "int", frameNumber = "int", returnPreview = "bool" } },
+  set_pixel = { access = "paint", needsDocument = true, params = { x = "int!", y = "int!", color = "color!", layerName = "string", layerIndex = "int", frameNumber = "int", returnPreview = "bool" } },
+  erase_pixels = { access = "paint", needsDocument = true, params = { points = "array!", layerName = "string", layerIndex = "int", frameNumber = "int", returnPreview = "bool" } },
+  draw_line = { access = "paint", needsDocument = true, params = { x1 = "int!", y1 = "int!", x2 = "int!", y2 = "int!", color = "color!", thickness = "int", layerName = "string", layerIndex = "int", frameNumber = "int", returnPreview = "bool" } },
+  draw_rectangle = { access = "paint", needsDocument = true, params = { x = "int!", y = "int!", width = "int!", height = "int!", color = "color!", filled = "bool", layerName = "string", layerIndex = "int", frameNumber = "int", returnPreview = "bool" } },
+  draw_ellipse = { access = "paint", needsDocument = true, params = { x = "int!", y = "int!", width = "int!", height = "int!", color = "color!", filled = "bool", layerName = "string", layerIndex = "int", frameNumber = "int", returnPreview = "bool" } },
+  flood_fill = { access = "fill", needsDocument = true, params = { x = "int!", y = "int!", color = "color!", tolerance = "int", contiguous = "bool", layerName = "string", layerIndex = "int", frameNumber = "int", returnPreview = "bool" } },
+  replace_color = { access = "fill", needsDocument = true, params = { fromColor = "color!", toColor = "color!", tolerance = "int", layerName = "string", layerIndex = "int", frameNumber = "int", returnPreview = "bool" } },
+  batch_animation_edits = { access = "composite", needsDocument = true, params = { operations = "array!", returnPreview = "bool" } },
+  undo = { access = "history", needsDocument = true, params = { returnPreview = "bool" } },
+  redo = { access = "history", needsDocument = true, params = { returnPreview = "bool" } },
   get_palette = { access = "read", readOnly = true, params = { } },
-  set_palette_color = { access = "structure", params = { index = "int!", color = "color!", returnPreview = "bool" } },
+  set_palette_color = { access = "structure", needsDocument = true, params = { index = "int!", color = "color!", returnPreview = "bool" } },
   find_palette_color = { access = "read", readOnly = true, params = { color = "color!", findNearest = "bool" } },
   list_layers = { access = "read", readOnly = true, params = { } },
   list_layer_tree = { access = "read", readOnly = true, params = { } },
-  create_layer = { access = "structure", params = { name = "string", parentGroup = "string", returnPreview = "bool" } },
-  create_group = { access = "structure", params = { name = "string", parentGroup = "string", returnPreview = "bool" } },
-  rename_layer = { access = "structure", params = { oldName = "string!", newName = "string!", returnPreview = "bool" } },
-  delete_layer = { access = "structure", params = { name = "string!", confirm = "bool", returnPreview = "bool" } },
-  select_layer = { access = "context", readOnly = true, params = { name = "string!" } },
-  set_layer_visibility = { access = "structure", params = { name = "string!", visible = "bool!", returnPreview = "bool" } },
-  set_layer_opacity = { access = "structure", params = { name = "string!", opacity = "int!", returnPreview = "bool" } },
-  move_layer = { access = "structure", params = { name = "string!", targetIndex = "int!", returnPreview = "bool" } },
-  move_layer_to_group = { access = "structure", params = { name = "string!", parentGroup = "string", targetIndex = "int", returnPreview = "bool" } },
-  ungroup_layer = { access = "structure", params = { name = "string!", returnPreview = "bool" } },
-  set_layer_blend_mode = { access = "structure", params = { layerName = "string", layerIndex = "int", blendMode = "string!", returnPreview = "bool" } },
-  merge_down_layer = { access = "structure", params = { layerName = "string", layerIndex = "int", confirm = "bool!", returnPreview = "bool" } },
-  flatten_layers = { access = "structure", params = { confirm = "bool!", returnPreview = "bool" } },
+  create_layer = { access = "structure", needsDocument = true, params = { name = "string", parentGroup = "string", returnPreview = "bool" } },
+  create_group = { access = "structure", needsDocument = true, params = { name = "string", parentGroup = "string", returnPreview = "bool" } },
+  rename_layer = { access = "structure", needsDocument = true, params = { oldName = "string!", newName = "string!", returnPreview = "bool" } },
+  delete_layer = { access = "structure", needsDocument = true, params = { name = "string!", confirm = "bool", returnPreview = "bool" } },
+  select_layer = { access = "context", readOnly = true, needsDocument = true, params = { name = "string!" } },
+  set_layer_visibility = { access = "structure", needsDocument = true, params = { name = "string!", visible = "bool!", returnPreview = "bool" } },
+  set_layer_opacity = { access = "structure", needsDocument = true, params = { name = "string!", opacity = "int!", returnPreview = "bool" } },
+  move_layer = { access = "structure", needsDocument = true, params = { name = "string!", targetIndex = "int!", returnPreview = "bool" } },
+  move_layer_to_group = { access = "structure", needsDocument = true, params = { name = "string!", parentGroup = "string", targetIndex = "int", returnPreview = "bool" } },
+  ungroup_layer = { access = "structure", needsDocument = true, params = { name = "string!", returnPreview = "bool" } },
+  set_layer_blend_mode = { access = "structure", needsDocument = true, params = { layerName = "string", layerIndex = "int", blendMode = "string!", returnPreview = "bool" } },
+  merge_down_layer = { access = "structure", needsDocument = true, params = { layerName = "string", layerIndex = "int", confirm = "bool!", returnPreview = "bool" } },
+  flatten_layers = { access = "structure", needsDocument = true, params = { confirm = "bool!", returnPreview = "bool" } },
   get_cel = { access = "read", readOnly = true, params = { layerName = "string", layerIndex = "int", frameNumber = "int" } },
-  create_cel = { access = "structure", params = { layerName = "string", layerIndex = "int", frameNumber = "int", returnPreview = "bool", x = "int", y = "int", width = "int", height = "int", color = "color" } },
-  delete_cel = { access = "structure", params = { layerName = "string", layerIndex = "int", frameNumber = "int", returnPreview = "bool", confirm = "bool!" } },
-  set_cel_position = { access = "structure", params = { layerName = "string", layerIndex = "int", frameNumber = "int", returnPreview = "bool", x = "int", y = "int", dx = "int", dy = "int" } },
-  set_cel_opacity = { access = "structure", params = { layerName = "string", layerIndex = "int", frameNumber = "int", returnPreview = "bool", opacity = "int!" } },
-  link_cel = { access = "structure", params = { sourceLayerName = "string", sourceLayerIndex = "int", sourceFrame = "int!", targetLayerName = "string", targetLayerIndex = "int", targetFrame = "int!", replaceExisting = "bool", returnPreview = "bool" } },
-  unlink_cel = { access = "structure", params = { layerName = "string", layerIndex = "int", frameNumber = "int", returnPreview = "bool" } },
-  copy_cel = { access = "structure", params = { sourceLayerName = "string", sourceLayerIndex = "int", sourceFrame = "int!", targetLayerName = "string", targetLayerIndex = "int", targetFrame = "int!", replaceExisting = "bool", returnPreview = "bool" } },
-  move_cel = { access = "structure", params = { sourceLayerName = "string", sourceLayerIndex = "int", sourceFrame = "int!", targetLayerName = "string", targetLayerIndex = "int", targetFrame = "int!", replaceExisting = "bool", returnPreview = "bool" } },
+  create_cel = { access = "structure", needsDocument = true, params = { layerName = "string", layerIndex = "int", frameNumber = "int", returnPreview = "bool", x = "int", y = "int", width = "int", height = "int", color = "color" } },
+  delete_cel = { access = "structure", needsDocument = true, params = { layerName = "string", layerIndex = "int", frameNumber = "int", returnPreview = "bool", confirm = "bool!" } },
+  set_cel_position = { access = "structure", needsDocument = true, params = { layerName = "string", layerIndex = "int", frameNumber = "int", returnPreview = "bool", x = "int", y = "int", dx = "int", dy = "int" } },
+  set_cel_opacity = { access = "structure", needsDocument = true, params = { layerName = "string", layerIndex = "int", frameNumber = "int", returnPreview = "bool", opacity = "int!" } },
+  link_cel = { access = "structure", needsDocument = true, params = { sourceLayerName = "string", sourceLayerIndex = "int", sourceFrame = "int!", targetLayerName = "string", targetLayerIndex = "int", targetFrame = "int!", replaceExisting = "bool", returnPreview = "bool" } },
+  unlink_cel = { access = "structure", needsDocument = true, params = { layerName = "string", layerIndex = "int", frameNumber = "int", returnPreview = "bool" } },
+  copy_cel = { access = "structure", needsDocument = true, params = { sourceLayerName = "string", sourceLayerIndex = "int", sourceFrame = "int!", targetLayerName = "string", targetLayerIndex = "int", targetFrame = "int!", replaceExisting = "bool", returnPreview = "bool" } },
+  move_cel = { access = "structure", needsDocument = true, params = { sourceLayerName = "string", sourceLayerIndex = "int", sourceFrame = "int!", targetLayerName = "string", targetLayerIndex = "int", targetFrame = "int!", replaceExisting = "bool", returnPreview = "bool" } },
   list_slices = { access = "read", readOnly = true, params = { } },
   get_slice = { access = "read", readOnly = true, params = { name = "string!" } },
-  create_slice = { access = "structure", params = { name = "string!", bounds = "rect!", center = "rect|null", pivot = "point|null", color = "color", data = "string", returnPreview = "bool" } },
-  update_slice = { access = "structure", params = { name = "string!", newName = "string", bounds = "rect", center = "rect|null", pivot = "point|null", color = "color", data = "string", returnPreview = "bool" } },
-  delete_slice = { access = "structure", params = { name = "string!", confirm = "bool!", returnPreview = "bool" } },
+  create_slice = { access = "structure", needsDocument = true, params = { name = "string!", bounds = "rect!", center = "rect|null", pivot = "point|null", color = "color", data = "string", returnPreview = "bool" } },
+  update_slice = { access = "structure", needsDocument = true, params = { name = "string!", newName = "string", bounds = "rect", center = "rect|null", pivot = "point|null", color = "color", data = "string", returnPreview = "bool" } },
+  delete_slice = { access = "structure", needsDocument = true, params = { name = "string!", confirm = "bool!", returnPreview = "bool" } },
   get_selection = { access = "read", readOnly = true, params = { } },
-  set_selection = { access = "context", params = { x = "int!", y = "int!", width = "int!", height = "int!", operation = "enum:replace,add,subtract,intersect", returnPreview = "bool" } },
-  clear_selection = { access = "context", params = { returnPreview = "bool" } },
-  invert_selection = { access = "context", params = { returnPreview = "bool" } },
+  set_selection = { access = "context", needsDocument = true, params = { x = "int!", y = "int!", width = "int!", height = "int!", operation = "enum:replace,add,subtract,intersect", returnPreview = "bool" } },
+  clear_selection = { access = "context", needsDocument = true, params = { returnPreview = "bool" } },
+  invert_selection = { access = "context", needsDocument = true, params = { returnPreview = "bool" } },
   list_tilesets = { access = "read", readOnly = true, params = { } },
-  create_tileset = { access = "structure", params = { name = "string!", tileWidth = "int!", tileHeight = "int!", tileCount = "int", baseIndex = "int", returnPreview = "bool" } },
-  delete_tileset = { access = "structure", params = { tilesetIndex = "int!", confirm = "bool!", returnPreview = "bool" } },
+  create_tileset = { access = "structure", needsDocument = true, params = { name = "string!", tileWidth = "int!", tileHeight = "int!", tileCount = "int", baseIndex = "int", returnPreview = "bool" } },
+  delete_tileset = { access = "structure", needsDocument = true, params = { tilesetIndex = "int!", confirm = "bool!", returnPreview = "bool" } },
   get_tile = { access = "read", readOnly = true, params = { tilesetIndex = "int!", tileIndex = "int!" } },
-  set_tile_pixels = { access = "paint", params = { tilesetIndex = "int!", tileIndex = "int!", pixels = "array!", returnPreview = "bool" } },
-  create_tilemap_layer = { access = "structure", params = { name = "string!", tilesetIndex = "int!", frameNumber = "int", parentGroup = "string", returnPreview = "bool" } },
+  set_tile_pixels = { access = "paint", needsDocument = true, params = { tilesetIndex = "int!", tileIndex = "int!", pixels = "array!", returnPreview = "bool" } },
+  create_tilemap_layer = { access = "structure", needsDocument = true, params = { name = "string!", tilesetIndex = "int!", frameNumber = "int", parentGroup = "string", returnPreview = "bool" } },
   get_tilemap = { access = "read", readOnly = true, params = { layerName = "string", layerIndex = "int", frameNumber = "int" } },
-  set_tiles = { access = "paint", params = { layerName = "string", layerIndex = "int", frameNumber = "int", returnPreview = "bool", tiles = "array!" } },
+  set_tiles = { access = "paint", needsDocument = true, params = { layerName = "string", layerIndex = "int", frameNumber = "int", returnPreview = "bool", tiles = "array!" } },
   inspect_animation = { access = "read", readOnly = true, params = { } },
   list_frames = { access = "read", readOnly = true, params = { } },
-  select_frame = { access = "context", readOnly = true, params = { frameNumber = "int!" } },
-  create_frame = { access = "structure", params = { afterFrame = "int", duration = "int", returnPreview = "bool" } },
-  duplicate_frame = { access = "structure", params = { frameNumber = "int!", returnPreview = "bool" } },
-  delete_frame = { access = "structure", params = { frameNumber = "int!", confirm = "bool", returnPreview = "bool" } },
-  set_frame_duration = { access = "structure", params = { frameNumber = "int!", durationMs = "int!", returnPreview = "bool" } },
-  set_frame_durations = { access = "structure", params = { durations = "array", fromFrame = "int", toFrame = "int", durationMs = "int", returnPreview = "bool" } },
-  move_frame = { access = "structure", params = { fromFrame = "int!", toFrame = "int!", returnPreview = "bool" } },
+  select_frame = { access = "context", readOnly = true, needsDocument = true, params = { frameNumber = "int!" } },
+  create_frame = { access = "structure", needsDocument = true, params = { afterFrame = "int", duration = "int", returnPreview = "bool" } },
+  duplicate_frame = { access = "structure", needsDocument = true, params = { frameNumber = "int!", returnPreview = "bool" } },
+  delete_frame = { access = "structure", needsDocument = true, params = { frameNumber = "int!", confirm = "bool", returnPreview = "bool" } },
+  set_frame_duration = { access = "structure", needsDocument = true, params = { frameNumber = "int!", durationMs = "int!", returnPreview = "bool" } },
+  set_frame_durations = { access = "structure", needsDocument = true, params = { durations = "array", fromFrame = "int", toFrame = "int", durationMs = "int", returnPreview = "bool" } },
+  move_frame = { access = "structure", needsDocument = true, params = { fromFrame = "int!", toFrame = "int!", returnPreview = "bool" } },
   list_tags = { access = "read", readOnly = true, params = { } },
-  create_tag = { access = "structure", params = { name = "string", fromFrame = "int!", toFrame = "int!", color = "color", direction = "enum:forward,reverse,pingpong,pingpong_reverse", repeats = "int", returnPreview = "bool" } },
-  update_tag = { access = "structure", params = { name = "string!", newName = "string", fromFrame = "int", toFrame = "int", color = "color", direction = "enum:forward,reverse,pingpong,pingpong_reverse", repeats = "int", returnPreview = "bool" } },
-  delete_tag = { access = "structure", params = { name = "string!", confirm = "bool!", returnPreview = "bool" } },
-  save_sprite_copy = { access = "file", params = { filePath = "path:write!", expectedFilePath = "string" } },
-  mark_sprite_saved = { access = "file", params = { filePath = "path:read!", spriteId = "int!", expectedRevision = "int!" } },
-  export_png = { access = "file", params = { outputPath = "path:write!", frameNumber = "int", scale = "int", overwrite = "bool" } },
-  export_sprite_sheet = { access = "file", params = { outputPath = "path:write!", frameNumbers = "array", tagName = "string", fromFrame = "int", toFrame = "int", layerNames = "array", layout = "enum:horizontal,vertical,grid", columns = "int", spacing = "int", scale = "int", overwrite = "bool" } },
-  render_animation_gif = { access = "file", params = { frameNumbers = "array!", tagName = "string", scale = "int", loop = "bool", outputPath = "path:write", overwrite = "bool" } },
+  create_tag = { access = "structure", needsDocument = true, params = { name = "string", fromFrame = "int!", toFrame = "int!", color = "color", direction = "enum:forward,reverse,pingpong,pingpong_reverse", repeats = "int", returnPreview = "bool" } },
+  update_tag = { access = "structure", needsDocument = true, params = { name = "string!", newName = "string", fromFrame = "int", toFrame = "int", color = "color", direction = "enum:forward,reverse,pingpong,pingpong_reverse", repeats = "int", returnPreview = "bool" } },
+  delete_tag = { access = "structure", needsDocument = true, params = { name = "string!", confirm = "bool!", returnPreview = "bool" } },
+  save_sprite_copy = { access = "file", needsDocument = true, params = { filePath = "path:write!", expectedFilePath = "string" } },
+  mark_sprite_saved = { access = "file", params = { filePath = "path:read!", documentId = "string!", expectedRevision = "int!" } },
+  export_png = { access = "file", needsDocument = true, params = { outputPath = "path:write!", frameNumber = "int", scale = "int", overwrite = "bool" } },
+  export_sprite_sheet = { access = "file", needsDocument = true, params = { outputPath = "path:write!", frameNumbers = "array", tagName = "string", fromFrame = "int", toFrame = "int", layerNames = "array", layout = "enum:horizontal,vertical,grid", columns = "int", spacing = "int", scale = "int", overwrite = "bool" } },
+  render_animation_gif = { access = "file", needsDocument = true, params = { frameNumbers = "array!", tagName = "string", scale = "int", loop = "bool", outputPath = "path:write", overwrite = "bool" } },
   load_reference_image = { access = "read", readOnly = true, params = { filePath = "path:read!" } },
   show_human_approval = { access = "read", readOnly = true, params = { title = "string", summary = "string", frameNumber = "int" } },
 }
@@ -1560,6 +1592,36 @@ local function checkCommandParams(command, params)
     if declared:sub(-1) == "!" and params[name] == nil then
       fail("INVALID_PARAMS", "Missing parameter '" .. name .. "' for '" .. command .. "'.")
     end
+  end
+end
+
+-- Whether a command may run now. The active sprite may have changed since it was written.
+function documents.check(command, params, wanted)
+  local active = documents.active()
+  if active and documents.shownLayers(active.sprite) ~= active.shownLayers then
+    documents.advance(active, "external", 0, JSON_NULL, true, "external_edit")
+  end
+  local needed = COMMAND_CONTRACT[command].needsDocument and not (command == "render_animation_gif" and params.outputPath == nil)
+  if type(wanted) ~= "table" or type(wanted.id) ~= "string" then
+    if needed then
+      fail("DOCUMENT_REQUIRED", "'" .. command .. "' must say which sprite it is for. Read the active sprite first.")
+    end
+    return
+  end
+  if not active or active.id ~= wanted.id then
+    local other = documents.find(wanted.id)
+    local details = { documentId = wanted.id, activeDocumentId = active and active.id or JSON_NULL }
+    if other then
+      fail("DOCUMENT_NOT_ACTIVE", "Nothing was done: '" .. app.fs.fileName(other.sprite.filename) .. "' is not the active sprite"
+        .. (active and ", '" .. app.fs.fileName(active.sprite.filename) .. "' is" or "") .. ". Use select_document to go back, or read the active sprite to work on it.", details)
+    end
+    fail("DOCUMENT_CLOSED", "Nothing was done: the sprite that this was for is not open any more."
+      .. (active and " Read the active sprite to work on it." or " Open or create a sprite first."), details)
+  end
+  if wanted.revision ~= nil and wanted.revision ~= active.revision then
+    fail("REVISION_CHANGED", "Nothing was done: the sprite is at revision " .. active.revision .. ", and this was for revision "
+      .. tostring(wanted.revision) .. ". Someone changed it. Read it again and decide with what it shows now.",
+      { documentId = active.id, expectedRevision = wanted.revision, revision = active.revision })
   end
 end
 
@@ -1616,23 +1678,17 @@ local function blendModeName(mode)
 end
 
 handlers.aseprite_status = function(params)
-  local spr = app.sprite
-  return {
-    connected = true,
-    hasActiveSprite = spr ~= nil,
-    filename = spr and spr.filename or "",
-    width = spr and spr.width or 0,
-    height = spr and spr.height or 0,
-    colorMode = spr and getColorModeString(spr.colorMode) or "",
-    layersCount = spr and #spr.layers or 0,
-    framesCount = spr and #spr.frames or 0,
-    activeLayer = activeLayerName(spr),
-    activeFrame = (spr and app.frame) and app.frame.frameNumber or 1,
-    bridgeTarget = WS_BASE_URL,
-    remoteMode = REMOTE_MODE,
-    healthCheckCount = state.healthCheckCount,
-    revision = state.revision
-  }
+  local result = documents.describe(app.sprite)
+  result.connected = true
+  result.hasActiveSprite = app.sprite ~= nil
+  result.bridgeTarget = WS_BASE_URL
+  result.remoteMode = REMOTE_MODE
+  result.healthCheckCount = state.healthCheckCount
+  result.openDocuments = listOf()
+  for _, spr in ipairs(app.sprites) do
+    table.insert(result.openDocuments, { documentId = documents.of(spr).id, filename = spr.filename, isModified = spr.isModified, isActive = spr == app.sprite })
+  end
+  return result
 end
 
 handlers.get_sprite_info = function(params)
@@ -1669,7 +1725,6 @@ handlers.get_sprite_info = function(params)
     frames = frames,
     activeLayer = activeLayerName(app.sprite),
     activeFrame = app.frame and app.frame.frameNumber or 1,
-    revision = state.revision
   }
 end
 
@@ -1700,7 +1755,6 @@ handlers.get_canvas = function(params)
     height = spr.height,
     frameNumber = frameNum,
     rgbaBase64 = imageRgbaBase64(composed, spr),
-    revision = state.revision
   }
 end
 
@@ -1778,7 +1832,6 @@ handlers.get_pixel_grid = function(params)
     format = format,
     grid = grid,
     indexedSource = isIndexed,
-    revision = state.revision
   }
   if params.region ~= nil then
     result.origin = { x = rx, y = ry }
@@ -1799,7 +1852,6 @@ handlers.inspect_sprite = function(params)
     activeLayer = activeLayerName(app.sprite),
     activeFrame = app.frame and app.frame.frameNumber or 1,
     pixelGrid = gridRes,
-    revision = state.revision
   }
 end
 
@@ -1823,15 +1875,15 @@ handlers.set_pixels = function(params)
       app.transaction("MCP: set_pixels", function() applyPixelEdit(spr, targetLayer, targetFrame, cel, edit) end)
       app.refresh()
     end)
-    state.revision = state.revision + 1
-    recordPixelChange(state.revision, modifiedCount, bounds)
+    documents.advance(documents.of(spr), "pixels", modifiedCount, bounds, false, "mcp_mutation")
   end
 
   local res = {
     pixelsModified = modifiedCount,
     pixelsChanged = modifiedCount,
     bounds = bounds,
-    revision = state.revision
+    layer = targetLayer.name,
+    frameNumber = targetFrame.frameNumber,
   }
   if params.returnPreview then
     attachFramePreview(res, spr, targetFrame.frameNumber)
@@ -2223,14 +2275,13 @@ handlers.batch_animation_edits = function(params)
     local noChangeResult = {
       success = true,
       changed = false,
-      revision = state.revision,
       operationsApplied = 0,
       framesTouched = 0,
       pixelsChanged = 0,
       bounds = bounds
     }
     if params and params.returnPreview and spr then
-      local previewFrame = (app.frame and app.frame.frameNumber) or 1
+      local previewFrame = documents.impliedFrame(spr)
       attachFramePreview(noChangeResult, spr, previewFrame)
     end
     return noChangeResult
@@ -2265,7 +2316,7 @@ handlers.batch_animation_edits = function(params)
     end)
   end)
 
-  local primaryFrame = (resolvedFramesList[1]) or (app.frame and app.frame.frameNumber) or 1
+  local primaryFrame = resolvedFramesList[1] or documents.impliedFrame(spr)
   return finishMutation(params, {
     changed = true,
     operationsApplied = opCount,
@@ -2408,7 +2459,8 @@ handlers.flood_fill = function(params)
       pixelsModified = 0,
       pixelsChanged = 0,
       bounds = { x = 0, y = 0, width = 0, height = 0 },
-      revision = state.revision
+      layer = targetLayer.name,
+      frameNumber = targetFrame.frameNumber,
     }
   end
 
@@ -2507,7 +2559,8 @@ handlers.replace_color = function(params)
       pixelsModified = 0,
       pixelsChanged = 0,
       bounds = { x = 0, y = 0, width = 0, height = 0 },
-      revision = state.revision
+      layer = targetLayer.name,
+      frameNumber = targetFrame.frameNumber,
     }
   end
 
@@ -2517,12 +2570,13 @@ end
 
 handlers.get_changes_since = function(params)
   local since = params.sinceRevision
-  local requestedSessionId = params.sessionId
+  local document = documents.active()
+  local revision = document and document.revision or 0
   local function refreshRequired(reason)
     return {
       changed = true,
       sinceRevision = since,
-      currentRevision = state.revision,
+      currentRevision = revision,
       sessionId = state.sessionId,
       resyncRequired = true,
       gap = true,
@@ -2531,18 +2585,22 @@ handlers.get_changes_since = function(params)
     }
   end
 
-  if requestedSessionId ~= nil and requestedSessionId ~= state.sessionId then
+  if params.sessionId ~= nil and params.sessionId ~= state.sessionId then
     return refreshRequired("session_changed")
   end
-  if type(since) ~= "number" or since < 0 or math.floor(since) ~= since then
+  -- A revision means nothing without the sprite it belongs to.
+  if not document or params.documentId ~= document.id then
+    return refreshRequired(params.documentId == nil and "document_unknown" or "document_changed")
+  end
+  if type(since) ~= "number" or since < 1 or math.floor(since) ~= since then
     return refreshRequired("invalid_revision")
   end
 
-  if since == state.revision then
+  if since == revision then
     return {
       changed = false,
       sinceRevision = since,
-      currentRevision = state.revision,
+      currentRevision = revision,
       sessionId = state.sessionId,
       resyncRequired = false,
       gap = false,
@@ -2552,12 +2610,12 @@ handlers.get_changes_since = function(params)
     }
   end
 
-  if since > state.revision or (state.revision - since) > MAX_CHANGE_JOURNAL_ENTRIES then
+  if since > revision or (revision - since) > MAX_CHANGE_JOURNAL_ENTRIES then
     return refreshRequired("revision_out_of_range")
   end
 
   local journalMap = {}
-  for _, entry in ipairs(state.changeJournal) do
+  for _, entry in ipairs(document.journal) do
     journalMap[entry.revision] = entry
   end
 
@@ -2567,7 +2625,7 @@ handlers.get_changes_since = function(params)
   local changes = listOf()
   local fullRefreshRequired = false
 
-  for r = since + 1, state.revision do
+  for r = since + 1, revision do
     local entry = journalMap[r]
     if not entry then
       return refreshRequired("journal_gap")
@@ -2598,7 +2656,7 @@ handlers.get_changes_since = function(params)
   return {
     changed = true,
     sinceRevision = since,
-    currentRevision = state.revision,
+    currentRevision = revision,
     sessionId = state.sessionId,
     resyncRequired = false,
     gap = false,
@@ -2625,7 +2683,7 @@ handlers.get_palette = function(params)
       })
     end
   end
-  return { count = #colors, colors = colors, revision = state.revision }
+  return { count = #colors, colors = colors }
 end
 
 handlers.set_palette_color = function(params)
@@ -2910,7 +2968,7 @@ handlers.get_cel = function(params)
   local frame = resolveTargetFrame(spr, params.frameNumber)
   local cel = layer:cel(frame)
   if not cel then
-    return { success = true, hasCel = false, layer = layer.name, frameNumber = frame.frameNumber, revision = state.revision }
+    return { success = true, hasCel = false, layer = layer.name, frameNumber = frame.frameNumber }
   end
   local linkedCels = linkedCelsForCel(spr, cel)
   local linkedFrames = linkedFramesForCel(spr, layer, cel)
@@ -2928,7 +2986,6 @@ handlers.get_cel = function(params)
       linkedFrames = linkedFrames,
       linkedCels = linkedCels
     },
-    revision = state.revision
   }
 end
 
@@ -2991,7 +3048,7 @@ handlers.set_cel_position = function(params)
   local newX = hasAbsolute and (params.x or cel.position.x) or (cel.position.x + (params.dx or 0))
   local newY = hasAbsolute and (params.y or cel.position.y) or (cel.position.y + (params.dy or 0))
   if newX == cel.position.x and newY == cel.position.y then
-    return { success = true, changed = false, position = { x = newX, y = newY }, bounds = oldBounds, revision = state.revision }
+    return { success = true, changed = false, position = { x = newX, y = newY }, bounds = oldBounds }
   end
   executeMcpMutation(function()
     app.transaction("MCP move cel", function() cel.position = Point(newX, newY) end)
@@ -3019,7 +3076,7 @@ handlers.set_cel_opacity = function(params)
     error("opacity must be an integer from 0 through 255.")
   end
   if cel.opacity == params.opacity then
-    return { success = true, changed = false, opacity = cel.opacity, bounds = celBounds(cel), revision = state.revision }
+    return { success = true, changed = false, opacity = cel.opacity, bounds = celBounds(cel) }
   end
   executeMcpMutation(function()
     app.transaction("MCP set cel opacity", function() cel.opacity = params.opacity end)
@@ -3086,7 +3143,7 @@ handlers.unlink_cel = function(params)
   local cel = layer:cel(frame)
   if not cel then error("Cel not found at target layer and frame.") end
   if #linkedCelsForCel(spr, cel) == 0 then
-    return { success = true, changed = false, linked = false, bounds = celBounds(cel), revision = state.revision }
+    return { success = true, changed = false, linked = false, bounds = celBounds(cel) }
   end
   executeMcpMutation(function()
     app.transaction("MCP unlink cel", function() cel.image = cel.image:clone() end)
@@ -3213,7 +3270,7 @@ handlers.list_layer_tree = function(params)
     end
     return nodes
   end
-  return { success = true, layers = visit(spr), revision = state.revision }
+  return { success = true, layers = visit(spr) }
 end
 
 handlers.move_layer_to_group = function(params)
@@ -3232,7 +3289,7 @@ handlers.move_layer_to_group = function(params)
   end
   local previousParent = layer.parent
   if previousParent == parent and (params.targetIndex == nil or layer.stackIndex == params.targetIndex) then
-    return { success = true, changed = false, name = layer.name, parentGroup = params.parentGroup or JSON_NULL, bounds = rectToTable(spr.bounds), revision = state.revision }
+    return { success = true, changed = false, name = layer.name, parentGroup = params.parentGroup or JSON_NULL, bounds = rectToTable(spr.bounds) }
   end
   executeMcpMutation(function()
     app.transaction("MCP move layer to group", function()
@@ -3279,7 +3336,7 @@ handlers.set_layer_blend_mode = function(params)
   local mode = BLEND_MODES[params.blendMode]
   if not mode then error("Unsupported blend mode: " .. tostring(params.blendMode)) end
   if layer.blendMode == mode then
-    return { success = true, changed = false, name = layer.name, blendMode = params.blendMode, bounds = rectToTable(spr.bounds), revision = state.revision }
+    return { success = true, changed = false, name = layer.name, blendMode = params.blendMode, bounds = rectToTable(spr.bounds) }
   end
   executeMcpMutation(function()
     app.transaction("MCP set layer blend mode", function() layer.blendMode = mode end)
@@ -3318,7 +3375,7 @@ handlers.flatten_layers = function(params)
   if not spr then error("No active sprite.") end
   if params.confirm ~= true then error("flatten_layers requires confirm: true") end
   if #spr.layers <= 1 then
-    return { success = true, changed = false, layerCount = #spr.layers, bounds = rectToTable(spr.bounds), revision = state.revision }
+    return { success = true, changed = false, layerCount = #spr.layers, bounds = rectToTable(spr.bounds) }
   end
   requireNothingLocked(spr)
   executeMcpMutation(function()
@@ -3372,13 +3429,13 @@ handlers.list_slices = function(params)
   if not spr then error("No active sprite.") end
   local slices = listOf()
   for _, slice in ipairs(spr.slices or {}) do table.insert(slices, sliceToTable(slice)) end
-  return { success = true, slices = slices, revision = state.revision }
+  return { success = true, slices = slices }
 end
 
 handlers.get_slice = function(params)
   local spr = app.sprite
   if not spr then error("No active sprite.") end
-  return { success = true, slice = sliceToTable(findSliceByName(spr, params.name)), revision = state.revision }
+  return { success = true, slice = sliceToTable(findSliceByName(spr, params.name)) }
 end
 
 handlers.create_slice = function(params)
@@ -3458,7 +3515,6 @@ handlers.get_selection = function(params)
   if not spr then error("No active sprite.") end
   local result = selectionResult(spr)
   result.success = true
-  result.revision = state.revision
   return result
 end
 
@@ -3486,7 +3542,7 @@ handlers.clear_selection = function(params)
   local spr = app.sprite
   if not spr then error("No active sprite.") end
   if spr.selection.isEmpty then
-    local result = selectionResult(spr); result.success = true; result.revision = state.revision; result.changed = false; return result
+    local result = selectionResult(spr); result.success = true; result.changed = false; return result
   end
   local oldBounds = rectToTable(spr.selection.bounds)
   executeMcpMutation(function()
@@ -3552,7 +3608,7 @@ handlers.list_tilesets = function(params)
   requireTilemapApi()
   local result = listOf()
   for index, tileset in ipairs(spr.tilesets or {}) do table.insert(result, tilesetToTable(tileset, index - 1)) end
-  return { success = true, tilesets = result, revision = state.revision }
+  return { success = true, tilesets = result }
 end
 
 handlers.create_tileset = function(params)
@@ -3613,7 +3669,6 @@ handlers.get_tile = function(params)
     color = tile.color and string.format("#%02X%02X%02X%02X", tile.color.red, tile.color.green, tile.color.blue, tile.color.alpha) or JSON_NULL,
     data = tile.data or "",
     pngBase64 = exportImagePngBase64(tile.image, spr),
-    revision = state.revision
   }
 end
 
@@ -3639,7 +3694,7 @@ handlers.set_tile_pixels = function(params)
       maxX = math.max(maxX, pixel.x); maxY = math.max(maxY, pixel.y)
     end
   end
-  if changed == 0 then return { success = true, changed = false, pixelsChanged = 0, bounds = { x = 0, y = 0, width = 0, height = 0 }, revision = state.revision } end
+  if changed == 0 then return { success = true, changed = false, pixelsChanged = 0, bounds = { x = 0, y = 0, width = 0, height = 0 } } end
   executeMcpMutation(function()
     app.transaction("MCP set tile pixels", function() tile.image = image end)
     app.refresh()
@@ -3704,7 +3759,7 @@ handlers.get_tilemap = function(params)
   if not layer.isTilemap then error("Target layer is not a tilemap.") end
   local frame = resolveTargetFrame(spr, params.frameNumber)
   local cel = layer:cel(frame)
-  if not cel then return { success = true, hasCel = false, layer = layer.name, frameNumber = frame.frameNumber, revision = state.revision } end
+  if not cel then return { success = true, hasCel = false, layer = layer.name, frameNumber = frame.frameNumber } end
   local rows = listOf()
   for y = 0, cel.image.height - 1 do
     local row = {}
@@ -3724,7 +3779,7 @@ handlers.get_tilemap = function(params)
     success = true, hasCel = true, layer = layer.name, frameNumber = frame.frameNumber,
     width = cel.image.width, height = cel.image.height,
     tileWidth = layer.tileset.grid.tileSize.width, tileHeight = layer.tileset.grid.tileSize.height,
-    origin = { x = cel.position.x, y = cel.position.y }, tiles = rows, revision = state.revision
+    origin = { x = cel.position.x, y = cel.position.y }, tiles = rows
   }
 end
 
@@ -3758,7 +3813,7 @@ handlers.set_tiles = function(params)
       maxX = math.max(maxX, item.x); maxY = math.max(maxY, item.y)
     end
   end
-  if changed == 0 then return { success = true, changed = false, tilesChanged = 0, bounds = { x = 0, y = 0, width = 0, height = 0 }, revision = state.revision } end
+  if changed == 0 then return { success = true, changed = false, tilesChanged = 0, bounds = { x = 0, y = 0, width = 0, height = 0 } } end
   executeMcpMutation(function()
     app.transaction("MCP set tiles", function()
       if cel then
@@ -3869,7 +3924,6 @@ handlers.inspect_animation = function(params)
     totalLayers = totalLayers,
     totalCels = totalCels,
     totalDurationMs = totalDurationMs,
-    revision = state.revision
   }
 end
 
@@ -3989,7 +4043,6 @@ handlers.move_frame = function(params)
       fromFrame = fromFrame,
       toFrame = toFrame,
       moved = false,
-      revision = state.revision
     }
   end
 
@@ -4303,7 +4356,6 @@ handlers.update_tag = function(params)
       fromFrame = targetTag.fromFrame.frameNumber,
       toFrame = targetTag.toFrame.frameNumber,
       repeats = targetTag.repeats or 0,
-      revision = state.revision
     }
   end
 
@@ -4410,25 +4462,46 @@ handlers.new_sprite = function(params)
   if mode == ColorMode.INDEXED then spr:setPalette(startingPalette()) end
   app.sprite = spr
   app.refresh()
-  state.revision = 1
-  resetChangeJournal()
-  recordChange(state.revision, "sprite", 0, rectToTable(spr.bounds), true, "new_sprite")
-  local result = { success = true, width = w, height = h, colorMode = params.colorMode or "rgb", revision = state.revision }
+  local result = { success = true, width = w, height = h, colorMode = params.colorMode or "rgb" }
   if params.returnPreview then attachFramePreview(result, spr, 1) end
   return result
 end
 
+local function openDocument(spr)
+  return { success = true, filename = spr.filename, width = spr.width, height = spr.height, frames = #spr.frames, isModified = spr.isModified }
+end
+
 handlers.open_sprite = function(params)
   local alreadyOpen = {}
-  for _, open in ipairs(app.sprites) do alreadyOpen[open.id] = true end
+  local isImage = not params.filePath:lower():match("%.ase%a*$")
+  for _, open in ipairs(app.sprites) do
+    alreadyOpen[open.id] = true
+    -- The editor would open a second copy, and saving one of them would undo the other. An
+    -- image open alone is not the sequence that starts with it.
+    local sameContent = not isImage or (#open.frames > 1) == (params.asAnimation == true)
+    if sameContent and app.fs.isFile(open.filename) and documents.samePath(open.filename, params.filePath) then
+      app.sprite = open
+      app.refresh()
+      local result = openDocument(open)
+      result.alreadyOpen = true
+      return result
+    end
+  end
   -- Without an answer here, a numbered image opens a window that asks for the whole sequence.
   app.command.OpenFile{ ui = false, filename = params.filePath, sequence = params.asAnimation and "yes" or "no" }
   local spr = app.sprite
   if not spr or alreadyOpen[spr.id] then fail("OPEN_FAILED", "The editor could not open '" .. params.filePath .. "'. The file may be damaged or of an unsupported version.") end
-  state.revision = 1
-  resetChangeJournal()
-  recordChange(state.revision, "sprite", 0, rectToTable(spr.bounds), true, "open_sprite")
-  return { success = true, filename = spr.filename, frames = #spr.frames, revision = state.revision }
+  local result = openDocument(spr)
+  result.alreadyOpen = false
+  return result
+end
+
+handlers.select_document = function(params)
+  local document = documents.find(params.documentId)
+  if not document then fail("DOCUMENT_CLOSED", "No open sprite has this documentId. aseprite_status lists the open ones.") end
+  app.sprite = document.sprite
+  app.refresh()
+  return openDocument(document.sprite)
 end
 
 local function refuseExistingFile(path, overwrite)
@@ -4462,17 +4535,17 @@ handlers.save_sprite_copy = function(params)
   end
   spr:saveCopyAs(params.filePath)
   return {
-    success = true, filePath = params.filePath, spriteId = spr.id, revision = state.revision,
+    success = true, filePath = params.filePath,
     width = spr.width, height = spr.height, frames = #spr.frames
   }
 end
 
 handlers.mark_sprite_saved = function(params)
-  local spr
-  for _, open in ipairs(app.sprites) do if open.id == params.spriteId then spr = open end end
-  if not spr then fail("SPRITE_CLOSED", "The sprite was closed before it could be marked as saved.") end
+  local document = documents.find(params.documentId)
+  if not document then fail("DOCUMENT_CLOSED", "The sprite was closed before it could be marked as saved.") end
+  local spr = document.sprite
   -- An edit made after the copy is not in the file, so the sprite stays unsaved.
-  local upToDate = params.expectedRevision == state.revision
+  local upToDate = params.expectedRevision == document.revision
   if upToDate then
     -- Only Sprite:saveAs clears the unsaved mark. The file it writes here is discarded.
     local scratch = app.fs.joinPath(app.fs.tempPath, string.format("ase_mcp_saved_%d_%d.aseprite", os.time(), math.random(1000, 9999)))
@@ -4480,7 +4553,7 @@ handlers.mark_sprite_saved = function(params)
     os.remove(scratch)
   end
   spr.filename = params.filePath
-  return { success = true, filename = spr.filename, isModified = spr.isModified, revision = state.revision }
+  return { success = true, filename = spr.filename, isModified = spr.isModified, documentId = document.id, revision = document.revision }
 end
 
 handlers.export_png = function(params)
@@ -4572,7 +4645,7 @@ handlers.export_sprite_sheet = function(params)
     end
   else
     if (params.fromFrame == nil) ~= (params.toFrame == nil) then error("fromFrame and toFrame must be provided together.") end
-    local fromFrame = params.fromFrame or ((app.frame and app.frame.frameNumber) or 1)
+    local fromFrame = params.fromFrame or documents.impliedFrame(spr)
     local toFrame = params.toFrame or fromFrame
     if fromFrame < 1 or toFrame > #spr.frames or fromFrame > toFrame then
       error("Invalid frame range.")
@@ -4738,6 +4811,120 @@ handlers.resize_canvas = function(params)
 end
 
 -- ------------------------------------------------------------------------------
+-- What the server is told about the active sprite, and how commands run
+-- ------------------------------------------------------------------------------
+function documents.activeFrame()
+  return (app.sprite and app.frame) and app.frame.frameNumber or 1
+end
+
+function documents.describe(spr)
+  return {
+    filename = spr and spr.filename or "",
+    width = spr and spr.width or 0,
+    height = spr and spr.height or 0,
+    colorMode = spr and getColorModeString(spr.colorMode) or "",
+    layersCount = spr and #spr.layers or 0,
+    framesCount = spr and #spr.frames or 0,
+    activeLayer = activeLayerName(spr),
+    activeFrame = documents.activeFrame()
+  }
+end
+
+function documents.samePath(left, right)
+  local function plain(value)
+    value = app.fs.normalizePath(value)
+    return app.fs.pathSeparator == "\\" and value:gsub("/", "\\"):lower() or value
+  end
+  return plain(left) == plain(right)
+end
+
+-- Tells every server when the active sprite, its revision, its frame or its layer is not the
+-- one it knows. Nothing is sent when nothing changed.
+function documents.report(fromUndo)
+  local open = {}
+  for _, spr in ipairs(app.sprites) do open[spr.id] = true end
+  for id in pairs(documents.open) do
+    if not open[id] then
+      documents.open[id] = nil
+      state.spriteListeners[id] = nil
+    end
+  end
+
+  local spr, document = app.sprite, documents.active()
+  local now = {
+    documentId = document and document.id or JSON_NULL,
+    revision = document and document.revision or 0,
+    frame = documents.activeFrame(),
+    layer = activeLayerId()
+  }
+  local known = state.reported
+  if not state.ws or not state.authenticated then return end
+  local event
+  if known.documentId ~= now.documentId then event = "sprite_switched"
+  elseif known.revision ~= now.revision then event = "revision_changed"
+  elseif known.frame ~= now.frame then event = "frame_changed"
+  elseif known.layer ~= now.layer then event = "layer_changed"
+  else return end
+  state.reported = now
+  pcall(function()
+    state.ws:sendText(bridgeJson.encode({
+      event = event,
+      data = {
+        documentId = now.documentId,
+        revision = now.revision,
+        sessionId = state.sessionId,
+        fromUndo = fromUndo or false,
+        activeSprite = spr and documents.describe(spr) or JSON_NULL
+      }
+    }))
+  end)
+end
+
+function documents.watch(document)
+  local spr = document.sprite
+  local code = spr.events:on('change', function(ev)
+    if state.isExecutingMcp then return end
+    local fromUndo = ev and ev.fromUndo or false
+    documents.advance(document, "external", 0, JSON_NULL, true, fromUndo and "external_undo" or "external_edit")
+    if state.runningCommands == 0 then documents.report(fromUndo) end
+  end)
+  state.spriteListeners[spr.id] = { spr = spr, code = code }
+end
+
+local function runCommand(command, params, access, wanted)
+  checkCommandParams(command, params)
+  requireAccess(command, params, access)
+  documents.check(command, params, wanted)
+  approximations = { reported = {}, seen = {}, count = 0 }
+  state.runningCommands = state.runningCommands + 1
+  documents.wanted = type(wanted) == "table" and wanted or nil
+  local layer, frame = activeLayerId(), documents.activeFrame()
+  local ok, result = pcall(handlers[command], params)
+  documents.wanted = nil
+  state.runningCommands = state.runningCommands - 1
+  local document = documents.active()
+  if document then document.shownLayers = documents.shownLayers(document.sprite) end
+  -- Before the answer, so that the server already knows the sprite when it gets it.
+  documents.report()
+  if not ok then error(result, 0) end
+  if approximations.count > 0 then
+    result.approximatedColors = approximations.reported
+    result.approximatedColorCount = approximations.count
+  end
+  if result.documentId == nil then
+    result.documentId = document and document.id or JSON_NULL
+    result.revision = document and document.revision or 0
+  end
+  if document then
+    result.active = {
+      layer = activeLayerId(), layerName = activeLayerName(document.sprite), frame = documents.activeFrame(),
+      moved = activeLayerId() ~= layer or documents.activeFrame() ~= frame
+    }
+  end
+  return result
+end
+
+-- ------------------------------------------------------------------------------
 -- UI Status Indicator & WebSocket Client Initializer
 -- ------------------------------------------------------------------------------
 local initWebSocket
@@ -4795,7 +4982,6 @@ handlers.show_human_approval = function(params)
     feedback = dlg.data.feedback or "",
     frameNumber = frame.frameNumber,
     previewShown = previewAdded,
-    revision = state.revision
   }
 end
 
@@ -5001,7 +5187,7 @@ initWebSocket = function(dlg)
                 asepriteVersion = tostring(app.version or "unknown"),
                 apiVersion = tonumber(app.apiVersion) or 0,
                 sessionId = state.sessionId,
-                revision = state.revision,
+                revision = documents.active() and documents.active().revision or 0,
                 capabilities = {
                   animationBatch = true,
                   changeJournal = true,
@@ -5020,6 +5206,8 @@ initWebSocket = function(dlg)
             if not sent then giveUp("Handshake failed (check server logs)") end
           elseif req.event == "hello_ack" and daemonVerified and details.sessionId == state.sessionId then
             state.authenticated = true
+            state.reported = {}
+            documents.report()
             local syncStatus = details.resyncRequired and "resync required" or "in sync"
             dlg:modify{ id = "status_lbl", text = "Connected (" .. PORT .. ") [" .. syncStatus .. "]" }
             app.tip("Connected to MCP Server (" .. BRIDGE_HOST .. ":" .. PORT .. ")", 3)
@@ -5035,18 +5223,7 @@ initWebSocket = function(dlg)
             giveUp("The program on port " .. PORT .. " is not a compatible server (retrying...)")
           end
         elseif req.id and req.command and handlers[req.command] and COMMAND_CONTRACT[req.command] then
-          local success, resultOrErr = pcall(function()
-            local params = req.params or {}
-            checkCommandParams(req.command, params)
-            requireAccess(req.command, params, req.access)
-            approximations = { reported = {}, seen = {}, count = 0 }
-            local result = handlers[req.command](params)
-            if approximations.count > 0 then
-              result.approximatedColors = approximations.reported
-              result.approximatedColorCount = approximations.count
-            end
-            return result
-          end)
+          local success, resultOrErr = pcall(runCommand, req.command, req.params or {}, req.access, req.document)
           local response = { id = req.id, success = success }
           if success then
             response.result = resultOrErr
@@ -5167,110 +5344,11 @@ local function initBridge()
   startBridgeHealthCheck(dlg)
 end
 
--- ------------------------------------------------------------------------------
--- Sprite Event Monitoring for Revision Invalidation
--- ------------------------------------------------------------------------------
-local function hookSpriteEvents(spr)
-  if not spr or not spr.id or state.hookedSprites[spr.id] then return end
-  state.hookedSprites[spr.id] = true
-
-  local listenerCode = spr.events:on('change', function(ev)
-    if not state.isExecutingMcp then
-      state.revision = state.revision + 1
-      recordChange(
-        state.revision,
-        "external",
-        0,
-        JSON_NULL,
-        true,
-        ev and ev.fromUndo and "external_undo" or "external_edit"
-      )
-      if state.ws and state.authenticated then
-        pcall(function()
-          state.ws:sendText(bridgeJson.encode({
-            event = "revision_changed",
-            data = {
-              revision = state.revision,
-              sessionId = state.sessionId,
-              fromUndo = ev and ev.fromUndo or false
-            }
-          }))
-        end)
-      end
-    end
-  end)
-
-  state.spriteListeners[spr.id] = { spr = spr, code = listenerCode }
-end
-
+-- During a command the active sprite may be a temporary one, so what changed is told at its end.
 state.sitechangeListenerId = app.events:on('sitechange', function()
-  if app.sprite then
-    hookSpriteEvents(app.sprite)
-    local spriteId = tostring(app.sprite.id or app.sprite.filename or app.sprite)
-    local frameNumber = app.frame and app.frame.frameNumber or 1
-    local layerId = activeLayerId()
-
-    if state.ws and state.authenticated then
-      if state.lastSpriteId ~= spriteId then
-        pcall(function()
-          state.ws:sendText(bridgeJson.encode({
-            event = "sprite_switched",
-            data = {
-              revision = state.revision,
-              sessionId = state.sessionId,
-              activeSprite = {
-                filename = app.sprite.filename,
-                width = app.sprite.width,
-                height = app.sprite.height,
-                colorMode = tostring(app.sprite.colorMode),
-                layerCount = #app.sprite.layers,
-                frameCount = #app.sprite.frames,
-                activeLayer = activeLayerName(app.sprite),
-                activeFrame = frameNumber
-              }
-            }
-          }))
-        end)
-      else
-        if state.lastFrameNumber ~= frameNumber then
-          pcall(function()
-            state.ws:sendText(bridgeJson.encode({
-              event = "frame_changed",
-              data = {
-                revision = state.revision,
-                sessionId = state.sessionId,
-                activeFrame = frameNumber
-              }
-            }))
-          end)
-        end
-        if state.lastLayerId ~= layerId then
-          pcall(function()
-            state.ws:sendText(bridgeJson.encode({
-              event = "layer_changed",
-              data = {
-                revision = state.revision,
-                sessionId = state.sessionId,
-                activeLayer = activeLayerName(app.sprite)
-              }
-            }))
-          end)
-        end
-      end
-    end
-
-    state.lastSpriteId = spriteId
-    state.lastFrameNumber = frameNumber
-    state.lastLayerId = layerId
-  end
+  if state.runningCommands == 0 then documents.report() end
 end)
-
-if app.sprite then
-  hookSpriteEvents(app.sprite)
-  state.lastSpriteId = tostring(app.sprite.id or app.sprite.filename or app.sprite)
-  state.lastFrameNumber = app.frame and app.frame.frameNumber or 1
-  state.lastLayerId = activeLayerId()
-end
+documents.report()
 
 -- Launch bridge
 initBridge()

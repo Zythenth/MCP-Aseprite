@@ -53,6 +53,8 @@ export class TestHarness {
     this.client = new Client({ name: "test-harness", version: "1.0.0" }, { capabilities: {} });
     await this.client.connect(clientTransport);
     this.cleanup.push(() => this.client.close());
+    // Tools that change something need to know which sprite the client has seen.
+    await this.callTool("aseprite_status");
   }
 
   async teardown(): Promise<void> {

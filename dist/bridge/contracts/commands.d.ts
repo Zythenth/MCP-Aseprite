@@ -31,6 +31,7 @@ export declare const COMMAND_CONTRACTS: {
     get_changes_since: CommandContract;
     new_sprite: CommandContract;
     open_sprite: CommandContract;
+    select_document: CommandContract;
     resize_canvas: CommandContract;
     get_canvas: CommandContract;
     get_pixel_grid: CommandContract;
@@ -112,6 +113,8 @@ export declare const COMMAND_CONTRACTS: {
     show_human_approval: CommandContract;
 };
 export type CommandName = keyof typeof COMMAND_CONTRACTS;
+/** Commands that must say which sprite, and which revision of it, they were written for. */
+export declare function needsDocument(name: string, params?: Record<string, unknown>): boolean;
 /** Commands that a read-only connection may send. A GIF without a path is made in memory. */
 export declare function isReadOnlyCommand(name: string, params?: Record<string, unknown>): boolean;
 export declare function contractOf(name: string): CommandContract | undefined;

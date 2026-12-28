@@ -54,8 +54,6 @@ export function registerEngineExportTools(server, dispatcher, state) {
             const outputDirectory = validateDirectoryPath(args.outputDirectory, roots, true, projectRoot);
             const baseName = fileStem(args.baseName);
             const inspection = await dispatcher.send("inspect_animation", {}, 10_000);
-            if (typeof inspection.revision === "number")
-                state.setRevision(inspection.revision);
             if (!inspection.frames.length)
                 throw new Error("The active sprite has no frames.");
             for (const event of args.events) {

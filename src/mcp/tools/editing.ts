@@ -2,7 +2,6 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { CommandDispatcher } from "../../bridge/dispatcher.js";
-import { BridgeState } from "../../bridge/state.js";
 import { decodePngBase64Sync, encodeRgbaToPngBase64 } from "../../image/png.js";
 import { bridgePreviewPngBase64 } from "../../image/bridgeCanvas.js";
 import { scaleNearestNeighbor } from "../../image/scaling.js";
@@ -12,8 +11,7 @@ import { hexColor } from "../parameters.js";
 
 export function registerEditingTools(
   server: McpServer,
-  dispatcher: CommandDispatcher,
-  stateTracker: BridgeState
+  dispatcher: CommandDispatcher
 ): void {
   // 1. set_pixels (PRIMARY DRAWING TOOL)
   server.tool(
@@ -37,9 +35,6 @@ export function registerEditingTools(
       try {
         const { previewScale, ...command } = params;
         const res = await dispatcher.send<any>("set_pixels", command, 15000);
-        if (typeof res.revision === "number") {
-          stateTracker.setRevision(res.revision);
-        }
 
         const content: any[] = [];
 
@@ -67,6 +62,8 @@ export function registerEditingTools(
             success: true,
             pixelsModified: res.pixelsModified ?? res.modifiedPixels ?? params.pixels.length,
             bounds: res.bounds ?? { x: 0, y: 0, width: 0, height: 0 },
+            layer: res.layer,
+            frameNumber: res.frameNumber,
             approximatedColors: res.approximatedColors,
             approximatedColorCount: res.approximatedColorCount,
             revision: res.revision,
@@ -96,9 +93,6 @@ export function registerEditingTools(
     async (params) => {
       try {
         const res = await dispatcher.send<any>("set_pixel", params, 10000);
-        if (typeof res.revision === "number") {
-          stateTracker.setRevision(res.revision);
-        }
 
         const content: any[] = [];
         const returnedPreview = params.returnPreview ? bridgePreviewPngBase64(res) : undefined;
@@ -116,6 +110,8 @@ export function registerEditingTools(
             success: true,
             pixelsModified: res.pixelsModified ?? 1,
             bounds: res.bounds ?? { x: params.x, y: params.y, width: 1, height: 1 },
+            layer: res.layer,
+            frameNumber: res.frameNumber,
             approximatedColors: res.approximatedColors,
             approximatedColorCount: res.approximatedColorCount,
             revision: res.revision,
@@ -148,9 +144,6 @@ export function registerEditingTools(
     async (params) => {
       try {
         const res = await dispatcher.send<any>("erase_pixels", { ...params, pixels: undefined, points: params.pixels }, 10000);
-        if (typeof res.revision === "number") {
-          stateTracker.setRevision(res.revision);
-        }
 
         const content: any[] = [];
         const returnedPreview = params.returnPreview ? bridgePreviewPngBase64(res) : undefined;
@@ -168,6 +161,8 @@ export function registerEditingTools(
             success: true,
             pixelsErased: res.pixelsErased ?? res.pixelsModified ?? params.pixels.length,
             bounds: res.bounds ?? { x: 0, y: 0, width: 0, height: 0 },
+            layer: res.layer,
+            frameNumber: res.frameNumber,
             approximatedColors: res.approximatedColors,
             approximatedColorCount: res.approximatedColorCount,
             revision: res.revision,
@@ -188,7 +183,7 @@ export function registerEditingTools(
     { returnPreview: z.boolean().optional().default(false) },
     async (params) => {
       try {
-        return bridgeToolResult(await dispatcher.send<any>("undo", params, 5000), stateTracker, params.returnPreview);
+        return bridgeToolResult(await dispatcher.send<any>("undo", params, 5000), params.returnPreview);
       } catch (error) { return bridgeToolError(error); }
     }
   );
@@ -200,7 +195,7 @@ export function registerEditingTools(
     { returnPreview: z.boolean().optional().default(false) },
     async (params) => {
       try {
-        return bridgeToolResult(await dispatcher.send<any>("redo", params, 5000), stateTracker, params.returnPreview);
+        return bridgeToolResult(await dispatcher.send<any>("redo", params, 5000), params.returnPreview);
       } catch (error) { return bridgeToolError(error); }
     }
   );

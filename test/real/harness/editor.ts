@@ -99,6 +99,10 @@ export class RealEditor {
   private readonly framebuffer: string;
   private xvfb!: ChildProcess;
   private readonly clients: Client[] = [];
+  /** Clients that did not read the sprite since a script of the test ran in the editor. */
+  private readonly outdated = new Set<Client>();
+  /** Reads the sprite before a call, when the test may have changed it: tools refuse to change what was not read. */
+  public readsFirst = true;
   private probeCount = 0;
   private readonly dumpSource = fs.readFileSync(path.join(HERE, "dump.lua"), "utf8");
 
@@ -249,6 +253,7 @@ export class RealEditor {
   }
 
   public async call(name: string, args: Record<string, unknown> = {}, client = this.client): Promise<ToolResult> {
+    if (this.outdated.delete(client) && this.readsFirst) await client.callTool({ name: "aseprite_status", arguments: {} });
     const startedAt = performance.now();
     const raw: any = await client.callTool({ name, arguments: args }, undefined, { timeout: 120_000 });
     const text = raw.content.filter((item: any) => item.type === "text").map((item: any) => item.text).join("\n");
@@ -272,6 +277,7 @@ export class RealEditor {
 
   /** Runs Lua inside the editor, outside the bridge. */
   public async lua(code: string, timeoutMs = 15_000): Promise<string> {
+    for (const client of this.clients) this.outdated.add(client);
     const output = path.join(this.probeDir, "out.txt");
     fs.rmSync(output, { force: true });
     fs.writeFileSync(path.join(this.probeDir, "cmd.tmp"), `-- ${++this.probeCount}\n${code}`);

@@ -38,7 +38,7 @@ const TOOLS_BY_CLASS: Record<ToolClass, readonly string[]> = {
   ],
   /** Changes which document is active. */
   document: [
-    "new_sprite", "open_sprite",
+    "new_sprite", "open_sprite", "select_document",
   ],
   /** Writes to disk. */
   file: [
@@ -76,6 +76,8 @@ const CLASS_OF_TOOL = new Map(
   (Object.entries(TOOLS_BY_CLASS) as Array<[ToolClass, readonly string[]]>).flatMap(([kind, names]) => names.map((name) => [name, kind] as const))
 );
 
+export const TOOL_NAMES: readonly string[] = [...CLASS_OF_TOOL.keys()];
+
 export function toolClass(name: string): ToolClass {
   const kind = CLASS_OF_TOOL.get(name);
   if (!kind) throw new Error(`Tool '${name}' has no class. Add it to src/mcp/toolClasses.ts.`);
@@ -83,8 +85,17 @@ export function toolClass(name: string): ToolClass {
 }
 
 /** Looking around needs these; none of them changes a sprite or a file. */
-const NAVIGATION: ReadonlySet<string> = new Set(["open_sprite", "select_layer", "select_frame"]);
+const NAVIGATION: ReadonlySet<string> = new Set(["open_sprite", "select_document", "select_layer", "select_frame"]);
 
 export function isReadOnlyTool(name: string): boolean {
   return toolClass(name) === "read" || NAVIGATION.has(name);
+}
+
+/** These choose the sprites they work on, and the control of live painting has its own checks. */
+const CHOOSES_DOCUMENT: ReadonlySet<string> = new Set(["new_sprite", "open_sprite", "select_document", "batch_export_sprites"]);
+
+/** Whether a tool changes or saves the sprite that the client has been working on. */
+export function toolNeedsDocument(name: string): boolean {
+  const kind = toolClass(name);
+  return (kind !== "read" && kind !== "control" && !CHOOSES_DOCUMENT.has(name)) || name === "undo_live_painting_stage";
 }

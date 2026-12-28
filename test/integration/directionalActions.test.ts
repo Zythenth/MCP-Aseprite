@@ -31,6 +31,7 @@ describe("directional action MCP tools", () => {
     await server.connect(serverTransport);
     client = new Client({ name: "directional-actions-test", version: "1.0.0" }, { capabilities: {} });
     await client.connect(clientTransport);
+    await client.callTool({ name: "aseprite_status", arguments: {} });
   });
 
   afterEach(async () => {

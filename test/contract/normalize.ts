@@ -1,7 +1,7 @@
 import { PNG } from "pngjs";
 import type { Step } from "./scenarios.js";
 
-const VOLATILE = new Set(["sessionId", "spriteId", "uuid", "healthCheckCount", "bridgeTarget", "remoteMode", "stackIndexId"]);
+const VOLATILE = new Set(["sessionId", "documentId", "openDocuments", "uuid", "healthCheckCount", "bridgeTarget", "remoteMode", "stackIndexId"]);
 
 /** Turns image payloads into pixels, so that two encodings of the same picture compare equal. */
 function decodeImage(value: string): string {
@@ -18,6 +18,11 @@ export function normalize(value: unknown, step: Step, directory: string): unknow
     const output: Record<string, unknown> = {};
     for (const [name, entry] of Object.entries(item)) {
       if (entry === undefined || VOLATILE.has(name) || (depth === 0 && step.ignore?.includes(name))) continue;
+      if (name === "active") {
+        const { layer: _identifier, ...shown } = entry as Record<string, unknown>;
+        output[name] = shown;
+        continue;
+      }
       output[name] = name === "pngBase64" && typeof entry === "string" ? decodeImage(entry) : visit(entry, depth + 1);
     }
     return output;
@@ -26,6 +31,6 @@ export function normalize(value: unknown, step: Step, directory: string): unknow
 }
 
 /** Fills the folder and the open sprite of each editor into the parameters of a step. */
-export function withDirectory(params: Record<string, unknown> | undefined, directory: string, spriteId = 0): Record<string, unknown> {
-  return JSON.parse(JSON.stringify(params ?? {}).split("@DIR@").join(directory).replace('"@SPRITE@"', String(spriteId)));
+export function withDirectory(params: Record<string, unknown> | undefined, directory: string, documentId = ""): Record<string, unknown> {
+  return JSON.parse(JSON.stringify(params ?? {}).split("@DIR@").join(directory).replace("@SPRITE@", documentId));
 }

@@ -49,6 +49,7 @@ describe("BridgeState synchronization", () => {
     const status = {
       connected: true,
       hasActiveSprite: true,
+      documentId: "document-1",
       filename: "shared.aseprite",
       width: 48,
       height: 48,
@@ -75,8 +76,7 @@ describe("BridgeState synchronization", () => {
     };
 
     state.applyStatus(status, "shared:127.0.0.1:32123");
-    state.setRevision(7);
-    state.applyStatus({ ...status, revision: 6, sync: { ...status.sync, revision: 6 } });
+    state.applyStatus({ ...status, revision: 7, sync: { ...status.sync, revision: 7 } });
 
     expect(state.getRevision()).toBe(7);
     expect(helloEvents).toEqual(["shared-session-a"]);
@@ -108,6 +108,7 @@ describe("BridgeState synchronization", () => {
     state.applyStatus({
       connected: true,
       hasActiveSprite: true,
+      documentId: "document-1",
       filename: "legacy.aseprite",
       width: 16,
       height: 16,

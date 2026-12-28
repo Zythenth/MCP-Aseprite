@@ -30,7 +30,7 @@ export function registerShapeTools(
     async (params) => {
       try {
         const res = await dispatcher.send<any>("draw_line", params, 10000);
-        return bridgeToolResult(res, stateTracker, params.returnPreview ?? false);
+        return bridgeToolResult(res, params.returnPreview ?? false);
       } catch (err: unknown) {
         return bridgeToolError(err);
       }
@@ -56,7 +56,7 @@ export function registerShapeTools(
     async (params) => {
       try {
         const res = await dispatcher.send<any>("draw_rectangle", params, 10000);
-        return bridgeToolResult(res, stateTracker, params.returnPreview ?? false);
+        return bridgeToolResult(res, params.returnPreview ?? false);
       } catch (err: unknown) {
         return bridgeToolError(err);
       }
@@ -82,7 +82,7 @@ export function registerShapeTools(
     async (params) => {
       try {
         const res = await dispatcher.send<any>("draw_ellipse", params, 10000);
-        return bridgeToolResult(res, stateTracker, params.returnPreview ?? false);
+        return bridgeToolResult(res, params.returnPreview ?? false);
       } catch (err: unknown) {
         return bridgeToolError(err);
       }
@@ -106,7 +106,7 @@ export function registerShapeTools(
     async (params) => {
       try {
         const res = await dispatcher.send<any>("flood_fill", params, 15000);
-        return bridgeToolResult(res, stateTracker, params.returnPreview ?? false);
+        return bridgeToolResult(res, params.returnPreview ?? false);
       } catch (err: unknown) {
         return bridgeToolError(err);
       }
@@ -128,7 +128,7 @@ export function registerShapeTools(
     async (params) => {
       try {
         const res = await dispatcher.send<any>("replace_color", params, 15000);
-        return bridgeToolResult(res, stateTracker, params.returnPreview ?? false);
+        return bridgeToolResult(res, params.returnPreview ?? false);
       } catch (err: unknown) {
         return bridgeToolError(err);
       }
@@ -140,6 +140,7 @@ export function registerShapeTools(
     "get_changes_since",
     "Differential inspection: returns modified regions and pixel deltas since a specified revision number, avoiding re-reading the entire canvas.",
     {
+      documentId: z.string().max(64).optional().describe("Sprite that the revision is of. Default: the one of the last answer"),
       sinceRevision: z.number().int().nonnegative().describe("Base revision to diff against"),
     },
     async (params) => {
@@ -149,7 +150,6 @@ export function registerShapeTools(
           { ...params, sessionId: stateTracker.getSessionId() },
           10000
         );
-        if (typeof res.currentRevision === "number") stateTracker.setRevision(res.currentRevision);
         if (
           res.resyncRequired === false &&
           res.gap === false &&

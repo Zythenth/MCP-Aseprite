@@ -99,7 +99,6 @@ describe("analyze_animation_temporal tool layer", () => {
     const state: any = {
       getCapabilities: () => ({ ...capabilities }),
       getRevision: () => revision,
-      setRevision: (value: number) => { revision = value; },
     };
 
     workflowState = new AnimationWorkflowState();

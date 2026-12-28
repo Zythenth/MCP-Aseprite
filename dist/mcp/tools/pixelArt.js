@@ -5,13 +5,11 @@ import { analyzeImagePalette, deltaE2000, generateDitherPixels, generatePaletteR
 import { bridgeToolError, bridgeToolResult } from "./common.js";
 import { buildLintEvidence } from "../findingEvidence.js";
 import { hexColor } from "../parameters.js";
-async function fetchCanvas(dispatcher, state, params) {
+async function fetchCanvas(dispatcher, params) {
     const result = await dispatcher.send("get_canvas", {
         frameNumber: params.frameNumber,
         layerName: params.layerName,
     }, 10_000);
-    if (typeof result.revision === "number")
-        state.setRevision(result.revision);
     return { image: decodeBridgeCanvas(result), revision: result.revision, frameNumber: result.frameNumber };
 }
 export function registerPixelArtTools(server, dispatcher, state, reviews) {
@@ -24,7 +22,7 @@ export function registerPixelArtTools(server, dispatcher, state, reviews) {
         maxFindings: z.number().int().min(1).max(1000).optional().default(200),
     }, async (params) => {
         try {
-            const canvas = await fetchCanvas(dispatcher, state, params);
+            const canvas = await fetchCanvas(dispatcher, params);
             const report = lintPixelArt(canvas.image, params.maxFindings ?? 200, { palette: params.palette, asTile: params.asTile });
             const sessionId = state.getSessionId();
             const waiverResult = reviews && sessionId
@@ -67,7 +65,7 @@ export function registerPixelArtTools(server, dispatcher, state, reviews) {
         nearDuplicateThreshold: z.number().min(0.1).max(20).optional().default(3),
     }, async (params) => {
         try {
-            const canvas = await fetchCanvas(dispatcher, state, params);
+            const canvas = await fetchCanvas(dispatcher, params);
             const analysis = analyzeImagePalette(canvas.image, params.nearDuplicateThreshold ?? 3);
             return {
                 content: [{ type: "text", text: JSON.stringify({
@@ -163,7 +161,7 @@ export function registerPixelArtTools(server, dispatcher, state, reviews) {
             return bridgeToolResult({
                 ...result,
                 dither: { matrixSize: params.matrixSize ?? 4, amount: params.amount ?? 0.5, region: params.region },
-            }, state, params.returnPreview ?? true);
+            }, params.returnPreview ?? true);
         }
         catch (error) {
             return bridgeToolError(error);

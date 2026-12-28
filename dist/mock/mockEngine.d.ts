@@ -1,4 +1,4 @@
-import type { AsepriteStatusResult } from "../bridge/protocol.js";
+import type { AsepriteStatusResult, BridgeDocumentRef } from "../bridge/protocol.js";
 export declare const MAX_CHANGE_JOURNAL_ENTRIES = 128;
 export interface PixelJournalEntry {
     revision: number;
@@ -145,8 +145,8 @@ export declare class MockAsepriteEngine {
     tilesets: MockTileset[];
     tilemaps: Map<string, MockTilemapCel>;
     mockExistingFiles: Set<string>;
-    /** Identifies the open document, like Sprite.id in the editor. */
-    spriteId: number;
+    /** Identifies the open sprite. Only one is open at a time here. */
+    documentId: string;
     private savedRevision;
     private lastCopy;
     private commandDepth;
@@ -204,9 +204,14 @@ export declare class MockAsepriteEngine {
     private finishMutation;
     private selectionBounds;
     getStatus(): AsepriteStatusResult;
+    /** The same refusals that the bridge gives before running a command that comes from a server. */
+    requireDocument(command: string, params: Record<string, any>, wanted?: BridgeDocumentRef): void;
+    /** Runs a command that comes from a server, on the layer and the frame that the server knows as the active ones. */
+    runFor(command: string, params: Record<string, any>, wanted?: BridgeDocumentRef): any;
     executeCommand(command: string, params: Record<string, any>): any;
     /** Paints the points of a shape that fall inside the canvas, however large the shape is. */
     private paintShape;
+    private describeDocument;
     private runCommand;
 }
 //# sourceMappingURL=mockEngine.d.ts.map

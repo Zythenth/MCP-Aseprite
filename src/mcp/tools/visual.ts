@@ -2,7 +2,6 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { CommandDispatcher } from "../../bridge/dispatcher.js";
-import { BridgeState } from "../../bridge/state.js";
 import { encodeRgbaToPngBase64 } from "../../image/png.js";
 import { scaleNearestNeighbor } from "../../image/scaling.js";
 import { applyCheckerboardBackdrop } from "../../image/checkerboard.js";
@@ -87,8 +86,7 @@ export function applyLegacyRegionFallback(
 
 export function registerVisualTools(
   server: McpServer,
-  dispatcher: CommandDispatcher,
-  stateTracker: BridgeState
+  dispatcher: CommandDispatcher
 ): void {
   // 1. get_sprite_info
   server.tool(
@@ -98,9 +96,6 @@ export function registerVisualTools(
     async () => {
       try {
         const result = await dispatcher.send<any>("get_sprite_info", {}, 5000);
-        if (typeof result.revision === "number") {
-          stateTracker.setRevision(result.revision);
-        }
         return {
           content: [
             {
@@ -131,9 +126,6 @@ export function registerVisualTools(
           frameNumber: params.frameNumber,
           layerName: params.layerName,
         }, 10000);
-        if (typeof res.revision === "number") {
-          stateTracker.setRevision(res.revision);
-        }
 
         let pngBase64 = bridgeCanvasPngBase64(res);
         const scale = params.scale ?? 1;
@@ -199,9 +191,6 @@ export function registerVisualTools(
     async (params) => {
       try {
         const res = await dispatcher.send<any>("get_pixel_grid", params, 10000);
-        if (typeof res.revision === "number") {
-          stateTracker.setRevision(res.revision);
-        }
 
         // Apply region filter fallback only for older bridges that do not return region/origin natively
         if (params.region && !res.region && !res.origin && Array.isArray(res.grid)) {
@@ -236,9 +225,6 @@ export function registerVisualTools(
       try {
         const { scale: imageScale, includePixels, ...command } = params;
         const res = await dispatcher.send<any>("inspect_sprite", command, 10000);
-        if (typeof res.revision === "number") {
-          stateTracker.setRevision(res.revision);
-        }
 
         let pngBase64 = bridgeCanvasPngBase64(res);
         const scale = imageScale ?? 4;
@@ -303,9 +289,6 @@ export function registerVisualTools(
     async (params) => {
       try {
         const canvasRes = await dispatcher.send<any>("get_canvas", { frameNumber: params.frameNumber }, 10000);
-        if (typeof canvasRes.revision === "number") {
-          stateTracker.setRevision(canvasRes.revision);
-        }
 
         const img = decodeBridgeCanvas(canvasRes);
         const preview = generatePixelGridPreview(img.data, img.width, img.height, {

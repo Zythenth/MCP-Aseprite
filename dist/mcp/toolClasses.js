@@ -34,7 +34,7 @@ const TOOLS_BY_CLASS = {
     ],
     /** Changes which document is active. */
     document: [
-        "new_sprite", "open_sprite",
+        "new_sprite", "open_sprite", "select_document",
     ],
     /** Writes to disk. */
     file: [
@@ -68,6 +68,7 @@ const TOOLS_BY_CLASS = {
     ],
 };
 const CLASS_OF_TOOL = new Map(Object.entries(TOOLS_BY_CLASS).flatMap(([kind, names]) => names.map((name) => [name, kind])));
+export const TOOL_NAMES = [...CLASS_OF_TOOL.keys()];
 export function toolClass(name) {
     const kind = CLASS_OF_TOOL.get(name);
     if (!kind)
@@ -75,8 +76,15 @@ export function toolClass(name) {
     return kind;
 }
 /** Looking around needs these; none of them changes a sprite or a file. */
-const NAVIGATION = new Set(["open_sprite", "select_layer", "select_frame"]);
+const NAVIGATION = new Set(["open_sprite", "select_document", "select_layer", "select_frame"]);
 export function isReadOnlyTool(name) {
     return toolClass(name) === "read" || NAVIGATION.has(name);
+}
+/** These choose the sprites they work on, and the control of live painting has its own checks. */
+const CHOOSES_DOCUMENT = new Set(["new_sprite", "open_sprite", "select_document", "batch_export_sprites"]);
+/** Whether a tool changes or saves the sprite that the client has been working on. */
+export function toolNeedsDocument(name) {
+    const kind = toolClass(name);
+    return (kind !== "read" && kind !== "control" && !CHOOSES_DOCUMENT.has(name)) || name === "undo_live_painting_stage";
 }
 //# sourceMappingURL=toolClasses.js.map

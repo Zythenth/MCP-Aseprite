@@ -14,7 +14,7 @@ function connectedState(): BridgeState {
     capabilities: {},
   });
   state.setConnected(true, "127.0.0.1");
-  state.updateActiveSprite({
+  state.setDocument("document-1", 1, {
     filename: "C:/sprites/live.aseprite",
     width: 4,
     height: 4,

@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { COMMAND_CONTRACTS } from "../../src/bridge/contracts/commands.js";
+import { COMMAND_CONTRACTS, needsDocument } from "../../src/bridge/contracts/commands.js";
 import { checkCommandParams, checkCommandResult } from "../../src/bridge/contracts/validate.js";
 import { refuseCommand } from "../../src/bridge/accessRules.js";
 import { CommandDispatcher } from "../../src/bridge/dispatcher.js";
@@ -68,9 +68,10 @@ describe("command contract", () => {
     const handlers = [...lua.matchAll(/^handlers\.(\w+) = function/gm)].map((match) => match[1]);
     expect(handlers.sort()).toEqual([...commands].sort());
     for (const [name, contract] of Object.entries(COMMAND_CONTRACTS)) {
-      const line = lua.match(new RegExp(`^  ${name} = \\{ access = "(\\w+)", (?:readOnly = true, )?params = \\{(.*)\\} \\},$`, "m"));
+      const line = lua.match(new RegExp(`^  ${name} = \\{ access = "(\\w+)", (?:readOnly = true, )?(needsDocument = true, )?params = \\{(.*)\\} \\},$`, "m"));
       expect(line?.[1], name).toBe(contract.access);
-      const params = Object.fromEntries([...line![2].matchAll(/(\w+) = "([^"]*)"/g)].map((match) => [match[1], match[2]]));
+      expect(line![2] !== undefined, name).toBe(needsDocument(name, contract.params));
+      const params = Object.fromEntries([...line![3].matchAll(/(\w+) = "([^"]*)"/g)].map((match) => [match[1], match[2]]));
       expect(params, name).toEqual(contract.params);
     }
   });
@@ -79,7 +80,7 @@ describe("command contract", () => {
     it(`the simulated editor answers within the contract: ${scenario.name}`, () => {
       const engine = new MockAsepriteEngine();
       for (const step of scenario.steps) {
-        const params = withDirectory(step.params, "/simulated");
+        const params = withDirectory(step.params, "/simulated", engine.documentId);
         expect(checkCommandParams(step.command, params), step.command).toEqual([]);
         try {
           expect(checkCommandResult(step.command, engine.executeCommand(step.command, params)), step.command).toEqual([]);

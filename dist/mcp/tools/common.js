@@ -1,9 +1,7 @@
 import { BridgeError, BridgeErrorCode } from "../../bridge/protocol.js";
 import { bridgePreviewPngBase64 } from "../../image/bridgeCanvas.js";
 import { FileWriteError } from "../../security/safeWrite.js";
-export function bridgeToolResult(result, stateTracker, returnPreview = false) {
-    if (typeof result?.revision === "number")
-        stateTracker.setRevision(result.revision);
+export function bridgeToolResult(result, returnPreview = false) {
     const content = [];
     const previewPng = returnPreview ? bridgePreviewPngBase64(result ?? {}) : undefined;
     if (previewPng) {
