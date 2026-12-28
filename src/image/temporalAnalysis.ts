@@ -1,5 +1,7 @@
 import { createHash } from "node:crypto";
 import type { ImageBuffer } from "./png.js";
+import { analyzeBody, BODY_RULES, type LocomotionInput } from "./motionRules.js";
+import type { PixelRegion } from "./spriteMap.js";
 import type {
   AnimationCelSummary,
   AnimationLayerInspection,
@@ -31,8 +33,8 @@ export interface ContactPointInput {
 
 export interface TemporalAnalysisThresholds {
   pixelDiffThreshold?: number; // default 0 (0-255)
-  maxAdjacentChangeRatio?: number; // default 0.85 (0-1)
-  maxCenterShift?: number; // default max(w, h) * 0.40
+  maxAdjacentChangeRatio?: number; // share of the canvas (0-1); default 0.85 of the area covered by the figure
+  maxCenterShift?: number; // pixels; default 0.60 of the size of the figure
   maxAreaChangeRatio?: number; // default 0.60 (0-1)
   maxCelPositionJump?: number; // default max(w, h) * 0.50
   rigidTolerance?: number; // default 0.0 (0-1)
@@ -47,10 +49,15 @@ export interface TemporalAnalysisFinding {
   confidence: TemporalFindingConfidence;
   method: string;
   limitation: string;
+  /** Frames with the problem. */
   affectedFrames: number[];
+  /** Frames that were fine and served as comparison. */
+  comparedFrames?: number[];
   observedMetrics: Record<string, unknown>;
   description: string;
   suggestion: string;
+  /** Area to look at, in canvas pixels. Missing when the finding is about timing or the whole canvas. */
+  region?: PixelRegion;
 }
 
 export interface PairwiseStepMetric {
@@ -85,6 +92,8 @@ export interface PureTemporalAnalysisInput {
   inspectionLayers?: AnimationLayerInspection[];
   rigidRegions?: RigidRegionInput[];
   contactPoints?: ContactPointInput[];
+  /** Needed to judge planted feet. Without it, foot sliding is reported as not evaluated. */
+  locomotion?: LocomotionInput;
   thresholds?: TemporalAnalysisThresholds;
 }
 
@@ -101,10 +110,16 @@ export interface TemporalAnalysisResult {
     truncated: boolean;
     warningCount: number;
     infoCount: number;
+    /** Rules that ran and found nothing. */
     passedRules: string[];
+    /** Rules that ran and found something. */
     flaggedRules: string[];
+    /** Rules that had nothing to work with, and why. They are not approvals. */
+    notEvaluatedRules: Array<{ rule: string; reason: string }>;
   };
   findings: TemporalAnalysisFinding[];
+  /** Every rule that warned, with all of its frames, also of the findings that did not fit in the list. */
+  warnings: Array<{ rule: string; frames: number[] }>;
   metrics: {
     canvas: { width: number; height: number };
     pairwiseDifferences: PairwiseStepMetric[];
@@ -144,6 +159,7 @@ export const ALL_TEMPORAL_RULES = [
   "loop_continuity_mismatch",
   "duration_inconsistency",
   "anomalous_cel_position_jump",
+  ...BODY_RULES,
 ] as const;
 
 export function computeCanonicalTemporalHash(
@@ -348,6 +364,49 @@ function collectImageLayers(layers?: AnimationLayerInspection[]): AnimationLayer
   return result;
 }
 
+function validateLocomotion(locomotion: LocomotionInput | undefined): void {
+  if (!locomotion) return;
+  if (locomotion.kind !== "in_place" && locomotion.kind !== "travelling") throw new Error("locomotion.kind must be 'in_place' or 'travelling'.");
+  if (locomotion.facing !== "left" && locomotion.facing !== "right") throw new Error("locomotion.facing must be 'left' or 'right'.");
+  if (!Number.isInteger(locomotion.stridePx) || locomotion.stridePx < 0) {
+    throw new Error(`locomotion.stridePx must be a non-negative finite integer (received ${locomotion.stridePx}).`);
+  }
+}
+
+/** A layer that has art before and after a frame, but not on it. */
+function checkMissingCels(
+  layers: readonly AnimationLayerInspection[],
+  frameNumbers: readonly number[],
+  loops: boolean,
+  record: (finding: TemporalAnalysisFinding) => void
+): void {
+  if (frameNumbers.length < 3) return;
+  const visible = layers.filter((layer) => layer.isVisible);
+  for (const layer of visible) {
+    const present = new Set(layer.celFrames);
+    const absent = [...new Set(frameNumbers.filter((frame) => !present.has(frame)))];
+    if (absent.length !== 1) continue;
+    const [frameNumber] = absent;
+    const step = frameNumbers.indexOf(frameNumber);
+    if (!loops && (step === 0 || step === frameNumbers.length - 1)) continue;
+    // Eyes that close and mouths that open swap one layer for another on the same frame.
+    const swapped = visible.some((other) => other !== layer && other.celFrames.includes(frameNumber)
+      && frameNumbers.filter((frame) => other.celFrames.includes(frame)).length === 1);
+    record({
+      id: `temporal-missing-cel-${layer.name}-f${frameNumber}`,
+      ruleId: "missing_part",
+      severity: swapped ? "info" : "warning",
+      confidence: "high",
+      method: "Cel coverage of each visible layer across the sequence",
+      limitation: "A part may be hidden on purpose for one frame.",
+      affectedFrames: [frameNumber],
+      observedMetrics: { layerName: layer.name, framesWithCel: new Set(frameNumbers).size - 1 },
+      description: `Layer '${layer.name}' has art on every frame of the sequence except ${frameNumber}.`,
+      suggestion: `Check whether the content of layer '${layer.name}' was left out of frame ${frameNumber}.`,
+    });
+  }
+}
+
 export function analyzeAnimationTemporalPure(input: PureTemporalAnalysisInput): TemporalAnalysisResult {
   const { width, height, playback, frameBuffers, inspectionLayers, rigidRegions, contactPoints } = input;
   const totalFrames = playback.frameNumbers.length;
@@ -464,6 +523,8 @@ export function analyzeAnimationTemporalPure(input: PureTemporalAnalysisInput): 
     }
   }
 
+  validateLocomotion(input.locomotion);
+
   // Resolve and strictly validate safe thresholds
   const th = input.thresholds ?? {};
 
@@ -504,8 +565,6 @@ export function analyzeAnimationTemporalPure(input: PureTemporalAnalysisInput): 
   }
 
   const pixelDiffThreshold = Math.max(0, Math.min(255, Math.floor(th.pixelDiffThreshold ?? 0)));
-  const maxAdjacentChangeRatio = Math.max(0, Math.min(1, th.maxAdjacentChangeRatio ?? 0.85));
-  const maxCenterShift = Math.max(0, th.maxCenterShift ?? Math.max(width, height) * 0.40);
   const maxAreaChangeRatio = Math.max(0, Math.min(1, th.maxAreaChangeRatio ?? 0.60));
   const maxCelPositionJump = Math.max(0, th.maxCelPositionJump ?? Math.max(width, height) * 0.50);
   const rigidTolerance = Math.max(0, Math.min(1, th.rigidTolerance ?? 0.0));
@@ -515,6 +574,15 @@ export function analyzeAnimationTemporalPure(input: PureTemporalAnalysisInput): 
   // Compute per-frame statistics
   const frameStats: FrameStats[] = frameBuffers.map((buf) => computeFrameStats(buf));
   const canvasArea = width * height;
+  // Small figures on large canvases never reach a share of the canvas, so the defaults are measured against the figure.
+  const figureSizes = frameStats.flatMap((stats) => stats.bounds ? [Math.max(stats.bounds.width, stats.bounds.height)] : []).sort((a, b) => a - b);
+  const figureSize = figureSizes[Math.floor((figureSizes.length - 1) / 2)] ?? Math.max(width, height);
+  const maxCenterShift = Math.max(0, th.maxCenterShift ?? figureSize * 0.6);
+  const maxBoundsChange = figureSize * 0.5;
+  /** Share of the canvas when the caller set a limit, or of the area covered by either frame. */
+  const changeLimitFor = (left: FrameStats, right: FrameStats): number => th.maxAdjacentChangeRatio !== undefined
+    ? th.maxAdjacentChangeRatio
+    : 0.85 * Math.min(canvasArea, left.occupiedArea + right.occupiedArea) / canvasArea;
 
   const perFrameMetrics: PerFrameMetric[] = frameStats.map((stats, idx) => ({
     sequenceIndex: idx + 1,
@@ -539,7 +607,8 @@ export function analyzeAnimationTemporalPure(input: PureTemporalAnalysisInput): 
   let totalFindings = 0;
   let warningCount = 0;
   let infoCount = 0;
-  const flaggedRuleSet = new Set<string>();
+  const flaggedRuleSet = new Set<string>(), warned = new Map<string, Set<number>>();
+  const notEvaluated = new Map<string, string>();
   const findings: TemporalAnalysisFinding[] = [];
 
   function recordFinding(finding: TemporalAnalysisFinding): void {
@@ -547,6 +616,9 @@ export function analyzeAnimationTemporalPure(input: PureTemporalAnalysisInput): 
     flaggedRuleSet.add(finding.ruleId);
     if (finding.severity === "warning") {
       warningCount++;
+      const frames = warned.get(finding.ruleId) ?? new Set<number>();
+      finding.affectedFrames.forEach((frame) => frames.add(frame));
+      warned.set(finding.ruleId, frames);
     } else if (finding.severity === "info") {
       infoCount++;
     }
@@ -577,6 +649,7 @@ export function analyzeAnimationTemporalPure(input: PureTemporalAnalysisInput): 
     }
 
     const areaDelta = Math.abs(statsB.occupiedArea - statsA.occupiedArea);
+    const maxAdjacentChangeRatio = changeLimitFor(statsA, statsB);
     const maxArea = Math.max(statsA.occupiedArea, statsB.occupiedArea, 1);
     const relAreaChange = Number((areaDelta / maxArea).toFixed(4));
 
@@ -599,14 +672,15 @@ export function analyzeAnimationTemporalPure(input: PureTemporalAnalysisInput): 
       recordFinding({
         id: `temporal-duplicate-step-${k + 1}-f${frameA}-f${frameB}`,
         ruleId: "unexpected_duplicate_frame",
-        severity: "warning",
+        // Holding a pose for two frames is a normal way to time an animation.
+        severity: "info",
         confidence: "high",
         method: "Exact adjacent frame RGBA buffer comparison",
         limitation: "Flags 100% identical consecutive playback frames; does not evaluate whether an intentional hold was intended without extending frame duration.",
         affectedFrames: [frameA, frameB],
         observedMetrics: { stepIndex: k + 1, frameA, frameB, changedPixels: 0, changeRatio: 0 },
         description: `Adjacent frames ${frameA} and ${frameB} (step ${k + 1}) have 100% identical pixel content.`,
-        suggestion: `Consider removing redundant frame ${frameB} and extending the duration of frame ${frameA} instead.`,
+        suggestion: `If this is a hold, one frame with a longer duration does the same; otherwise frame ${frameB} may be a leftover copy.`,
       });
     }
 
@@ -655,7 +729,8 @@ export function analyzeAnimationTemporalPure(input: PureTemporalAnalysisInput): 
       recordFinding({
         id: `temporal-area-spike-step-${k + 1}-f${frameA}-f${frameB}`,
         ruleId: "occupied_area_spike",
-        severity: "warning",
+        // Growth that goes on is how effects start and end. A frame that differs from both neighbors is reported by its own rule.
+        severity: th.maxAreaChangeRatio !== undefined ? "warning" : "info",
         confidence: "medium",
         method: "Non-transparent pixel coverage delta ratio calculation",
         limitation: "Sudden reveals, dissolves, or visual impact bursts cause legitimate rapid coverage expansion or collapse.",
@@ -679,14 +754,13 @@ export function analyzeAnimationTemporalPure(input: PureTemporalAnalysisInput): 
       const dw = Math.abs(statsB.bounds.width - statsA.bounds.width);
       const dh = Math.abs(statsB.bounds.height - statsA.bounds.height);
       const maxDimDelta = Math.max(dw, dh);
-      const maxCanvasDim = Math.max(width, height);
-      if (maxDimDelta > maxCanvasDim * 0.5) {
+      if (maxDimDelta > maxBoundsChange) {
         recordFinding({
           id: `temporal-bounds-spike-step-${k + 1}-f${frameA}-f${frameB}`,
           ruleId: "bounds_change_spike",
           severity: "info",
           confidence: "medium",
-          method: "Bounding box dimension delta check against canvas proportion threshold",
+          method: "Bounding box dimension delta check against the size of the figure",
           limitation: "Large weapon swings, squash-and-stretch, or visual effects legitimately alter bounding box dimensions.",
           affectedFrames: [frameA, frameB],
           observedMetrics: {
@@ -697,7 +771,7 @@ export function analyzeAnimationTemporalPure(input: PureTemporalAnalysisInput): 
             boundsB: statsB.bounds,
             deltaWidth: dw,
             deltaHeight: dh,
-            threshold: maxCanvasDim * 0.5,
+            threshold: maxBoundsChange,
           },
           description: `Content bounding box changed dimension by ${maxDimDelta}px (W: ${statsA.bounds.width}->${statsB.bounds.width}, H: ${statsA.bounds.height}->${statsB.bounds.height}) between frames ${frameA} and ${frameB}.`,
           suggestion: `Check whether the bounding box dimension change between frames ${frameA} and ${frameB} reflects intended content expansion.`,
@@ -748,75 +822,26 @@ export function analyzeAnimationTemporalPure(input: PureTemporalAnalysisInput): 
     }
   }
 
-  // Rule 6: Single-pixel isolated flicker (3-frame temporal reversal)
-  for (let k = 1; k < totalFrames - 1; k++) {
-    const prevBuf = frameBuffers[k - 1];
-    const currBuf = frameBuffers[k];
-    const nextBuf = frameBuffers[k + 1];
-    const framePrev = playback.frameNumbers[k - 1];
-    const frameCurr = playback.frameNumbers[k];
-    const frameNext = playback.frameNumbers[k + 1];
-
-    const prev32 = frameStats[k - 1].data32;
-    const curr32 = frameStats[k].data32;
-    const next32 = frameStats[k + 1].data32;
-
-    let flickerCountOnFrame = 0;
-
-    for (let y = 0; y < height; y++) {
-      for (let x = 0; x < width; x++) {
-        const pIdx = y * width + x;
-        const cPrev = prev32[pIdx];
-        const cCurr = curr32[pIdx];
-        const cNext = next32[pIdx];
-
-        // Pixel changed on curr and reverted on next
-        if (cCurr !== cPrev && cPrev === cNext) {
-          // Check 8-connectivity spatial isolation on current frame vs prev
-          let neighborChanged = false;
-          for (let dy = -1; dy <= 1; dy++) {
-            for (let dx = -1; dx <= 1; dx++) {
-              if (dx === 0 && dy === 0) continue;
-              const nx = x + dx;
-              const ny = y + dy;
-              if (nx >= 0 && nx < width && ny >= 0 && ny < height) {
-                const nIdx = ny * width + nx;
-                if (curr32[nIdx] !== prev32[nIdx]) {
-                  neighborChanged = true;
-                  break;
-                }
-              }
-            }
-            if (neighborChanged) break;
-          }
-
-          if (!neighborChanged) {
-            flickerCountOnFrame++;
-            const byteIdx = pIdx * 4;
-            recordFinding({
-              id: `temporal-flicker-f${frameCurr}-x${x}-y${y}`,
-              ruleId: "isolated_pixel_flicker",
-              severity: "warning",
-              confidence: "high",
-              method: "3-frame temporal reversal detection with 8-connectivity spatial isolation check",
-              limitation: "Single-pixel twinkles, eye glints, or intentional star sparkles will trigger this heuristic.",
-              affectedFrames: [framePrev, frameCurr, frameNext],
-              observedMetrics: {
-                frameNumber: frameCurr,
-                x,
-                y,
-                colorPrev: hexColorFromRgba(prevBuf.data[byteIdx], prevBuf.data[byteIdx + 1], prevBuf.data[byteIdx + 2], prevBuf.data[byteIdx + 3]),
-                colorCurr: hexColorFromRgba(currBuf.data[byteIdx], currBuf.data[byteIdx + 1], currBuf.data[byteIdx + 2], currBuf.data[byteIdx + 3]),
-                colorNext: hexColorFromRgba(nextBuf.data[byteIdx], nextBuf.data[byteIdx + 1], nextBuf.data[byteIdx + 2], nextBuf.data[byteIdx + 3]),
-              },
-              description: `Isolated 1-pixel color flicker detected at (${x}, ${y}) on frame ${frameCurr} reverting on frame ${frameNext}.`,
-              suggestion: `Check whether pixel (${x}, ${y}) on frame ${frameCurr} is an accidental stray pixel or intentional glint.`,
-            });
-          }
-        }
-      }
-    }
-  }
+  // Rule 6: the figure against itself (jitter, volume, missing parts, colors, gaps, outline, feet and flicker)
+  const body = analyzeBody(frameBuffers, playback.loopsContinuously, input.locomotion);
+  body.notEvaluated.forEach(({ rule, reason }) => notEvaluated.set(rule, reason));
+  body.findings.forEach((finding, order) => {
+    const affectedFrames = finding.steps.map((step) => playback.frameNumbers[step]);
+    recordFinding({
+      id: `temporal-${finding.rule.replaceAll("_", "-")}-${order + 1}-f${affectedFrames.join("-f")}`,
+      ruleId: finding.rule,
+      severity: finding.severity,
+      confidence: finding.confidence,
+      method: "Comparison with the neighboring frames and with the rest of the sequence, relative to the size of the figure",
+      limitation: "Effects that last a single frame can look like faults. Check the frames side by side before changing the art.",
+      affectedFrames,
+      comparedFrames: finding.comparedWith?.map((step) => playback.frameNumbers[step]),
+      observedMetrics: finding.rule === "isolated_pixel_flicker" ? { frameNumber: affectedFrames[0], ...finding.metrics } : finding.metrics,
+      description: finding.description,
+      suggestion: finding.suggestion,
+      region: finding.region,
+    });
+  });
 
   // Rule 7: Palette variation
   for (let k = 0; k < totalFrames; k++) {
@@ -849,7 +874,10 @@ export function analyzeAnimationTemporalPure(input: PureTemporalAnalysisInput): 
     }
   }
 
-  // Rule 8: Contact points displacement evaluation
+  // Rule 8: Contact points displacement evaluation. In an in-place cycle the planted point recedes with the stride.
+  const { locomotion } = input;
+  const expectedContactMove = locomotion?.kind === "in_place" ? (locomotion.facing === "right" ? -1 : 1) * locomotion.stridePx : 0;
+  if (!contactPoints?.length) notEvaluated.set("contact_point_displacement", "No contact points were given.");
   if (contactPoints && contactPoints.length > 0) {
     for (const pt of contactPoints) {
       const effectiveThreshold = pt.maxDisplacement ?? defaultContactThreshold;
@@ -873,7 +901,8 @@ export function analyzeAnimationTemporalPure(input: PureTemporalAnalysisInput): 
         const stepB = contactSteps[i + 1];
         const dx = stepB.pos.x - stepA.pos.x;
         const dy = stepB.pos.y - stepA.pos.y;
-        const distance = Math.hypot(dx, dy);
+        const expectedDx = expectedContactMove * (stepB.stepIndex - stepA.stepIndex);
+        const distance = Math.hypot(dx - expectedDx, dy);
 
         if (distance > effectiveThreshold) {
           recordFinding({
@@ -894,10 +923,11 @@ export function analyzeAnimationTemporalPure(input: PureTemporalAnalysisInput): 
               toPos: { x: stepB.pos.x, y: stepB.pos.y },
               dx,
               dy,
+              expectedDx,
               distance: Number(distance.toFixed(2)),
               threshold: effectiveThreshold,
             },
-            description: `Contact point '${pt.id}' displacement of ${distance.toFixed(2)}px (dx: ${dx}, dy: ${dy}) from frame ${stepA.frameNumber} to ${stepB.frameNumber} exceeds threshold of ${effectiveThreshold}px.`,
+            description: `Contact point '${pt.id}' displacement of ${distance.toFixed(2)}px (dx: ${dx}, dy: ${dy}, expected dx: ${expectedDx}) from frame ${stepA.frameNumber} to ${stepB.frameNumber} exceeds threshold of ${effectiveThreshold}px.`,
             suggestion: `Adjust contact point '${pt.id}' position from frame ${stepA.frameNumber} to ${stepB.frameNumber} to maintain contact stability within ${effectiveThreshold}px.`,
           });
         }
@@ -916,6 +946,10 @@ export function analyzeAnimationTemporalPure(input: PureTemporalAnalysisInput): 
     const lastStats = frameStats[totalFrames - 1];
 
     const seamDiff = computeFrameDiff(lastBuf, firstBuf, pixelDiffThreshold);
+    const maxAdjacentChangeRatio = changeLimitFor(lastStats, firstStats);
+    const steps = pairwiseDifferences.map((step) => step.changedPixels).sort((a, b) => a - b);
+    // Where poses are held elsewhere, or only a small detail moves, a rest at the seam looks intended.
+    const restIsNormal = steps[0] === 0 || steps[Math.floor(steps.length / 2)] < 0.1 * Math.max(firstStats.occupiedArea, 1);
     const seamChangeRatio = Number((seamDiff.changedPixels / canvasArea).toFixed(4));
     let seamCenterShift = 0;
     if (firstStats.visualCenter && lastStats.visualCenter) {
@@ -934,7 +968,7 @@ export function analyzeAnimationTemporalPure(input: PureTemporalAnalysisInput): 
       recordFinding({
         id: `temporal-loop-duplicate-seam-f${firstFrame}-f${lastFrame}`,
         ruleId: "unexpected_duplicate_frame",
-        severity: "warning",
+        severity: restIsNormal || totalFrames < 3 ? "info" : "warning",
         confidence: "high",
         method: "Loop boundary seam pixel exact comparison",
         limitation: "In continuous forward playback, identical first and last frames create a duplicate-duration hold at the loop seam.",
@@ -964,6 +998,15 @@ export function analyzeAnimationTemporalPure(input: PureTemporalAnalysisInput): 
       });
     }
   }
+
+  if (!checkLoopContinuity) notEvaluated.set("loop_continuity_mismatch", "The sequence does not repeat.");
+  if (!rigidRegions?.length) notEvaluated.set("rigid_region_instability", "No rigid regions were given.");
+  if (totalFrames < 2) {
+    for (const rule of ["unexpected_duplicate_frame", "adjacent_pixel_diff_spike", "bounds_change_spike", "visual_center_jump", "occupied_area_spike", "palette_variation", "rigid_region_instability", "contact_point_displacement", "loop_continuity_mismatch", "duration_inconsistency"]) {
+      notEvaluated.set(rule, "A single frame has nothing to compare with.");
+    }
+  }
+  if (totalFrames < 3) notEvaluated.set("isolated_pixel_flicker", "At least three frames are needed to compare a frame with its neighbors.");
 
   // Rule 10: Duration consistency
   const durations = playback.frames.map((f) => f.durationMs);
@@ -1003,6 +1046,10 @@ export function analyzeAnimationTemporalPure(input: PureTemporalAnalysisInput): 
 
   // Rule 11: Anomalous cel position jumps
   const imageLayers = collectImageLayers(inspectionLayers);
+  if (totalFrames < 2 || !imageLayers.some((layer) => (layer.cels?.length ?? 0) > 1)) {
+    notEvaluated.set("anomalous_cel_position_jump", "There is no layer with cels on more than one frame to compare.");
+  }
+  checkMissingCels(imageLayers, playback.frameNumbers, playback.loopsContinuously, recordFinding);
   for (const layer of imageLayers) {
     if (!layer.cels || layer.cels.length === 0) continue;
 
@@ -1057,7 +1104,10 @@ export function analyzeAnimationTemporalPure(input: PureTemporalAnalysisInput): 
     return a.id.localeCompare(b.id);
   });
 
-  const passedRules = ALL_TEMPORAL_RULES.filter((r) => !flaggedRuleSet.has(r));
+  // A finding proves that the rule ran, even when part of its input was missing.
+  const notEvaluatedRules = ALL_TEMPORAL_RULES.filter((r) => notEvaluated.has(r) && !flaggedRuleSet.has(r))
+    .map((rule) => ({ rule, reason: notEvaluated.get(rule)! }));
+  const passedRules = ALL_TEMPORAL_RULES.filter((r) => !flaggedRuleSet.has(r) && !notEvaluated.has(r));
   const flaggedRules = ALL_TEMPORAL_RULES.filter((r) => flaggedRuleSet.has(r));
 
   const temporalHash = computeCanonicalTemporalHash(
@@ -1083,8 +1133,10 @@ export function analyzeAnimationTemporalPure(input: PureTemporalAnalysisInput): 
       infoCount,
       passedRules,
       flaggedRules,
+      notEvaluatedRules,
     },
     findings,
+    warnings: [...warned].map(([rule, frames]) => ({ rule, frames: [...frames].sort((left, right) => left - right) })),
     metrics: {
       canvas: { width, height },
       pairwiseDifferences,

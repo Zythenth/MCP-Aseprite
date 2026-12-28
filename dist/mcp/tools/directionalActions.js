@@ -1,18 +1,17 @@
 import { z } from "zod";
 import { decodeBridgeCanvas } from "../../image/bridgeCanvas.js";
 import { buildClusterTween } from "../../image/pixelMotion.js";
-import { analyzeAnimationTemporalPure } from "../../image/temporalAnalysis.js";
+import { analyzeAnimationTemporal } from "../../image/temporalAnalysisTask.js";
 import { resolveAnimationPlayback } from "../animationSelection.js";
-import { buildDirectionalActionPlan, directionsFor, evaluateMirrorability } from "../directionalActions.js";
+import { buildDirectionalActionPlan, directionsFor, evaluateMirrorability, MAX_DIRECTION_FRAMES } from "../directionalActions.js";
 import { bridgeToolError, changedPixels, runTogether } from "./common.js";
 import { holesWarning, proposalOr } from "./proposal.js";
-const MAX_TIMELINE_FRAMES = 128;
 const MAX_POSE_PIXELS_PER_LAYER = 100_000;
 const actionSchema = z.enum(["walk", "run", "idle", "attack", "hit", "death", "dash", "cast", "interaction"]);
 const actionInputSchema = {
     action: actionSchema,
     directions: z.union([z.literal(4), z.literal(8)]),
-    frames: z.number().int().min(2).max(24),
+    frames: z.number().int().min(2).max(MAX_DIRECTION_FRAMES),
     fps: z.number().int().min(1).max(60),
     stridePx: z.number().int().min(0).max(64),
     style: z.string().min(1).max(512),
@@ -38,7 +37,7 @@ const contactSchema = z.object({
 });
 const groundContactSchema = z.object({
     tagName: z.string().min(1).max(128),
-    frameNumbers: z.array(z.number().int().positive()).min(1).max(24),
+    frameNumbers: z.array(z.number().int().positive()).min(1).max(MAX_DIRECTION_FRAMES),
     groundY: z.number().int().nonnegative(),
 });
 const armSwingSchema = z.object({
@@ -49,7 +48,7 @@ const armSwingSchema = z.object({
 });
 const keyPoseSchema = z.object({
     direction: z.enum(["N", "NE", "E", "SE", "S", "SW", "W", "NW"]),
-    frameNumbers: z.array(z.number().int().positive()).min(2).max(24),
+    frameNumbers: z.array(z.number().int().positive()).min(2).max(MAX_DIRECTION_FRAMES),
 });
 /** The names of the image layers by identifier, since two of them may have the same name. */
 function imageLayerNames(layers) {
@@ -168,9 +167,6 @@ export function registerDirectionalActionTools(server, dispatcher, state) {
         try {
             const plan = planFromArgs(args);
             const totalFrames = plan.tags.length * plan.framesPerDirection;
-            if (totalFrames > MAX_TIMELINE_FRAMES) {
-                throw new Error(`Directional timeline would create ${totalFrames} frames; the limit is ${MAX_TIMELINE_FRAMES}. Reduce frames or directions.`);
-            }
             const before = await inspect(dispatcher);
             ensureSourceFrame(before, args.sourceFrame);
             const conflicts = plan.tags.filter((tag) => before.tags.some((existing) => existing.name === tag.name));
@@ -218,10 +214,6 @@ export function registerDirectionalActionTools(server, dispatcher, state) {
         const proposed = [];
         try {
             const plan = planFromArgs(args);
-            const totalFrames = plan.tags.length * plan.framesPerDirection;
-            if (totalFrames > MAX_TIMELINE_FRAMES) {
-                throw new Error(`Directional timeline would create ${totalFrames} frames; the limit is ${MAX_TIMELINE_FRAMES}. Reduce frames or directions.`);
-            }
             const expectedDirections = directionsFor(args.directions);
             const suppliedKeyPoses = new Map();
             for (const keyPose of args.keyPoses) {
@@ -354,6 +346,7 @@ export function registerDirectionalActionTools(server, dispatcher, state) {
         maxVerticalBobPx: z.number().int().min(0).max(64).optional(),
         walkReference: z.object({ fps: z.number().int().min(1).max(60), stridePx: z.number().int().min(0).max(64) }).optional(),
         walkContactFrameCount: z.number().int().positive().max(24).optional(),
+        pxPerFrame: z.number().int().min(0).max(256).optional().describe("Pixels the game moves the unit on each frame. Needed to judge whether planted feet slide in the E and W views"),
     }, async (args) => {
         try {
             const plan = planFromArgs(args);
@@ -369,13 +362,17 @@ export function registerDirectionalActionTools(server, dispatcher, state) {
                     return decodeBridgeCanvas(canvas);
                 }));
                 const contacts = contactsForTag(args.contacts, tag.name);
-                const temporal = analyzeAnimationTemporalPure({
+                const temporal = await analyzeAnimationTemporal({
                     width: inspection.width,
                     height: inspection.height,
                     playback,
                     frameBuffers: frames,
                     inspectionLayers: inspection.layers,
                     contactPoints: contacts.length ? contacts : undefined,
+                    // Seen from the front, the back or a corner, a planted foot has no simple sideways speed.
+                    locomotion: args.pxPerFrame !== undefined && (plan.action === "walk" || plan.action === "run") && (tag.direction === "E" || tag.direction === "W")
+                        ? { kind: "in_place", stridePx: args.pxPerFrame, facing: tag.direction === "E" ? "right" : "left" }
+                        : undefined,
                     thresholds: { checkLoopContinuity: plan.action === "walk" || plan.action === "run" || plan.action === "idle" },
                 });
                 const groundChecks = groundContactsForTag(args.groundContacts, tag.name).flatMap((groundContact) => groundContact.frameNumbers.map((frameNumber) => {

@@ -9,6 +9,8 @@
  * `|null` when null is a valid value. `path:read` and `path:write` are absolute paths that
  * must be inside the allowed folders of whoever asks: see accessRules.ts.
  */
+/** What one exported sheet can hold: 8 directions with 30 frames and more, in a texture that game engines open. The bridge has the same numbers. */
+export const SHEET_LIMITS = { frames: 1024, columns: 256, side: 16_384, pixels: 67_108_864 };
 /**
  * Every answer says which sprite was active at the end, and its revision. Both are of no sprite when none is open.
  * `active` has its active layer and frame, `moved` when the command itself changed them, and `userDrawing`
@@ -160,7 +162,8 @@ export const COMMAND_CONTRACTS = {
     copy_cel: command("structure", { ...cels, ...why }, { ...celTransfer, copied: "bool!" }),
     move_cel: command("structure", { ...cels, ...why }, { ...celTransfer, moved: "bool!" }),
     // --- Slices and selection
-    list_slices: command("read", {}, { success: "bool!", slices: "array!" }),
+    /** With `withKeys`, each slice also has where it is from each frame on, as a person can set by hand in the editor. */
+    list_slices: command("read", { withKeys: "bool" }, { success: "bool!", slices: "array!" }),
     get_slice: command("read", { name: "string!" }, { success: "bool!", slice: "object!" }),
     create_slice: command("structure", {
         name: "string!", bounds: "rect!", center: "rect|null", pivot: "point|null", color: "color", data: "string", ...preview,
@@ -254,7 +257,7 @@ export const COMMAND_CONTRACTS = {
     export_file: command("file", {
         filePath: "path:read!", outputPath: "path:write!", format: "enum:png,spritesheet!", columns: "int", spacing: "int", scale: "int", overwrite: "bool",
     }, {
-        success: "bool!", outputPath: "string!", width: "int!", height: "int!", scale: "int!", frames: "int!", unsavedInEditor: "bool!",
+        success: "bool!", outputPath: "string!", width: "int!", height: "int!", scale: "int!", columns: "int", frames: "int!", unsavedInEditor: "bool!",
     }),
     export_sprite_sheet: command("file", {
         outputPath: "path:write!", frameNumbers: "array", tagName: "string", fromFrame: "int", toFrame: "int", layerNames: "array",
@@ -270,8 +273,10 @@ export const COMMAND_CONTRACTS = {
         width: "int!", height: "int!", scale: "int!", loop: "bool!", gifBase64: "string", sizeBytes: "int",
     }),
     load_reference_image: command("read", { filePath: "path:read!" }, { success: "bool!", width: "int!", height: "int!", colorMode: "string!", pngBase64: "string!" }),
-    show_human_approval: command("read", { title: "string", summary: "string", frameNumber: "int" }, {
-        decision: "enum:approved,changes_requested,rejected!", feedback: "string!", frameNumber: "int!", previewShown: "bool!",
+    /** With `review`, opens the window. Without it, tells what became of it: `decided` only after a person pressed a button. */
+    show_human_approval: command("read", { approvalId: "string!", contentHash: "string", review: "object" }, {
+        state: "enum:open,busy,later,decided,unknown!", decision: "enum:approved,changes_requested,rejected", feedback: "string", reason: "string",
+        contentHash: "string", zoom: "number", openApprovalId: "string",
     }),
 };
 /** Kinds of command that may be a step of run_together. */

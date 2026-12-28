@@ -1,6 +1,8 @@
 import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { belongsToLibrary, OWNED_BY_LIBRARY } from "../library/ownership.js";
+import { belongsToServer, OWNED_BY_SERVER } from "./ownFolders.js";
 import { checkWrittenFile } from "./fileIntegrity.js";
 export class FileWriteError extends Error {
     code;
@@ -93,8 +95,14 @@ async function publish(temporary, target) {
  * changes, so a full disk, a cut file or an error in the middle leaves the previous files as
  * they were.
  */
-export async function writeFilesSafely(targets, write, expected = () => ({})) {
+export async function writeFilesSafely(targets, write, expected = () => ({}), 
+/** Called when every file is whole and none has taken its place yet. */
+ready = () => undefined) {
     for (const target of targets) {
+        if (!target.byLibrary && belongsToLibrary(target.path))
+            throw new FileWriteError("ART_LIBRARY", `Nothing was written to '${target.path}': ${OWNED_BY_LIBRARY}`);
+        if (belongsToServer(target.path))
+            throw new FileWriteError("SERVER_FOLDER", `Nothing was written to '${target.path}': ${OWNED_BY_SERVER}`);
         try {
             fs.accessSync(path.dirname(target.path), fs.constants.W_OK);
         }
@@ -119,6 +127,7 @@ export async function writeFilesSafely(targets, write, expected = () => ({})) {
                 throw new FileWriteError("WRITE_INCOMPLETE", `Could not write '${target.path}': ${reasonOf(error)}. Check the free disk space and the permissions of the folder. The previous file, if any, was not changed.`);
             }
         });
+        ready(temporaries, result);
         for (const [index, target] of targets.entries()) {
             await publish(temporaries[index], target);
             (target.overwrite ? replaced : published).push(target.path);

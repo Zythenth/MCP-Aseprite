@@ -7,6 +7,10 @@ import { toolClass } from "./toolClasses.js";
 const LIMITS = new Set(["minLength", "maxLength", "pattern", "minItems", "maxItems", "exclusiveMinimum"]);
 /** Other ways to say the same, which every tool takes and only the complete list shows. */
 const OTHER_WAYS = /^(layerIndex|\w+LayerIndex)$/;
+/** Thresholds that work as they are. Every tool takes them and only the complete list shows them. */
+const FINE_TUNING = new Set([
+    "pixelDiffThreshold", "maxAdjacentChangeRatio", "maxCenterShift", "maxAreaChangeRatio", "maxCelPositionJump", "rigidTolerance", "maxContactPointDisplacement",
+]);
 /** The picture that comes along matters for what paints. After the others, get_canvas shows it. */
 const paints = (name) => ["paint", "fill"].includes(toolClass(name));
 /** In a rectangle or a point, the names say it all. */
@@ -31,7 +35,7 @@ function compact(schema, brief, inside = false) {
             output[key] = compact(value, brief, true);
             continue;
         }
-        output[key] = Object.fromEntries(Object.entries(value).filter(([name]) => !brief || !OTHER_WAYS.test(name)).map(([name, field]) => {
+        output[key] = Object.fromEntries(Object.entries(value).filter(([name]) => !brief || !(OTHER_WAYS.test(name) || FINE_TUNING.has(name))).map(([name, field]) => {
             const { description, ...rest } = compact(field, brief, true);
             if (brief && inside && PLAIN.has(name))
                 return [name, rest];
@@ -62,11 +66,10 @@ export function explainWhatIsOff(server, off) {
     if (!call || off.size === 0)
         return;
     server.server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
-        const { name } = request.params, toolset = off.get(name);
-        if (toolset === undefined)
+        const { name } = request.params, why = off.get(name);
+        if (why === undefined)
             return call(request, extra);
-        const error = toolset === null ? `'${name}' changes the sprite or files, and this server only reads (ASEPRITE_READ_ONLY).`
-            : `'${name}' is off in this client. The user turns it on in the configuration of the client, with ASEPRITE_TOOLSETS=standard,${toolset} or all.`;
+        const error = typeof why === "object" ? `'${name}' is off: ${why.reason}` : `'${name}' is off in this client. The user turns it on in the configuration of the client, with ASEPRITE_TOOLSETS=standard,${why} or all.`;
         return { content: [{ type: "text", text: JSON.stringify({ success: false, code: "TOOL_OFF", error: `Nothing was done: ${error}` }) }], isError: true };
     });
 }

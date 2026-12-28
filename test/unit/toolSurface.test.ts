@@ -1,11 +1,11 @@
 import fs from "node:fs";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { parseToolsets, TOOLSETS } from "../../src/config.js";
 import { createMcpServer } from "../../src/mcp/server.js";
-import { STANDARD_TOOLS, TOOL_NAMES } from "../../src/mcp/toolClasses.js";
+import { STANDARD_PROJECT_TOOLS, STANDARD_TOOLS, TOOL_NAMES } from "../../src/mcp/toolClasses.js";
 import { PIXEL_ART_WORKFLOW_INSTRUCTIONS, toolsNamedIn } from "../../src/mcp/instructions.js";
 import { paintingPolicyText } from "../../src/mcp/paintingPolicy.js";
 import { toolParameters } from "../../src/mcp/parameters.js";
@@ -22,7 +22,13 @@ async function surface(toolsets: string | undefined) {
 }
 
 describe("what a client gets", () => {
+  // The tools of a library and of a project profile exist only when the user configures them.
+  beforeEach(() => { vi.stubEnv("ASEPRITE_LIBRARY_ROOT", "/library"); vi.stubEnv("ASEPRITE_PROJECT_PROFILE", "/profile.json"); });
+  afterEach(() => { vi.unstubAllEnvs(); });
+
   it("is the standard tools, in little text, unless the user asks for more", async () => {
+    expect((await surface(undefined)).names.sort()).toEqual([...STANDARD_TOOLS, ...STANDARD_PROJECT_TOOLS].sort());
+    vi.unstubAllEnvs();
     const { names, size, instructions } = await surface(undefined);
     expect([...names].sort()).toEqual([...STANDARD_TOOLS].sort());
     expect(names.length).toBeLessThan(60);
@@ -33,7 +39,7 @@ describe("what a client gets", () => {
   it("is everything with all, and a complete set next to the standard tools", async () => {
     const all = await surface("all");
     expect([...all.names].sort()).toEqual([...TOOL_NAMES].sort());
-    expect(all.size).toBeLessThan(170_000);
+    expect(all.size).toBeLessThan(190_000);
     const guide = fs.readFileSync(path.join(import.meta.dirname, "../../README.md"), "utf8");
     expect(guide).toContain(`${STANDARD_TOOLS.size} ferramentas`);
     expect(guide).toContain(`as ${TOOL_NAMES.length} |`);
@@ -42,7 +48,7 @@ describe("what a client gets", () => {
     for (const toolset of TOOLSETS.filter((name) => name !== "core" && name !== "standard")) {
       const alone = (await surface(toolset)).names, withStandard = (await surface(`standard,${toolset}`)).names;
       expect(new Set(withStandard).size, toolset).toBe(withStandard.length);
-      expect([...withStandard].sort(), toolset).toEqual([...new Set([...STANDARD_TOOLS, ...alone])].sort());
+      expect([...withStandard].sort(), toolset).toEqual([...new Set([...STANDARD_TOOLS, ...STANDARD_PROJECT_TOOLS, ...alone])].sort());
       alone.forEach((name) => seen.add(name));
     }
     expect([...seen].sort(), "each tool is in some set").toEqual([...TOOL_NAMES].sort());

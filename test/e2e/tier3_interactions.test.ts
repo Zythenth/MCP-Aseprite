@@ -26,6 +26,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import os from "node:os";
 import { encodeRgbaToPngBuffer } from "../../src/image/png.js";
+import { whenAsked } from "../harness/person.js";
 
 function text(result: any): any {
   if (!result || !result.content) return undefined;
@@ -179,7 +180,7 @@ describe("Tier 3: Cross-Feature Interactions", () => {
       arguments: {
         outputDirectory: tempDir,
         baseName: "hero_export",
-        pivotSliceName: "origin_pivot",
+        anchors: ["origin_pivot"],
       },
     });
     expect(exportRes.isError).toBeFalsy();
@@ -188,14 +189,14 @@ describe("Tier 3: Cross-Feature Interactions", () => {
     expect(exportData.godotPath).toBeDefined();
     expect(exportData.pngPath).toBeDefined();
 
-    // 4. Verify Godot SpriteFrames file exists and contains pivot comment & tag
+    // 4. Verify Godot SpriteFrames file has the tag, and the atlas has the anchor
     const files = await fs.readdir(tempDir);
     expect(files.some((f) => f.endsWith(".tres"))).toBe(true);
     const tresFile = files.find((f) => f.endsWith(".tres"))!;
     const tresContent = await fs.readFile(path.join(tempDir, tresFile), "utf-8");
     expect(tresContent).toContain("hero_export");
-    expect(tresContent).toContain("(8, 15)");
     expect(tresContent).toContain("idle");
+    expect(JSON.parse(await fs.readFile(path.join(tempDir, "hero_export.engine.json"), "utf-8")).frames[0].anchors).toEqual({ origin_pivot: { x: 8, y: 15 } });
   });
 
   // ===========================================================================
@@ -737,10 +738,10 @@ describe("Tier 3: Cross-Feature Interactions", () => {
     expect(text(delWaiverRes).success).toBe(true);
 
     // 5. Request native human approval
-    const approvalRes: any = await client.callTool({
+    const [approvalRes]: any[] = await Promise.all([client.callTool({
       name: "request_human_approval",
       arguments: { summary: "Approve sword sparkle design choice", frameNumber: 1 },
-    });
+    }), whenAsked(mockBridge.engine, "approved")]);
     expect(approvalRes.isError).toBeFalsy();
     const approvalData = text(approvalRes);
     expect(approvalData.decision).toBe("approved");

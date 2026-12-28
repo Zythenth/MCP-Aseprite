@@ -1,7 +1,7 @@
 // src/mock/mockEngine.ts
 import fs from "node:fs";
 import { PNG } from "pngjs";
-import { MAX_FRAME_DURATION_MS, canBeStep, contractOf, needsDocument } from "../bridge/contracts/commands.js";
+import { MAX_FRAME_DURATION_MS, canBeStep, contractOf, needsDocument, SHEET_LIMITS } from "../bridge/contracts/commands.js";
 import { createHash, randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import type { AsepriteStatusResult, BridgeDocumentRef } from "../bridge/protocol.js";
@@ -72,6 +72,8 @@ export interface MockSlice {
   pivot: { x: number; y: number } | null;
   color: string | null;
   data: string;
+  /** Positions that a person set by hand in other frames. */
+  keys?: Array<{ frameNumber: number; bounds: MockCelBounds; pivot: { x: number; y: number } | null }>;
 }
 
 export interface MockTileset {
@@ -268,6 +270,9 @@ export class MockAsepriteEngine {
   public revision = 1;
 
   public undoStack: MockTransaction[] = [];
+  /** The window where a person decides, which only `pressApproval` answers. */
+  public approvalOnScreen: { approvalId: string; contentHash: string; review: any } | null = null;
+  public readonly approvalAnswers = new Map<string, any>();
   public redoStack: MockTransaction[] = [];
   public changeJournal: PixelJournalEntry[] = [];
   public palette: Uint32Array = new Uint32Array(256);
@@ -297,6 +302,14 @@ export class MockAsepriteEngine {
 
   constructor(width = 32, height = 32) {
     this.reset(width, height);
+  }
+
+  /** What a person does with the window. Without a decision, they close it. */
+  public pressApproval(decision?: "approved" | "changes_requested" | "rejected", feedback = "", reason?: string): void {
+    if (!this.approvalOnScreen) throw new Error("No window waits for a person.");
+    const { approvalId, contentHash } = this.approvalOnScreen;
+    this.approvalOnScreen = null;
+    this.approvalAnswers.set(approvalId, decision ? { state: "decided", decision, feedback, reason, zoom: 8, contentHash } : { state: "later", contentHash });
   }
 
   public reset(width = 32, height = 32): void {
@@ -2477,7 +2490,7 @@ export class MockAsepriteEngine {
 
       // Slice tools
       case "list_slices":
-        return { success: true, slices: this.slices.map((slice) => structuredClone(slice)) };
+        return { success: true, slices: this.slices.map(({ keys, ...slice }) => structuredClone(params.withKeys ? { ...slice, keys: keys ?? [{ frameNumber: 1, bounds: slice.bounds, pivot: slice.pivot }] } : slice)) };
 
       case "get_slice": {
         const matches = this.slices.filter((slice) => slice.name === params.name);
@@ -3222,13 +3235,16 @@ export class MockAsepriteEngine {
         };
       }
 
-      case "show_human_approval":
-        return {
-          decision: params.mockDecision ?? "approved",
-          feedback: params.mockFeedback ?? "Mock approval",
-          frameNumber: this.resolveTargetFrame(params.frameNumber).frameNumber,
-          previewShown: true,
-        };
+      case "show_human_approval": {
+        const { approvalId, contentHash, review } = params;
+        if (this.approvalOnScreen?.approvalId === approvalId) return { state: "open" };
+        const answer = this.approvalAnswers.get(approvalId);
+        if (!review) return answer ?? { state: "unknown" };
+        if (answer?.state === "decided") return answer;
+        if (this.approvalOnScreen) return { state: "busy", openApprovalId: this.approvalOnScreen.approvalId };
+        this.approvalOnScreen = { approvalId, contentHash, review };
+        return { state: "open" };
+      }
 
       // File / Canvas tools
       case "open_sprite": {
@@ -3307,10 +3323,11 @@ export class MockAsepriteEngine {
           if (file) this.restoreSnapshot(file);
           const { outputPath, scale, spacing, overwrite } = params;
           const frameNumbers = this.frames.map((_, index) => index + 1);
-          const { width, height, scale: used } = params.format === "png"
+          const oneRow = frameNumbers.length <= 64 && frameNumbers.length * (this.width * (scale ?? 1) + (spacing ?? 0)) <= SHEET_LIMITS.side;
+          const { width, height, scale: used, columns } = params.format === "png"
             ? this.runCommand("export_png", { outputPath, scale, overwrite, frameNumber: 1 })
-            : this.runCommand("export_sprite_sheet", { outputPath, scale, spacing, overwrite, frameNumbers, layout: "grid", columns: Math.min(params.columns ?? frameNumbers.length, 64) });
-          return { success: true, outputPath, width, height, scale: used, frames: frameNumbers.length, unsavedInEditor };
+            : this.runCommand("export_sprite_sheet", { outputPath, scale, spacing, overwrite, frameNumbers, layout: "grid", columns: params.columns ?? (oneRow ? frameNumbers.length : undefined) });
+          return { success: true, outputPath, width, height, scale: used, columns, frames: frameNumbers.length, unsavedInEditor };
         } finally { this.restoreSnapshot(shown); }
       }
 
@@ -3346,7 +3363,7 @@ export class MockAsepriteEngine {
           }
           frameNumbers = Array.from({ length: to - from + 1 }, (_, index) => from + index);
         }
-        if (frameNumbers.length < 1 || frameNumbers.length > 256) throw new Error("Export range must contain between 1 and 256 frames.");
+        if (frameNumbers.length < 1 || frameNumbers.length > SHEET_LIMITS.frames) throw new Error(`A sheet holds between 1 and ${SHEET_LIMITS.frames} frames.`);
         if (params.layerNames) {
           for (const name of params.layerNames) {
             const layer = this.resolveAnyLayer({ layerName: name });
@@ -3360,14 +3377,14 @@ export class MockAsepriteEngine {
         const layout = params.layout ?? "horizontal";
         let columns = layout === "vertical" ? 1 : layout === "horizontal" ? frameNumbers.length : (params.columns ?? Math.ceil(Math.sqrt(frameNumbers.length)));
         if (!["horizontal", "vertical", "grid"].includes(layout)) throw new Error(`Invalid layout: ${layout}`);
-        if (!Number.isInteger(columns) || columns < 1 || columns > 64) throw new Error("columns must be an integer between 1 and 64.");
+        if (!Number.isInteger(columns) || columns < 1 || (layout === "grid" && columns > SHEET_LIMITS.columns)) throw new Error(`columns must be an integer between 1 and ${SHEET_LIMITS.columns}.`);
         columns = Math.min(columns, frameNumbers.length);
         const rows = Math.ceil(frameNumbers.length / columns);
         const frameWidth = this.width * scale;
         const frameHeight = this.height * scale;
         const width = columns * frameWidth + (columns - 1) * spacing;
         const height = rows * frameHeight + (rows - 1) * spacing;
-        if (width * height > 67_108_864) throw new Error("Sprite sheet exceeds the 67,108,864 pixel safety limit.");
+        if (width > SHEET_LIMITS.side || height > SHEET_LIMITS.side || width * height > SHEET_LIMITS.pixels) throw new Error(`The sheet would have ${width}x${height} pixels, and it goes up to ${SHEET_LIMITS.side} on each side.`);
         this.writeFile(params.outputPath, { width, height, frames: 1, pixels: this.sheet(frameNumbers, columns, spacing, scale) });
         return {
           success: true,

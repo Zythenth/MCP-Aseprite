@@ -52,6 +52,7 @@ export interface AnimationInspection {
     totalCels?: number;
     totalDurationMs?: number;
     revision?: number;
+    documentId?: string | null;
 }
 export interface AnimationSelectionInput {
     tagName?: string;
@@ -74,6 +75,12 @@ export interface AnimationPlayback {
     averageFps: number;
     variableTiming: boolean;
 }
+/** A tag without a name plays in the editor and cannot be asked for anywhere else. */
+export declare function requireTagNames(tags: ReadonlyArray<{
+    name: string;
+    from: number;
+    to: number;
+}>): void;
 export declare function buildPlaybackFrameNumbers(fromFrame: number, toFrame: number, direction: AnimationDirection): number[];
 export declare function resolveAnimationPlayback(inspection: AnimationInspection, input: AnimationSelectionInput): AnimationPlayback;
 //# sourceMappingURL=animationSelection.d.ts.map

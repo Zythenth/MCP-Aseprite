@@ -10,6 +10,7 @@ import { startMockBridge, stopMockBridge, type MockBridgeInstance } from "../../
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { whenAsked } from "../harness/person.js";
 
 function text(result: any): any {
   return JSON.parse(result.content.find((entry: any) => entry.type === "text").text);
@@ -94,10 +95,10 @@ describe("pixel-motion MCP tools", () => {
     expect(blocked.isError).toBe(true);
     expect(text(blocked).error).toContain("humanApprovalId");
 
-    const approval: any = await client.callTool({
+    const [approval]: any[] = await Promise.all([client.callTool({
       name: "request_human_approval",
-      arguments: { summary: "Confirm the final animation export.", frameNumber: 1 },
-    });
+      arguments: { summary: "Confirm the final animation export." },
+    }), whenAsked(mockBridge.engine, "approved")]);
     expect(approval.isError).toBeUndefined();
     expect(text(approval).decision).toBe("approved");
 
@@ -131,9 +132,8 @@ describe("pixel-motion MCP tools", () => {
     expect(result.isError, JSON.stringify(result.content)).toBeUndefined();
     const metadata = JSON.parse(await fs.readFile(path.join(outputDirectory, "unit.engine.json"), "utf8"));
     const tres = await fs.readFile(path.join(outputDirectory, "unit.tres"), "utf8");
-    expect(metadata.pivot).toEqual({ x: 3, y: 2 });
-    expect(metadata.events).toEqual([{ frameNumber: 1, name: "footstep", payload: "left" }]);
-    expect(metadata.tags[0].playback.frames[0].durationMs).toBe(100);
+    expect(metadata.frames[0]).toMatchObject({ durationMs: 100, anchors: { pivot: { x: 3, y: 2 } }, events: [{ name: "footstep", payload: "left" }] });
+    expect(metadata.animations[0].frames[0]).toBe(0);
     expect(tres).toContain('type="SpriteFrames"');
     expect(tres).toContain('res://unit_spritesheet.png');
   });

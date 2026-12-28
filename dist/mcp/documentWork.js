@@ -30,6 +30,16 @@ export function workFolder(env = process.env) {
         return path.join(os.homedir(), ".aseprite-mcp", "work");
     return configured.trim() === "" ? null : path.resolve(configured);
 }
+/** Folder of what people were asked to approve, and of their answers, beside the work in progress. */
+export function approvalFolder(env = process.env) {
+    const work = workFolder(env);
+    return work === null ? null : env.ASEPRITE_MCP_WORK_DIR === undefined ? path.join(path.dirname(work), "approvals") : path.join(work, "approvals");
+}
+/** Folder of what the batch exports have already written. */
+export function batchFolder(env = process.env) {
+    const approvals = approvalFolder(env);
+    return approvals === null ? null : path.join(path.dirname(approvals), "batches");
+}
 export class DocumentWork {
     state;
     folder;

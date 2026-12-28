@@ -1,3 +1,9 @@
+/** A tag without a name plays in the editor and cannot be asked for anywhere else. */
+export function requireTagNames(tags) {
+    const unnamed = tags.find(({ name }) => !name.trim());
+    if (unnamed)
+        throw new Error(`The tag of the frames ${unnamed.from} to ${unnamed.to} has no name. Give it one in Aseprite, or with update_tag.`);
+}
 export function buildPlaybackFrameNumbers(fromFrame, toFrame, direction) {
     if (!Number.isInteger(fromFrame) || !Number.isInteger(toFrame) || fromFrame < 1 || fromFrame > toFrame) {
         throw new Error("Animation range must use positive integers with fromFrame <= toFrame.");

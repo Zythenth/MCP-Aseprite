@@ -20,7 +20,7 @@ Observar -> analisar -> editar -> inspecionar novamente -> corrigir
 - **Inspeção visual rica**: previews em PNG com escala nearest-neighbor, réguas de coordenadas e grades customizáveis.
 - **Leitura precisa de pixels**: formatos hexadecimal (`#RRGGBBAA`), RGBA, indexado e compacto otimizado para economia de tokens.
 - **Edição em lote e Undo atômico**: operações em lote agrupadas em uma única entrada de histórico de Undo.
-- **144 ferramentas MCP tipadas**: pixels, formas, referências locais, arquivos, camadas/grupos, frames/tags, cels, slices, seleções, tilesets/tilemaps, preview animado, revisão visual, análise de pixel art, tween, smear, aprovação humana, pintura ao vivo, ações direcionais e exportação para engines.
+- **156 ferramentas MCP tipadas**: pixels, formas, referências locais, arquivos, camadas/grupos, frames/tags, cels, slices, seleções, tilesets/tilemaps, preview animado, revisão visual, análise de pixel art, tween, smear, aprovação humana, pintura ao vivo, ações direcionais e exportação para engines.
 - **Estrutura nativa do Aseprite**: cels vinculados, grupos aninhados, pivôs/nine-patch, blend modes, merge/flatten e exportação avançada por tag, intervalo e camada.
 - **Cada mudança no sprite certo**: toda resposta diz de qual sprite aberto ela fala (`documentId`) e em qual versão (`revision`). Se você troca de aba, fecha o arquivo ou pinta algo no meio do caminho, a ferramenta seguinte é recusada sem alterar nada, até o agente olhar de novo. Clicar em outra camada ou em outro frame não atrapalha: a pintura continua onde o agente viu, e a resposta diz a camada e o frame.
 - **Ciclo visual incremental**: preview opcional após mutações, filmstrip, onion skin, comparação exata entre frames, checkpoints e histórico de alterações por revisão.
@@ -198,7 +198,7 @@ Se uma das partes ainda for antiga, a conexão é recusada, e `aseprite_status` 
 - `ASEPRITE_PAINTING_INTERVAL` (padrão `16`, em milissegundos) é o tempo entre um pixel e o seguinte quando o MCP pinta. `0` pinta tudo de uma vez. Veja [Pintura que aparece aos poucos](#pintura-que-aparece-aos-poucos).
 - `ASEPRITE_READ_ONLY=1` não registra ferramentas que alteram o sprite ou gravam arquivos. Inspeção, análise, abertura de documento e escolha de camada e frame permanecem disponíveis. O daemon também recusa os comandos que alteram ou gravam.
 - `ASEPRITE_TOOLSETS` escolhe as ferramentas que o cliente recebe. Sem ela, vale `standard`. Veja [Conjuntos de ferramentas](#conjuntos-de-ferramentas).
-- `ASEPRITE_MCP_WORK_DIR` muda a pasta do trabalho em andamento, que é `~/.aseprite-mcp/work`. Vazia, nada é guardado em disco. A pasta tem imagens do sprite, só o seu usuário a lê, e o que fica 30 dias sem uso é apagado. Se algo não puder ser guardado, `get_live_painting_status` e `get_animation_workflow` dizem em `notKept`.
+- `ASEPRITE_MCP_WORK_DIR` muda a pasta do trabalho em andamento, que é `~/.aseprite-mcp/work`. Vazia, nada é guardado em disco. A pasta tem imagens do sprite, só o seu usuário a lê, e o que fica 30 dias sem uso é apagado. Nenhuma ferramenta grava nela nem em `~/.aseprite-mcp`, mesmo dentro de uma pasta liberada. Se algo não puder ser guardado, `get_live_painting_status` e `get_animation_workflow` dizem em `notKept`.
 
 Exemplo enxuto para um agente revisor:
 
@@ -216,9 +216,10 @@ A lista de ferramentas ocupa espaço em toda conversa, e alguns clientes têm um
 | `standard,tiles,slices` | as 50 e os conjuntos de tiles e slices completos | conforme a soma |
 | `standard,frames,cels,animation` | as 50 e tudo de animação, inclusive ações direcionais, intermediários e revisão | conforme a soma |
 | `standard,editing` | as 50 e a pintura ao vivo por etapas | conforme a soma |
-| `all` | as 144 | cerca de 155 mil caracteres |
+| `all` | as 156 | cerca de 160 mil caracteres |
 
-- Os conjuntos são `standard`, `visual`, `editing`, `files`, `shapes`, `layers`, `frames`, `palette`, `cels`, `slices`, `selection`, `tiles`, `animation`, `pixel-art` e `review`, em qualquer combinação. `aseprite_status` e `get_operation` vêm sempre.
+- Os conjuntos são `standard`, `visual`, `editing`, `files`, `shapes`, `layers`, `frames`, `palette`, `cels`, `slices`, `selection`, `tiles`, `animation`, `pixel-art`, `review` e `library`, em qualquer combinação. `aseprite_status` e `get_operation` vêm sempre.
+- Com `ASEPRITE_LIBRARY_ROOT` ou `ASEPRITE_PROJECT_PROFILE` configurado, `standard` traz também as ferramentas mais usadas da biblioteca e do perfil. A lista de peças e a manutenção vêm com `library`.
 - Sem `standard`, só os conjuntos pedidos, completos.
 - A lista padrão mostra menos detalhes de cada parâmetro. As ferramentas são as mesmas, e o servidor confere tudo.
 - As instruções que o agente recebe só citam as ferramentas que ele tem. Se ele pedir uma desligada, a resposta diz qual conjunto ligar.
@@ -241,6 +242,33 @@ Não configure encaminhamento de porta no roteador. Para redes fora da LAN, use 
 ### 4. Limites operacionais
 
 O servidor limita payloads do bridge, comandos pendentes, dimensões de canvas, pixels por lote, frames de filmstrip/spritesheet, tamanho do checkpoint e cardinalidade da análise de paleta. Esses limites são proteções contra consumo acidental de memória/CPU; não constituem uma sandbox para processos locais já comprometidos.
+
+### 5. Biblioteca de arte (`ASEPRITE_LIBRARY_ROOT`)
+
+Guarda a arte do projeto por versão, com a decisão de uma pessoa sobre cada uma. Sem a variável, as ferramentas da biblioteca não aparecem.
+
+1. Escolha uma pasta, copie `examples/library.json` para dentro dela com o nome `library.json` e ajuste o projeto, as facções e as pastas.
+2. Defina `ASEPRITE_LIBRARY_ROOT` com o caminho absoluto e inclua a mesma pasta em `ASEPRITE_ALLOWED_PATHS`.
+
+- **Só a variável escolhe a pasta.** Nenhuma ferramenta recebe outro caminho, e links que saem dela são recusados.
+- **Uma versão nunca muda.** Ela nasce inteira ou não nasce, com hash de cada arquivo e da arte. Correção é versão nova.
+- **Só a biblioteca grava no que é dela.** Salvar ou exportar por cima de versão, cópia oficial, referência ou regra é recusado por qualquer ferramenta. Abrir e pintar a arte aprovada é livre: salve em outro lugar e envie com `library_submit`. As outras pastas do projeto continuam livres.
+- **O estado é calculado, não escrito.** Não existe campo "aprovado" para editar. Se a arte ou a ficha mudar depois da decisão, a aprovação deixa de valer.
+- **Peças de teste** (`trial`) ficam em outra pasta e nunca vão para o lugar oficial.
+- **Limite:** quem tem acesso à pasta pode escrever os arquivos à mão. Os hashes mostram alteração e engano, mas não provam quem decidiu.
+
+### 6. Perfil do projeto (`ASEPRITE_PROJECT_PROFILE`)
+
+Diz como a arte do projeto tem de ser: tamanhos de tela, direções, faixa de quadros de cada ação, cores por facção, nomes, categorias, âncoras e eventos. O servidor aponta o que está diferente, com o quadro e o pixel, e não corrige nem recusa nada.
+
+1. Copie `examples/project-profile.json` para a pasta do seu projeto e ajuste. Só `format` e `project` são obrigatórios: o que não estiver no arquivo não é conferido.
+2. Defina `ASEPRITE_PROJECT_PROFILE` com o caminho absoluto do arquivo. Nenhuma ferramenta recebe outro caminho.
+
+- `tagName` monta o nome das tags com `{action}` e `{direction}`, e `directionNames` troca `N`, `NE` e as outras pelos nomes do projeto.
+- `types` tem os nomes do campo `type` da biblioteca. Um tipo sem `directions` usa a ação como nome da tag, e sem `actions` aceita qualquer animação.
+- Facção sem `colors` aceita qualquer cor. `sharedColors` vale para todas.
+- `delivery` diz para onde a arte aprovada vai, a partir de `ASEPRITE_PROJECT_ROOT`. Quando a pessoa clica em Aprovar, a imagem e o atlas, com âncoras e eventos, são copiados e conferidos por hash. Com `source`, o `.aseprite` vai junto. Sem esse clique, ou se a versão mudou depois dele, nada é copiado. Peça de teste nunca vai. Um arquivo que outra pessoa mudou na pasta do jogo não é sobrescrito, e cópia de conflito de sincronização vira aviso em `library_verify`. `library_repair` envia o que faltar.
+- Com a biblioteca ligada, o que sai do perfil aparece na janela em que a pessoa decide e em `library_verify`, que confere de novo as versões em vigor quando o perfil muda.
 
 ---
 
@@ -335,7 +363,7 @@ No Windows via PowerShell:
 
 ## Resumo das Ferramentas MCP
 
-O conjunto completo contém **144 ferramentas únicas**. O cliente recebe 50 delas, a não ser que você peça mais em [`ASEPRITE_TOOLSETS`](#conjuntos-de-ferramentas).
+O conjunto completo contém **156 ferramentas únicas**. O cliente recebe 50 delas, a não ser que você peça mais em [`ASEPRITE_TOOLSETS`](#conjuntos-de-ferramentas).
 
 ### Convenções dos parâmetros
 
@@ -403,27 +431,45 @@ Para cada cor, `linha:colunas`. O exemplo pinta com a primeira cor as colunas 4 
 
 ### Pixel art, checkpoints e waivers
 
-- `lint_pixel_art`: encontra indícios de pixels órfãos, outline interrompido, banding, pillow shading, drift de simetria e seams. Resultados são heurísticos e nunca corrigidos automaticamente.
+- `lint_pixel_art`: encontra pixels soltos, falha no contorno, banding, pillow shading, cores quase iguais ou fora de uma paleta (`palette`), borda meio transparente e emenda de tile (`asTile`). Devolve recortes ampliados do que cada aviso aponta. `warning` pede uma olhada, `info` é só observação, e `notEvaluated` diz o que não foi avaliado. Nada é corrigido sozinho.
 - `analyze_palette`, `find_perceptual_palette_color`, `generate_palette_ramp`, `apply_ordered_dither`. A rampa sempre contém a cor pedida e aceita uma paleta fechada em `palette`. O pontilhado fica na silhueta, ou só sobre uma cor, conforme `over`.
 - `create_review_checkpoint`, `list_review_checkpoints`, `compare_review_checkpoint`, `delete_review_checkpoint`.
 - `add_lint_waiver`, `list_lint_waivers`, `delete_lint_waiver`. Checkpoints e waivers pertencem ao sprite ativo.
 
+### Perfil do projeto
+
+- `check_project_profile`, só com [`ASEPRITE_PROJECT_PROFILE`](#6-perfil-do-projeto-aseprite_project_profile): compara o sprite ativo com o perfil e diz cada diferença com os quadros e os primeiros pixels. Com `showRules`, só devolve as regras, para ler antes de desenhar. `export_engine_assets` usa os nomes de direção do perfil no atlas e avisa de âncora ou evento que não está nele.
+
+### Biblioteca de arte
+
+Só com [`ASEPRITE_LIBRARY_ROOT`](#5-biblioteca-de-arte-aseprite_library_root).
+
+- `library_query`: para consultar antes de desenhar. Mostra a arte aprovada mais próxima do que será feito, numa folha numerada, e por que versões anteriores foram recusadas. Imagens de fora só vêm com `includeExternal`, sempre separadas das originais.
+- `library_add_reference`: arquiva uma imagem de fora com origem e licença. Ela entra como licença não confirmada, só para consulta, e nunca vira arte aprovada. Só uma pessoa confirma a licença, na ficha.
+- `library_submit`: congela o sprite ativo como versão nova, que espera a decisão de uma pessoa. As âncoras do sprite e os eventos de `events` vão junto e aparecem na janela da decisão. Guarda separado o que o servidor mediu e o que o agente opina. Não aprova nada.
+- `library_propose_standard`: arquiva uma regra ou preferência, com a fonte e, se der, um limite que o servidor confere. Só vale depois que uma pessoa confirma. A consulta mostra as regras em vigor e, separado, o que a arte aprovada tem em comum, que nunca vira regra sozinho.
+- `library_request_decision`: abre no Aseprite a fila do que espera uma pessoa, uma entidade depois da outra. Mostra a versão nova em movimento, a que está em vigor ao lado, o que o programa mediu e, separado, o que o agente opina. Recusar e pedir mudanças exigem motivo e comentário, que aparecem na próxima consulta. A aprovada vai para o lugar oficial e substitui a anterior, que fica no histórico. Regras propostas são confirmadas na mesma janela.
+- `library_expect`, `library_take_next` e `library_progress`: para uma lista longa de peças. A primeira arquiva o que o projeto precisa, a segunda entrega a próxima peça e marca quem pegou, e a terceira conta quantas são esperadas, em andamento, submetidas, devolvidas, aprovadas ou deixadas de lado. O estado sai dos arquivos: depois de uma queda, o mesmo `worker` recebe de volta a peça que tinha na mão, e dois agentes nunca recebem a mesma. Peça parada há mais de 24 horas volta para a fila.
+- `library_verify` compara cada arquivo com a ficha e não muda nada. `library_repair` refaz o índice e as cópias oficiais que faltam, e nunca escreve por cima de cópia editada por alguém.
+
 ### Workflow de animação e edição atômica
 
 - `batch_animation_edits` valida antecipadamente uma lista fechada de operações de pixels, posição/opacidade de cel e duração; uma execução efetiva forma uma única transação de Undo e respeita limites de payload, operações, frames e pixels.
-- O workflow estruturado registra a referência carregada e sua análise, plano e key poses, preview da revisão atual, revisão das poses, autoavaliação nas 22 categorias e QA independente (`reviewerId` diferente de `authorId`).
-- `analyze_animation_temporal` produz achados temporais determinísticos e limitados, com hash da seleção/revisão analisada.
-- Qualquer mutação invalida previews e revisões anteriores. Achados críticos abertos, achados altos não tratados, QA ausente/reprovada ou evidência obsoleta impedem a conclusão.
+- O workflow decide pelo que o servidor mede na arte: o plano tem a mesma quantidade de frames da animação, cada pose-chave tem um frame só dela, e a prévia e `analyze_animation_temporal` são da revisão atual. Os campos descritivos do plano são opcionais.
+- Análise da referência, revisão das poses, autoavaliação e QA de outro agente são opiniões. Elas aparecem em `opinions`, podem deixar um ponto em aberto e nunca aprovam nada. Dizer depois que está tudo certo, com a arte igual, não fecha o ponto.
+- `analyze_animation_temporal` compara cada frame com os outros: tamanho e silhueta, pulo, peça que some ou muda de cor por um ou dois frames, furo, contorno perdido, quadro misturado, pixel solto, pé que desliza (com `locomotion`), emenda do loop e tempo. Devolve o frame com problema recortado entre os vizinhos, com hash da seleção e da revisão analisada. Sombra no chão e objeto solto ao lado do corpo são julgados à parte. Uma peça que muda pouco de tamanho, ou que outras cobrem, pode passar. Animação grande é analisada em outra thread.
+- Aviso da análise, achado crítico ou alto, categoria em atenção e QA com ressalva ficam em `openPoints` e impedem a conclusão. Um ponto se fecha quando a arte muda e a medida passa, ou quando a pessoa aprova a arte com ele escrito na janela. Qualquer mutação invalida a prévia, a análise e o aceite.
 - `create_pixel_art_tween` gera intermediários entre duas poses-chave deslizando formas de uma só cor, sem misturar nem suavizar pixels. Serve para uma peça rígida, que pode ser indicada em `region`. Num corpo que dobra, abre buracos, e `newHoles` diz quantos.
 - `create_smear_frame` insere um único frame de smear nítido entre keyframes normais, com a peça no meio do caminho e um rastro das cores dela, sem o contorno. `region` escolhe a peça, como a lâmina de uma espada.
-- `request_human_approval` abre um diálogo nativo no Aseprite com preview, `Aprovar`, `Pedir alterações` e `Rejeitar`. O recibo aprovado pode ser exigido antes de um export final.
+- `request_human_approval` abre uma janela no Aseprite com a arte ampliada e em movimento, uma direção ao lado da outra, e os botões `Aprovar`, `Pedir mudanças`, `Recusar` e `Decidir depois`. Só o clique da pessoa decide: nenhuma ferramenta tem um parâmetro para isso, e fechar no X é decidir depois. O que o agente escreveu aparece separado, como texto da IA.
+- O recibo vale para os pixels, as durações e a ordem que estavam na tela. Mudar um pixel invalida; prévia, salvamento e troca de aba não. `export_animation` com `final: true` confere isso de novo antes de gravar. `list_human_approvals` mostra o que foi decidido e o que ainda espera, também depois de reiniciar o servidor ou o Aseprite.
 
 ### Ações direcionais
 
 - `plan_directional_animation` compõe o plano para caminhada, corrida, idle, ataque corpo a corpo/à distância, hit, morte, dash, cast e interação em 4 ou 8 direções. Ele produz nomes de tags, timing, poses, eventos de engine e critérios de QA com base em frames, FPS, passada e estilo; hit aceita opcionalmente força máxima de recoil e tipo de dano.
 - `create_directional_animation_timeline` duplica uma pose-base para criar os slots editáveis de cada direção e suas tags. Os slots não são declarados como arte final: o agente deve desenhar as poses indicadas antes da revisão.
 - `generate_directional_animation_from_key_poses` cria automaticamente todos os frames finais para cada direção a partir de duas ou mais poses-chave já desenhadas para aquela direção. Ele preserva pixels nítidos com interpolação de clusters 4-conectados da mesma cor, registra quais intermediários foram produzidos e pede inspeção visual antes do export.
-- `analyze_directional_animation` verifica tags, timing, frames repetidos, bounds, jitter, paleta, loop, pontos exatos de contato para detectar foot sliding, contatos contra uma linha de chão, amplitude vertical e trilhas explícitas das duas mãos para confirmar balanço alternado. Na corrida, `walkReference` verifica que FPS e passada superam os da caminhada, e `walkContactFrameCount` comprova contato com o chão mais curto.
+- `analyze_directional_animation` verifica tags, timing, frames repetidos, bounds, jitter, paleta, loop, pontos exatos de contato para detectar foot sliding, contatos contra uma linha de chão, amplitude vertical e trilhas explícitas das duas mãos para confirmar balanço alternado. Na corrida, `walkReference` verifica que FPS e passada superam os da caminhada, e `walkContactFrameCount` comprova contato com o chão mais curto. Com `pxPerFrame`, também confere se o pé de apoio desliza nas vistas E e W.
 - `assess_directional_mirroring` exige uma decisão explícita para espada em uma mão, texto, cicatrizes, iluminação ou equipamento assimétrico. `mirror_directional_animation` só espelha depois dessa aprovação e cria um novo tag sem sobrescrever o original.
 - Os eventos retornados pelo plano (`impact`/`shot`, `final_pose`, `dash_*`, `cast_*` e `interaction_contact`) incluem os frames por direção e podem ser encaminhados diretamente ao parâmetro `events` de `export_engine_assets`.
 - Interações exigem `targetHeightPx`, `targetOffsetX` e `targetOffsetY`, evitando templates cegos para objetos em alturas ou posições diferentes.
@@ -472,9 +518,10 @@ Pixels, linhas, formas, preenchimentos e trocas de cor aparecem um a um no Asepr
 - `load_reference_image`: retorna a imagem de referência, dimensões, formato, transparência, hash e análise de paleta sem trocar o sprite ativo.
 - `new_sprite`, `open_sprite`, `save_sprite`, `save_sprite_as`, `save_project`, `export_png`, `resize_canvas`.
 - `export_sprite_sheet`: exporta por tag ou intervalo explícito, filtra camadas e organiza frames horizontalmente, verticalmente ou em grade, respeitando direção da tag, escala, espaçamento e no-clobber.
-- `export_animation`: exporta a ordem efetiva de uma tag ou intervalo como GIF, spritesheet, sequência PNG ou PNG único. A sequência PNG usa nomes determinísticos e remove arquivos novos já escritos se uma execução no-clobber falhar parcialmente. Com `final: true`, o gate é aplicado quando o workflow ativo exige conclusão estrita ou quando `strictWorkflowValidation: true`; o resultado aceito inclui evidência compacta vinculada à revisão, preview, revisão das poses, autoavaliação e QA atuais.
-- `export_engine_assets`: gera um spritesheet PNG, `SpriteFrames` do Godot (`.tres`) e metadata de importação Unity (`.engine.json`), preservando tags, durações, pivô de slice e eventos declarados.
-- `batch_export_sprites`: processa até 256 arquivos `.ase`/`.aseprite` sob um diretório autorizado, exporta PNG ou spritesheet em escalas inteiras (por exemplo, 1x/2x/4x), aplica no-clobber e não mexe nos sprites abertos: cada arquivo é lido do disco e fechado em seguida. O resultado avisa quando um deles está aberto com alterações não salvas.
+- `export_animation`: exporta a ordem efetiva de uma tag ou intervalo como GIF, spritesheet, sequência PNG ou PNG único. A sequência PNG usa nomes determinísticos e remove arquivos novos já escritos se uma execução no-clobber falhar parcialmente. Com `final: true`, exige a aprovação da pessoa e, quando o workflow ativo é estrito ou com `strictWorkflowValidation: true`, a conclusão do workflow; o resultado traz a prévia, a análise e os pontos aceitos. Sem isso o arquivo é gravado normalmente e a resposta diz `delivery: "draft"`, como em `export_png`, `export_sprite_sheet` e `batch_export_sprites`.
+- `export_engine_assets`: gera um spritesheet PNG, `SpriteFrames` do Godot 4 (`.tres`) e um atlas (`.engine.json`, `formatVersion: 2`) com o recorte, a duração, as âncoras e os eventos de cada frame, e a ordem, a direção e a repetição de cada tag. Todas as posições estão em pixels da imagem, então um programa remonta tudo só com os dois arquivos. Quando todas as tags têm o mesmo tamanho, cada uma ocupa uma linha da folha; nos outros casos ela fica o mais quadrada possível. Uma folha leva até 1024 frames e 16384 pixels de lado, o que cobre 8 direções de 32 frames. Os arquivos citam uns aos outros só pelo nome. O `SpriteFrames` não guarda âncoras nem eventos, e a Unity importa o próprio `.aseprite`, não este JSON.
+- Âncoras são slices com pivô, como o pé ou a ponta da arma. No Aseprite, uma pessoa arrasta a slice em cada frame. O agente escreve as posições no campo `data` da slice, como em `1:12,20 5:13,20` (frame, x e y na tela do sprite), e cada uma vale até a próxima. A direção vem do fim do nome da tag, como em `walk_NE`. O `.engine.json` diz se a arte é final (`humanApprovalId` de uma aprovação de todas as tags) ou rascunho.
+- `batch_export_sprites`: processa até 256 arquivos `.ase`/`.aseprite` sob um diretório autorizado, exporta PNG ou spritesheet em escalas inteiras (por exemplo, 1x/2x/4x), aplica no-clobber e não mexe nos sprites abertos: cada arquivo é lido do disco e fechado em seguida. O resultado avisa quando um deles está aberto com alterações não salvas. Se o lote for interrompido, a mesma chamada continua de onde parou: só conta como pronto o arquivo que está no lugar, com o conteúdo que foi anotado e com a fonte sem mudança.
 - APNG é rejeitado antes de qualquer comando ao bridge; nenhum PNG estático é apresentado falsamente como APNG. A decisão é intencional: a [documentação oficial de exportação](https://www.aseprite.org/docs/exporting/), a [CLI oficial](https://www.aseprite.org/docs/cli/) e o [registro atual de formatos do Aseprite](https://github.com/aseprite/aseprite/blob/main/src/app/file/file_formats_manager.cpp) não expõem um encoder APNG. Adicionar um encoder Node de terceiros ampliaria a superfície de dependências e manutenção sem suporte nativo verificável; a interface mantém `apng` apenas para retornar uma incompatibilidade explícita e estável.
 
 Ferramentas destrutivas exigem `confirm: true`; gravações em caminho existente exigem `overwrite: true`. Mutações com `returnPreview: true` retornam a imagem como conteúdo MCP sem repetir o base64 no bloco textual.

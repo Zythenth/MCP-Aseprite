@@ -1,9 +1,11 @@
 import fs from "node:fs";
 import path from "node:path";
 import { z } from "zod";
+import { SHEET_LIMITS } from "../../bridge/contracts/commands.js";
+import { BatchRecord, hashFile } from "../../export/batchRecord.js";
 import { getAllowedRoots, isPathWithinRoots, resolveProjectPath, resolveProjectRoot, validateDirectoryPath, validateExportPngPath } from "../../security/fileAccess.js";
 import { checkBeforeOpening } from "../../security/fileIntegrity.js";
-import { bridgeToolError } from "./common.js";
+import { bridgeToolError, DRAFT } from "./common.js";
 import { exportFromEditor } from "../editorFiles.js";
 const MAX_BATCH_FILES = 256;
 async function findSpriteFiles(directory) {
@@ -30,13 +32,13 @@ function safeRelativeStem(inputDirectory, sourcePath) {
         throw new Error(`Invalid batch source path: ${sourcePath}`);
     return noExtension;
 }
-export function registerBatchExportTools(server, dispatcher) {
-    server.tool("batch_export_sprites", "Exports every .ase/.aseprite under an approved directory as PNG frames or spritesheets at one or more integer scales. Existing files are never overwritten unless explicitly requested. The sprites open in the editor are not touched.", {
+export function registerBatchExportTools(server, dispatcher, recordFolder = null) {
+    server.tool("batch_export_sprites", "Exports every .ase/.aseprite under an approved directory as PNG frames or spritesheets at one or more integer scales. Existing files are never overwritten unless explicitly requested. If a batch is cut, the same call goes on from where it stopped. The sprites open in the editor are not touched.", {
         inputDirectory: z.string().min(1),
         outputDirectory: z.string().min(1),
         format: z.enum(["png", "spritesheet"]).default("png"),
         scales: z.array(z.number().int().min(1).max(8)).min(1).max(8).default([1]),
-        columns: z.number().int().min(1).max(64).optional(),
+        columns: z.number().int().min(1).max(SHEET_LIMITS.columns).optional().describe("Default: one row, or a grid when it would be too wide. The answer says how many"),
         spacing: z.number().int().min(0).max(64).default(0),
         overwrite: z.boolean().default(false),
     }, async (args) => {
@@ -60,17 +62,28 @@ export function registerBatchExportTools(server, dispatcher) {
                     planned.push({ sourcePath, scale, outputPath });
                 }
             }
-            if (!args.overwrite) {
-                const conflicts = planned.filter((item) => fs.existsSync(item.outputPath));
-                if (conflicts.length)
-                    throw new Error(`Refusing to overwrite ${conflicts.length} existing batch output(s), starting with ${conflicts[0].outputPath}.`);
-            }
             // Before the first file is written, so that a damaged one does not leave half a batch.
             for (const sourcePath of sources)
                 checkBeforeOpening(sourcePath);
+            const hashes = new Map(sources.map((sourcePath) => [sourcePath, hashFile(sourcePath)]));
+            const record = new BatchRecord(recordFolder, { inputDirectory, outputDirectory, format: args.format, columns: args.columns ?? null, spacing: args.spacing });
+            // To overwrite is to do it all again, except for what this same batch did before it was cut.
+            if (args.overwrite && record.complete)
+                record.restart();
+            const done = new Map(planned.flatMap(({ sourcePath, outputPath }) => { const known = record.done(outputPath, hashes.get(sourcePath)); return known ? [[outputPath, known]] : []; }));
+            if (!args.overwrite) {
+                const conflicts = planned.filter((item) => !done.has(item.outputPath) && fs.existsSync(item.outputPath));
+                if (conflicts.length)
+                    throw new Error(`Refusing to overwrite ${conflicts.length} existing batch output(s), starting with ${conflicts[0].outputPath}.`);
+            }
             const outputs = [];
             const unsaved = new Set();
             for (const { sourcePath, scale, outputPath } of planned) {
+                const known = done.get(outputPath);
+                if (known) {
+                    outputs.push({ sourcePath, outputPath, scale, frames: known.frames, columns: known.columns, alreadyDone: true });
+                    continue;
+                }
                 try {
                     const folder = resolveProjectPath(path.dirname(outputPath), roots, projectRoot);
                     await fs.promises.mkdir(folder, { recursive: true });
@@ -78,19 +91,21 @@ export function registerBatchExportTools(server, dispatcher) {
                     const [exported] = await exportFromEditor(dispatcher, [{
                             command: "export_file", target,
                             params: { filePath: sourcePath, format: args.format, scale, columns: args.columns, spacing: args.spacing },
-                        }]);
-                    outputs.push({ sourcePath, outputPath: target.path, scale, frames: exported.frames });
+                        }], [], ([ready], [result]) => record.add({ output: outputPath, source: sourcePath, sourceHash: hashes.get(sourcePath), hash: hashFile(ready), frames: result.frames, columns: result.columns }));
+                    outputs.push({ sourcePath, outputPath: target.path, scale, frames: exported.frames, columns: exported.columns });
                     if (exported.unsavedInEditor)
                         unsaved.add(sourcePath);
                 }
                 catch (error) {
                     if (error instanceof Error && outputs.length)
-                        error.message += ` The batch stopped at '${sourcePath}'. ${outputs.length} of ${planned.length} files were written before it.`;
+                        error.message += ` The batch stopped at '${sourcePath}'. ${outputs.length} of ${planned.length} files are done. The same call goes on from there.`;
                     throw error;
                 }
             }
+            record.finish();
             return { content: [{ type: "text", text: JSON.stringify({
-                            success: true, inputDirectory, outputDirectory, format: args.format, filesProcessed: sources.length, outputs,
+                            ...DRAFT,
+                            success: true, inputDirectory, outputDirectory, format: args.format, filesProcessed: sources.length, ...(done.size ? { alreadyDone: done.size } : {}), outputs,
                             ...(unsaved.size ? { warnings: [`These are open with changes that were not saved. The files have what is on the disk: ${[...unsaved].join(", ")}`] } : {}),
                         }) }] };
         }

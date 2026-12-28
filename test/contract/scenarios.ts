@@ -368,5 +368,5 @@ export const OUTSIDE_SCENARIOS: Record<string, string> = {
   get_operation: "the connection answers it; see the operations of the real editor",
   cancel_operation: "the connection answers it; see the operations of the real editor",
   control_painting: "the simulated editor paints at once; see the painting of the real editor",
-  show_human_approval: "waits for a person; only the simulated editor covers it so far",
+  show_human_approval: "waits for a person; test/real/approval.real.test.ts covers it with real clicks",
 };

@@ -8,7 +8,7 @@ import type { Toolset } from "../config.js";
 import type { DocumentSession, Painted } from "./documentSession.js";
 import type { DocumentWork } from "./documentWork.js";
 import { toolParameters } from "./parameters.js";
-import { isReadOnlyTool, toolClass, toolHints, toolNeedsDocument } from "./toolClasses.js";
+import { isAboutNoSprite, isReadOnlyTool, toolClass, toolHints, toolNeedsDocument } from "./toolClasses.js";
 
 export interface ToolRegistrationPolicy {
   readOnly: boolean;
@@ -102,7 +102,7 @@ export function createPolicyToolRegistrar(server: McpServer, { readOnly, offers 
     const ownDocument = rest[0]?.documentId?.isOptional() === true;
     const { schema, check } = toolParameters({ ...(rest[0] ?? {}), ...(needsDocument ? DOCUMENT_PARAMETERS : {}), ...permitParameters(name) });
     // Only what can be seen in the art belongs to a stage. Saving, exporting and selecting do not.
-    const guarded = changesWork && !["control", "document", "file", "context"].includes(toolClass(name)) ? work.livePainting : undefined;
+    const guarded = changesWork && !["control", "document", "file", "context"].includes(toolClass(name)) && !isAboutNoSprite(name) ? work.livePainting : undefined;
     // The SDK gets the schema to publish it, and leaves the arguments to the check below.
     const published = schema.strict();
     Object.defineProperty(published, "safeParseAsync", { value: async (input: unknown) => ({ success: true, data: input }) });

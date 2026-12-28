@@ -111,7 +111,7 @@ describe("Pure Temporal Analysis Module", () => {
       const dupFinding = result.findings.find((f) => f.ruleId === "unexpected_duplicate_frame");
       expect(dupFinding).toBeDefined();
       expect(dupFinding!.affectedFrames).toEqual([1, 2]);
-      expect(dupFinding!.severity).toBe("warning");
+      expect(dupFinding!.severity).toBe("info");
       expect(dupFinding!.confidence).toBe("high");
       expect(dupFinding!.method).toContain("RGBA buffer");
       expect(dupFinding!.limitation).toBeDefined();
@@ -242,7 +242,8 @@ describe("Pure Temporal Analysis Module", () => {
 
       const flickerFinding = result.findings.find((f) => f.ruleId === "isolated_pixel_flicker");
       expect(flickerFinding).toBeDefined();
-      expect(flickerFinding!.affectedFrames).toEqual([1, 2, 3]);
+      expect(flickerFinding!.affectedFrames).toEqual([2]);
+      expect(flickerFinding!.comparedFrames).toEqual([1, 3]);
       expect(flickerFinding!.observedMetrics).toMatchObject({
         frameNumber: 2,
         x: 7,
@@ -638,7 +639,7 @@ describe("Pure Temporal Analysis Module", () => {
       expect(resultAllowed.findings.find((f) => f.ruleId === "contact_point_displacement")).toBeUndefined();
     });
 
-    it("properly catalogs all 12 rules in summary passedRules and flaggedRules", () => {
+    it("puts every rule in exactly one of passed, flagged or not evaluated", () => {
       const f1 = createSolidFrame(8, 8, [50, 50, 50, 255]);
       const f2 = createSolidFrame(8, 8, [50, 50, 50, 255]); // duplicate
 
@@ -660,11 +661,13 @@ describe("Pure Temporal Analysis Module", () => {
 
       expect(result.summary.flaggedRules).toContain("unexpected_duplicate_frame");
       expect(result.summary.passedRules).toContain("visual_center_jump");
-      expect(result.summary.passedRules).toContain("anomalous_cel_position_jump");
       expect(result.summary.passedRules).toContain("bounds_change_spike");
-      expect(result.summary.passedRules).toContain("contact_point_displacement");
-      expect(result.summary.passedRules.length + result.summary.flaggedRules.length).toBe(ALL_TEMPORAL_RULES.length);
-      expect(ALL_TEMPORAL_RULES).toHaveLength(12);
+      const skipped = result.summary.notEvaluatedRules.map(({ rule }) => rule);
+      for (const rule of ["anomalous_cel_position_jump", "contact_point_displacement", "rigid_region_instability", "foot_sliding", "body_jitter", "missing_part"]) {
+        expect(skipped).toContain(rule);
+      }
+      expect(result.summary.notEvaluatedRules.every(({ reason }) => reason.length > 0)).toBe(true);
+      expect([...result.summary.passedRules, ...result.summary.flaggedRules, ...skipped].sort()).toEqual([...ALL_TEMPORAL_RULES].sort());
     });
 
     it("caps findings to MAX_FINDINGS_LIMIT (128) while tracking totalFindings and preserving flaggedRules", () => {

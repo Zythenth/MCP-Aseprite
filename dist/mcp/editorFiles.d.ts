@@ -8,12 +8,14 @@ export interface EditorExport {
 }
 /**
  * Exports files that only appear, or replace the old ones, after all of them were read back
- * whole. `texts` go with them: either everything is written or nothing is.
+ * whole. `texts` go with them: either everything is written or nothing is. A text may be made from the exported files.
  */
 export declare function exportFromEditor(dispatcher: CommandDispatcher, exports: EditorExport[], texts?: Array<{
     target: WriteTarget;
-    text: string;
-}>): Promise<Array<Record<string, any>>>;
+    text: string | ((exported: string[]) => string);
+}>, 
+/** Called with the finished files right before they take their places. */
+onReady?: (exported: string[], results: Array<Record<string, any>>) => void): Promise<Array<Record<string, any>>>;
 export interface SavedSprite {
     success: true;
     filename: string;

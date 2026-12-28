@@ -1,0 +1,47 @@
+import { type ApprovalWindow, type PersonAnswer, type Review, type WindowState } from "../approval/approvalWindow.js";
+import type { Subject } from "./cards.js";
+import type { ProjectCopy, ProjectDelivery } from "./delivery.js";
+import type { ArtLibrary, ItemEntry, Publication, VersionEntry } from "./library.js";
+import { LibraryError } from "./libraryConfig.js";
+import type { StandardEntry } from "./standards.js";
+export type Waiting = {
+    kind: "version";
+    item: ItemEntry;
+    entry: VersionEntry;
+} | {
+    kind: "standard";
+    entry: StandardEntry;
+};
+export interface Decided {
+    what: Waiting;
+    answer: PersonAnswer;
+    publication?: Publication;
+    projectCopy?: ProjectCopy;
+}
+export interface DecisionFilter extends Subject {
+    assetId?: string;
+    version?: number;
+    standardId?: string;
+    trial?: boolean;
+}
+declare const nameOf: (what: Waiting) => string;
+/** What waits for a person, one entity after the other. Of each item, only the newest version that nobody has passed over. */
+export declare function listWaiting(library: ArtLibrary, { assetId, version, standardId, trial, ...subject }?: DecisionFilter): Waiting[];
+/**
+ * Puts one after the other on the screen until time is over, the person closes a window without deciding, or nothing
+ * waits. This is the only place that takes an answer of a person to the library. One that cannot be judged is passed
+ * over and told in `skipped`, so that it does not hold the others.
+ */
+export declare function decideWaiting(library: ArtLibrary, window: ApprovalWindow, waiting: readonly Waiting[], deadline: number, delivery?: ProjectDelivery | null): Promise<{
+    decided: Decided[];
+    skipped: Array<{
+        what: Waiting;
+        why: LibraryError;
+    }>;
+    stopped: WindowState["state"] | null;
+    at: Waiting | null;
+}>;
+export declare function reviewVersion(library: ArtLibrary, item: ItemEntry, entry: VersionEntry): Review;
+export declare function reviewStandard({ card, proposalHash }: StandardEntry): Review;
+export { nameOf as nameWaiting };
+//# sourceMappingURL=decisions.d.ts.map

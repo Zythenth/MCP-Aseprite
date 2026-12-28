@@ -106,6 +106,8 @@ describe("command contract", () => {
   it("no tool sends the editor a field outside the contract, or a command that its class and the allowed folders forbid", async () => {
     const harness = new TestHarness();
     await harness.setup();
+    // Nobody is here to press the buttons.
+    const person = setInterval(() => { if (harness.bridge.engine.approvalOnScreen) harness.bridge.engine.pressApproval(); }, 5);
     try {
       const sample = (schema: any, name: string): unknown => {
         if (schema.default !== undefined) return schema.default;
@@ -155,6 +157,7 @@ describe("command contract", () => {
       expect(listed.filter((tool) => JSON.stringify(tool.inputSchema).includes("$ref")).map(({ name }) => name), "schemas with references").toEqual([]);
       const tools = listed.map((tool) => tool.name);
       expect(tools.filter((name) => !reaching.has(name)).sort(), "tools that never reached the editor").toEqual(WITHOUT_EDITOR);
-    } finally { await harness.teardown(); }
+    } finally {
+      clearInterval(person); await harness.teardown(); }
   }, 60_000);
 });

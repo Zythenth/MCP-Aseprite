@@ -139,7 +139,7 @@ export const BRIDGE_TOKEN_REGEX = /^[A-Za-z0-9._~-]+$/;
 /** `standard` has the most used tools of the other ones. The others are complete. */
 export const TOOLSETS = [
     "core", "standard", "visual", "editing", "files", "shapes", "layers", "frames", "palette",
-    "cels", "slices", "selection", "tiles", "animation", "pixel-art", "review",
+    "cels", "slices", "selection", "tiles", "animation", "pixel-art", "review", "library",
 ];
 export function parseBooleanEnv(name, value, defaultValue = false) {
     if (value === undefined || value.trim() === "")

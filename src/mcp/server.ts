@@ -27,12 +27,15 @@ import { registerEngineExportTools } from "./tools/engineExport.js";
 import { registerBatchExportTools } from "./tools/batchExport.js";
 import { registerLivePaintingTools } from "./tools/livePainting.js";
 import { registerDirectionalActionTools } from "./tools/directionalActions.js";
-import { DocumentWork, workFolder } from "./documentWork.js";
+import { registerLibraryTools } from "./tools/library.js";
+import { registerProjectProfileTools } from "./tools/projectProfile.js";
+import { approvalFolder, batchFolder, DocumentWork, workFolder } from "./documentWork.js";
+import { ApprovalWindow } from "../approval/approvalWindow.js";
 import { ApprovalState } from "./approvalState.js";
 import { registerPaintCycleTools } from "./tools/paintCycle.js";
 import { DocumentSession } from "./documentSession.js";
-import { isReadOnlyTool, STANDARD_TOOLS, TOOL_NAMES } from "./toolClasses.js";
-import { explainWhatIsOff, publishBriefly } from "./publishedTools.js";
+import { isReadOnlyTool, STANDARD_PROJECT_TOOLS, STANDARD_TOOLS, TOOL_NAMES } from "./toolClasses.js";
+import { explainWhatIsOff, publishBriefly, type WhyOff } from "./publishedTools.js";
 import { createPolicyToolRegistrar } from "./toolPolicy.js";
 import type { Toolset } from "../config.js";
 import { registerMcpResources } from "./resources/index.js";
@@ -43,24 +46,25 @@ import { logger } from "../logger.js";
 export function createMcpServer(
   dispatcher?: CommandDispatcher,
   stateTracker?: BridgeState,
-  options: { readOnly?: boolean; toolsets?: Toolset[]; workFolder?: string | null; paintingIntervalMs?: number } = {}
+  options: { readOnly?: boolean; toolsets?: Toolset[]; workFolder?: string | null; approvalFolder?: string | null; approvalWaitMs?: number; paintingIntervalMs?: number } = {}
 ): McpServer {
-  const documents = new DocumentSession(dispatcher || new CommandDispatcher(), (): number => work.livePainting.pixelInterval(options.paintingIntervalMs ?? config.paintingIntervalMs));
+  const editor = dispatcher || new CommandDispatcher();
+  const documents = new DocumentSession(editor, (): number => work.livePainting.pixelInterval(options.paintingIntervalMs ?? config.paintingIntervalMs));
   const activeDispatcher = documents.dispatcher;
   const activeStateTracker = stateTracker || new BridgeState();
   const work = new DocumentWork(activeStateTracker, options.workFolder === undefined ? workFolder() : options.workFolder, () => documents.documentOfCall);
   const { reviews: reviewState, workflow: workflowState, livePainting: livePaintingState } = work;
   const others = () => ({ suspended: work.suspended(), notKept: work.problem() });
-  const approvalState = new ApprovalState();
+  const approvalState = new ApprovalState(options.approvalFolder === undefined ? approvalFolder() : options.approvalFolder, editor, options.approvalWaitMs);
   const readOnly = options.readOnly ?? config.readOnly;
   const enabledToolsets = new Set(options.toolsets ?? [...config.toolsets]);
 
   // Each set is complete when it was asked for, and has only its standard tools when "standard" was.
   const waiting: Array<[string, any, any]> = [];
-  const off = new Map<string, Toolset | null>(readOnly ? TOOL_NAMES.filter((name) => !isReadOnlyTool(name)).map((name) => [name, null]) : []);
+  const off = new Map<string, WhyOff>(readOnly ? TOOL_NAMES.filter((name) => !isReadOnlyTool(name)).map((name) => [name, { reason: "it changes the sprite or files, and this server only reads (ASEPRITE_READ_ONLY)." }]) : []);
   const toolsOf = (toolset: Toolset): McpServer => createPolicyToolRegistrar({ registerTool: (...tool: [string, any, any]) => { waiting.push(tool); } } as unknown as McpServer, {
     readOnly, offers: (name) => {
-      const offered = enabledToolsets.has(toolset) || (enabledToolsets.has("standard") && STANDARD_TOOLS.has(name));
+      const offered = enabledToolsets.has(toolset) || (enabledToolsets.has("standard") && (STANDARD_TOOLS.has(name) || STANDARD_PROJECT_TOOLS.has(name)));
       if (!offered) off.set(name, toolset);
       return offered;
     },
@@ -72,8 +76,8 @@ export function createMcpServer(
   registerEditingTools(toolsOf("editing"), activeDispatcher);
   registerLivePaintingTools(toolsOf("editing"), activeDispatcher, activeStateTracker, livePaintingState, others);
   registerFileTools(toolsOf("files"), activeDispatcher, activeStateTracker, workflowState, approvalState);
-  registerEngineExportTools(toolsOf("files"), activeDispatcher, activeStateTracker);
-  registerBatchExportTools(toolsOf("files"), activeDispatcher);
+  registerEngineExportTools(toolsOf("files"), activeDispatcher, activeStateTracker, approvalState);
+  registerBatchExportTools(toolsOf("files"), activeDispatcher, batchFolder(options.workFolder === undefined ? process.env : { ASEPRITE_MCP_WORK_DIR: options.workFolder ?? "" }));
   registerShapeTools(toolsOf("shapes"), activeDispatcher, activeStateTracker);
   registerLayerTools(toolsOf("layers"), activeDispatcher);
   registerFrameTools(toolsOf("frames"), activeDispatcher, activeStateTracker);
@@ -84,12 +88,19 @@ export function createMcpServer(
   registerTileTools(toolsOf("tiles"), activeDispatcher);
   registerAnimationInspectionTools(toolsOf("animation"), activeDispatcher, activeStateTracker, workflowState);
   registerBatchTools(toolsOf("animation"), activeDispatcher, activeStateTracker);
-  registerWorkflowTools(toolsOf("animation"), activeDispatcher, activeStateTracker, workflowState, others);
+  registerWorkflowTools(toolsOf("animation"), activeDispatcher, activeStateTracker, workflowState, others, approvalState);
   registerPixelMotionTools(toolsOf("animation"), activeDispatcher, activeStateTracker);
-  registerApprovalTools(toolsOf("animation"), activeDispatcher, activeStateTracker, approvalState);
+  registerApprovalTools(toolsOf("animation"), activeDispatcher, activeStateTracker, approvalState, workflowState);
   registerDirectionalActionTools(toolsOf("animation"), activeDispatcher, activeStateTracker);
   registerPixelArtTools(toolsOf("pixel-art"), activeDispatcher, reviewState);
+  registerLibraryTools(toolsOf("library"), activeDispatcher, new ApprovalWindow(editor, options.approvalWaitMs));
+  registerProjectProfileTools(toolsOf("library"), activeDispatcher);
   registerReviewTools(toolsOf("review"), activeDispatcher, activeStateTracker, reviewState);
+
+  for (const name of TOOL_NAMES) {
+    if (off.has(name) || waiting.some(([registered]) => registered === name)) continue;
+    off.set(name, { reason: name === "check_project_profile" ? "it needs a project profile, which the user configures with ASEPRITE_PROJECT_PROFILE." : "it needs an art library, which the user configures with ASEPRITE_LIBRARY_ROOT." });
+  }
 
   // The instructions go with the first answer, and depend on which tools there are.
   const server = new McpServer(

@@ -67,3 +67,6 @@ export async function runTogether(dispatcher: CommandDispatcher, label: string, 
 export function changedPixels(source: string[][], grid: string[][]): Array<{ x: number; y: number; color: string }> {
   return grid.flatMap((row, y) => row.flatMap((color, x) => color === source[y][x] ? [] : [{ x, y, color }]));
 }
+
+/** Goes in the answer of every export that no person approved, so that nobody takes the file for the official art. */
+export const DRAFT = { delivery: "draft" } as const;

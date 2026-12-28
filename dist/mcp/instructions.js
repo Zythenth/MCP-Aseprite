@@ -31,7 +31,7 @@ export const PIXEL_ART_WORKFLOW_INSTRUCTIONS = `You are operating Aseprite throu
 - Use onion-skin/reference frames conceptually, compare adjacent frames, preview at actual playback speed, and inspect the loop boundary. Adjust frame durations deliberately; more frames are not automatically smoother or better.
 - Tag distinct animation ranges and avoid changing shared layers or frames in ways that unintentionally affect another animation.
 - When an answer has alsoChangedFrames, those frames share a linked cel and changed too: use unlink_cel first when only one of them should change.
-- In an animation workflow (create_animation_workflow), independent QA must be delegated by the client when agents are present (requiring an independent reviewer with reviewerId != authorId and independenceConfirmed: true).
+- In an animation workflow (create_animation_workflow), what is measured decides: the plan matches the frames, each key pose has a frame of its own, and the animation was previewed and analyzed at this revision. Self-review and QA are opinions: they can leave a point open and never approve. Fix what is open, or let the user see it with request_human_approval. Every other export is a draft, so call it that.
 - For a directional action, start with plan_directional_animation. Use create_directional_animation_timeline to make editable slots, and draw the key poses in them. generate_directional_animation_from_key_poses proposes crisp in-betweens from two or more key poses per direction, and does not replace pose review; provide exact foot-contact coordinates, then use analyze_directional_animation and render_animation_preview before delivery.
 - For East/West reuse, call assess_directional_mirroring before mirror_directional_animation. Never mirror a character with a handed weapon, readable text, asymmetric scars, lighting, or equipment unless the user explicitly accepts that visual reversal; feed the returned per-direction events to export_engine_assets when the engine needs them.
 
@@ -68,7 +68,7 @@ export const toolsNamedIn = (text) => (text.match(TOOL_IN_TEXT) ?? []).filter((n
 const WHAT_FOR = {
     visual: "more ways to look", editing: "live painting in stages", files: "batch and engine export", layers: "groups, blend modes and merging", frames: "more of frames and tags",
     palette: "whole palettes", cels: "position, opacity and links of cels", slices: "slices and pivots", tiles: "tilesets and tilemaps", animation: "tweens, directional actions and review workflows",
-    "pixel-art": "ramps, dithering and palette analysis", review: "checkpoints",
+    "pixel-art": "ramps, dithering and palette analysis", review: "checkpoints", library: "the list of pieces to draw and the upkeep of the library",
 };
 /**
  * The same for everyone, but for what a client cannot do: a line that sends to a tool that is off is left out,
@@ -80,7 +80,7 @@ export function workflowInstructions(off) {
     const policy = paintingPolicyText("en");
     const text = off.has("observe_painting") ? PIXEL_ART_WORKFLOW_INSTRUCTIONS.replace(`${policy}\n`, "") : PIXEL_ART_WORKFLOW_INSTRUCTIONS;
     const lines = text.split("\n").filter((line) => policy.includes(line) || !toolsNamedIn(line).some((name) => off.has(name)));
-    const sets = [...new Set(off.values())].filter((name) => name !== null);
+    const sets = [...new Set(off.values())].filter((why) => typeof why === "string");
     if (sets.length > 0) {
         lines.push("", `Part of the tools is off in this client: ${sets.map((name) => WHAT_FOR[name] ? `${name} (${WHAT_FOR[name]})` : name).join(", ")}. When the work needs one of these sets, tell the user to add it to ASEPRITE_TOOLSETS, for example standard,${sets.includes("tiles") ? "tiles" : sets.at(-1)}, or to use all.`);
     }

@@ -1020,6 +1020,21 @@ local function renderAnimationGif(params)
     fail("FILE_EXISTS", "File already exists and overwrite is false: " .. outputPath)
   end
 
+  -- The editor asks every GIF that a script saves to repeat for ever, whatever its preference says. Without the block
+  -- that asks for it, right after the header, a GIF plays once.
+  local function playOnce(path)
+    local file = io.open(path, "rb")
+    if not file then error("The GIF could not be read back.") end
+    local data = file:read("a")
+    file:close()
+    local first, last = data:find("\x21\xFF\x0BNETSCAPE2.0\x03\x01..\x00")
+    if not first then return end
+    file = io.open(path, "wb")
+    if not file then error("The GIF could not be written again.") end
+    file:write(data:sub(1, first - 1), data:sub(last + 1))
+    file:close()
+  end
+
   local originalFrameNumber = app.frame and app.frame.frameNumber or 1
   local originalLayer = app.layer
   local previewSprite = nil
@@ -1088,16 +1103,12 @@ local function renderAnimationGif(params)
     -- tags and Aseprite would otherwise show a separate compatibility alert.
     local gifPreferences = app.preferences.gif
     local originalGifShowAlert = gifPreferences.show_alert
-    local originalGifLoop = gifPreferences.loop
     gifPreferences.show_alert = false
-    gifPreferences.loop = params.loop == true
     local saved, saveError = pcall(function() previewSprite:saveAs(outputPath) end)
-    pcall(function()
-      gifPreferences.show_alert = originalGifShowAlert
-      gifPreferences.loop = originalGifLoop
-    end)
+    pcall(function() gifPreferences.show_alert = originalGifShowAlert end)
     if not saved then error(saveError) end
     if not app.fs.isFile(outputPath) then error("Aseprite did not create the GIF output.") end
+    if params.loop ~= true then playOnce(outputPath) end
 
     local result = {
       success = true,
@@ -1684,7 +1695,7 @@ end
 -- Command Contract
 -- ------------------------------------------------------------------------------
 -- BEGIN GENERATED CONTRACT (npm run generate:contract; do not edit by hand)
-local BRIDGE_VERSION, BRIDGE_BUILD = "0.1.0", "7fdcee0db9fb"
+local BRIDGE_VERSION, BRIDGE_BUILD = "0.1.0", "c9d623257426"
 local COMMAND_CONTRACT = {
   aseprite_status = { access = "read", readOnly = true, params = { } },
   get_sprite_info = { access = "read", readOnly = true, params = { } },
@@ -1739,7 +1750,7 @@ local COMMAND_CONTRACT = {
   unlink_cel = { access = "structure", needsDocument = true, params = { layerName = "string", layerIndex = "int", frameNumber = "int", returnPreview = "bool" } },
   copy_cel = { access = "structure", needsDocument = true, params = { sourceLayerName = "string", sourceLayerIndex = "int", sourceFrame = "int!", targetLayerName = "string", targetLayerIndex = "int", targetFrame = "int!", replaceExisting = "bool", returnPreview = "bool", intention = "string" } },
   move_cel = { access = "structure", needsDocument = true, params = { sourceLayerName = "string", sourceLayerIndex = "int", sourceFrame = "int!", targetLayerName = "string", targetLayerIndex = "int", targetFrame = "int!", replaceExisting = "bool", returnPreview = "bool", intention = "string" } },
-  list_slices = { access = "read", readOnly = true, params = { } },
+  list_slices = { access = "read", readOnly = true, params = { withKeys = "bool" } },
   get_slice = { access = "read", readOnly = true, params = { name = "string!" } },
   create_slice = { access = "structure", needsDocument = true, params = { name = "string!", bounds = "rect!", center = "rect|null", pivot = "point|null", color = "color", data = "string", returnPreview = "bool" } },
   update_slice = { access = "structure", needsDocument = true, params = { name = "string!", newName = "string", bounds = "rect", center = "rect|null", pivot = "point|null", color = "color", data = "string", returnPreview = "bool" } },
@@ -1782,8 +1793,9 @@ local COMMAND_CONTRACT = {
   export_sprite_sheet = { access = "file", needsDocument = true, params = { outputPath = "path:write!", frameNumbers = "array", tagName = "string", fromFrame = "int", toFrame = "int", layerNames = "array", layout = "enum:horizontal,vertical,grid", columns = "int", spacing = "int", scale = "int", overwrite = "bool" } },
   render_animation_gif = { access = "file", needsDocument = true, params = { frameNumbers = "array!", tagName = "string", scale = "int", loop = "bool", outputPath = "path:write", overwrite = "bool" } },
   load_reference_image = { access = "read", readOnly = true, params = { filePath = "path:read!" } },
-  show_human_approval = { access = "read", readOnly = true, params = { title = "string", summary = "string", frameNumber = "int" } },
+  show_human_approval = { access = "read", readOnly = true, params = { approvalId = "string!", contentHash = "string", review = "object" } },
 }
+COMMAND_CONTRACT.export_sprite_sheet.limits = { frames = 1024, columns = 256, side = 16384, pixels = 67108864 }
 -- END GENERATED CONTRACT
 
 -- Integers past 2^53 lose precision in the JSON of the server.
@@ -3842,6 +3854,39 @@ handlers.list_slices = function(params)
   if not spr then error("No active sprite.") end
   local slices = listOf()
   for _, slice in ipairs(spr.slices or {}) do table.insert(slices, sliceToTable(slice)) end
+  if params.withKeys and #slices > 0 then
+    -- Scripts only see the first position of a slice. The data of a sheet has all of them.
+    local path = app.fs.joinPath(app.fs.tempPath, string.format("ase_mcp_slices_%d_%d.json", os.time(), math.random(100000, 999999)))
+    -- It only reads, so it is no step of the history.
+    local before = state.isExecutingMcp
+    state.isExecutingMcp = true
+    local ok, problem = pcall(function()
+      app.command.ExportSpriteSheet{
+        ui = false, askOverwrite = false, openGenerated = false, type = SpriteSheetType.PACKED,
+        dataFilename = path, dataFormat = SpriteSheetDataFormat.JSON_ARRAY, listSlices = true, listTags = false, listLayers = false
+      }
+    end)
+    state.isExecutingMcp = before
+    local file = ok and io.open(path, "r")
+    local text = file and file:read("a")
+    if file then file:close() end
+    os.remove(path)
+    if not text then fail("SLICES_UNREADABLE", "The editor did not tell where the slices are in each frame. " .. tostring(problem or "")) end
+    for _, listed in ipairs(json.decode(text).meta.slices) do
+      for _, slice in ipairs(slices) do
+        if slice.name == listed.name and not slice.keys then
+          slice.keys = listOf()
+          for _, key in ipairs(listed.keys) do
+            table.insert(slice.keys, {
+              frameNumber = key.frame + 1, bounds = { x = key.bounds.x, y = key.bounds.y, width = key.bounds.w, height = key.bounds.h },
+              pivot = key.pivot and { x = key.pivot.x, y = key.pivot.y } or JSON_NULL
+            })
+          end
+          break
+        end
+      end
+    end
+  end
   return { success = true, slices = slices }
 end
 
@@ -5275,7 +5320,8 @@ handlers.export_sprite_sheet = function(params)
     end
     for frame = fromFrame, toFrame do table.insert(frameNumbers, frame) end
   end
-  if #frameNumbers < 1 or #frameNumbers > 256 then error("Export range must contain between 1 and 256 frames.") end
+  local limits = COMMAND_CONTRACT.export_sprite_sheet.limits
+  if #frameNumbers < 1 or #frameNumbers > limits.frames then error("A sheet holds between 1 and " .. limits.frames .. " frames.") end
 
   local selectedLayers = nil
   if params.layerNames then
@@ -5300,8 +5346,8 @@ handlers.export_sprite_sheet = function(params)
   elseif layout == "vertical" then columns = 1
   elseif layout == "grid" then
     columns = params.columns or math.ceil(math.sqrt(#frameNumbers))
-    if type(columns) ~= "number" or math.floor(columns) ~= columns or columns < 1 or columns > 64 then
-      error("columns must be an integer between 1 and 64.")
+    if type(columns) ~= "number" or math.floor(columns) ~= columns or columns < 1 or columns > limits.columns then
+      error("columns must be an integer between 1 and " .. limits.columns .. ".")
     end
   else error("Invalid layout: " .. tostring(layout)) end
   columns = math.min(columns, #frameNumbers)
@@ -5310,7 +5356,10 @@ handlers.export_sprite_sheet = function(params)
   local frameHeight = spr.height * scale
   local outputWidth = columns * frameWidth + (columns - 1) * spacing
   local outputHeight = rows * frameHeight + (rows - 1) * spacing
-  if outputWidth * outputHeight > 67108864 then error("Sprite sheet exceeds the 67,108,864 pixel safety limit.") end
+  if outputWidth > limits.side or outputHeight > limits.side or outputWidth * outputHeight > limits.pixels then
+    error(string.format("The sheet would have %dx%d pixels, and it goes up to %d on each side and %d in all. %s", outputWidth, outputHeight, limits.side, limits.pixels,
+      layout == "grid" and "Use a smaller scale." or "Use the layout 'grid'."))
+  end
 
   local sheet = Image(ImageSpec{
     width = outputWidth,
@@ -5379,8 +5428,10 @@ handlers.export_file = function(params)
     if params.format == "png" then
       return handlers.export_png({ outputPath = params.outputPath, frameNumber = 1, scale = params.scale, overwrite = params.overwrite })
     end
+    local columns = params.columns
+    if not columns and #frames <= 64 and #frames * (spr.width * (params.scale or 1) + (params.spacing or 0)) <= COMMAND_CONTRACT.export_sprite_sheet.limits.side then columns = #frames end
     return handlers.export_sprite_sheet({
-      outputPath = params.outputPath, frameNumbers = frames, layout = "grid", columns = math.min(params.columns or #frames, 64),
+      outputPath = params.outputPath, frameNumbers = frames, layout = "grid", columns = columns,
       spacing = params.spacing, scale = params.scale, overwrite = params.overwrite
     })
   end)
@@ -5393,7 +5444,7 @@ handlers.export_file = function(params)
   if not ok then error(result, 0) end
   return {
     success = true, outputPath = result.outputPath, width = result.width, height = result.height,
-    scale = result.scale, frames = #frames, unsavedInEditor = unsaved
+    scale = result.scale, columns = result.columns, frames = #frames, unsavedInEditor = unsaved
   }
 end
 
@@ -6288,39 +6339,267 @@ local function stopBridgeHealthCheck()
   end
 end
 
+-- Windows where a person decides about art. What they show comes ready from the server, which also keeps the
+-- receipt, so nothing that happens in the editor meanwhile changes what is being judged.
+local approvals = { open = nil, answers = {}, order = {} }
+
+-- The sheet comes as PNG, which only a file can bring into the editor.
+function approvals.readSheet(encoded)
+  local alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+  local values = {}
+  for index = 1, #alphabet do values[alphabet:byte(index)] = index - 1 end
+  local parts, clean = {}, encoded:gsub("=+$", "")
+  for index = 1, #clean, 4 do
+    local a, b, c, d = clean:byte(index, index + 3)
+    local group = (values[a] << 18) | (values[b or 65] << 12) | (values[c or 65] << 6) | values[d or 65]
+    parts[#parts + 1] = string.char(group >> 16, (group >> 8) & 255, group & 255):sub(1, d and 3 or (c and 2 or 1))
+  end
+  local path = app.fs.joinPath(app.fs.tempPath, string.format("ase_mcp_review_%d_%d.png", os.time(), math.random(100000, 999999)))
+  local file = io.open(path, "wb")
+  if not file then error("The art could not be prepared for the window.") end
+  file:write(table.concat(parts))
+  file:close()
+  local image = Image{ fromFile = path }
+  os.remove(path)
+  if not image then error("The art could not be prepared for the window.") end
+  return image
+end
+
+function approvals.remember(id, answer)
+  if not approvals.answers[id] then
+    table.insert(approvals.order, id)
+    if #approvals.order > 200 then approvals.answers[table.remove(approvals.order, 1)] = nil end
+  end
+  approvals.answers[id] = answer
+end
+
+-- What the window needs to show a line of text. Letters join and stack in some languages, so only a whole line tells
+-- its size, and a window that was never shown can tell it.
+function approvals.sizeOfLine(text)
+  local ok, size = pcall(function()
+    local dlg = Dialog("")
+    dlg:label{ text = text }
+    return dlg.sizeHint
+  end)
+  if ok and size then return size.width, size.height end
+  return 14 * utf8.len(text) + 14, 27
+end
+
+-- Text in lines that fit in the window. A longer line would make the window wider than the screen, and push the
+-- buttons out of it.
+function approvals.wrap(text, width, most)
+  local letters, lines, first = {}, {}, 1
+  for _, code in utf8.codes(text) do letters[#letters + 1] = utf8.char(code) end
+  -- The space around the text is the same for every line.
+  local full = width + approvals.sizeOfLine(string.rep("x", 200)) - (approvals.sizeOfLine(string.rep("x", 400)) - approvals.sizeOfLine(string.rep("x", 200)))
+  local function line(last) return table.concat(letters, "", first, last) end
+  while first <= #letters and #lines ~= most do
+    local last, tooLong = first, #letters + 1
+    while tooLong - last > 1 do
+      local middle = (last + tooLong) // 2
+      if approvals.sizeOfLine(line(middle)) <= full then last = middle else tooLong = middle end
+    end
+    if last < #letters and letters[last + 1] ~= " " then
+      for place = last, first + 1, -1 do
+        if letters[place] == " " then last = place - 1 break end
+      end
+    end
+    lines[#lines + 1] = line(last)
+    first = last + 1
+    while letters[first] == " " do first = first + 1 end
+  end
+  if first <= #letters then
+    for _, rest in ipairs(approvals.wrap("(o texto continua; peça ao agente para ler o resto)", width)) do lines[#lines + 1] = rest end
+  end
+  return lines
+end
+
+function approvals.show(id, contentHash, review)
+  local art = review.art
+  local sheet = art and approvals.readSheet(art.sheetPng)
+  local cells = art and art.animations or {}
+  local width, height = 480, 300
+  local facts, notes = {}, {}
+  local tall, _, short = 0, approvals.sizeOfLine("x")
+  local function fill(lines, text, most)
+    for _, line in ipairs(approvals.wrap(text, width, most)) do
+      local _, high = approvals.sizeOfLine(line)
+      lines[#lines + 1], tall = line, tall + 13 + high - short
+    end
+  end
+  pcall(function() width = math.max(240, math.min(640, math.floor(app.window.width / math.max(1, app.uiScale or 1)) - 60)) end)
+  for _, fact in ipairs(review.facts) do fill(facts, fact) end
+  for _, note in ipairs(review.notes) do fill(notes, note.text, note.most) end
+  pcall(function()
+    local scale = math.max(1, app.uiScale or 1)
+    -- What is left after the texts and the buttons, so that nothing falls off a small screen.
+    local taken = 125 + tall + (#notes > 0 and 13 or 0) + (review.reasons and 18 or 0)
+    height = math.max(90, math.min(420, math.floor(app.window.height / scale) - taken))
+  end)
+  -- The grid that shows the art larger.
+  local columns, cellWidth, cellHeight, caption, fit = 1, width, height, 12, 0
+  for count = 1, #cells do
+    local wide, high = math.floor(width / count), math.floor(height / math.ceil(#cells / count))
+    local scale = math.min((wide - 4) / art.frameWidth, (high - caption - 4) / art.frameHeight)
+    if scale > fit then columns, cellWidth, cellHeight, fit = count, wide, high, scale end
+  end
+  if fit >= 1 then fit = math.floor(fit) end
+  local view = { zoom = fit, x = 0, y = 0, playing = true, background = 1, from = nil }
+  local clocks = {}
+  for index = 1, #cells do clocks[index] = { position = 1, left = cells[index].durationsMs[1] } end
+  local dlg, timer
+  local answer = { state = "later", contentHash = contentHash }
+
+  local function step(amount)
+    for index, clock in ipairs(clocks) do
+      clock.position = (clock.position - 1 + amount) % #cells[index].frames + 1
+      clock.left = cells[index].durationsMs[clock.position]
+    end
+  end
+
+  local function paint(ev)
+    local gc = ev.context
+    for index, cell in ipairs(cells) do
+      local left = ((index - 1) % columns) * cellWidth
+      local top = math.floor((index - 1) / columns) * cellHeight
+      local area = Rectangle(left + 1, top + 1, cellWidth - 2, cellHeight - caption - 2)
+      local frame = cell.frames[clocks[index].position] - 1
+      local drawnWidth, drawnHeight = math.floor(art.frameWidth * view.zoom), math.floor(art.frameHeight * view.zoom)
+      gc:save()
+      gc:beginPath()
+      gc:rect(area)
+      gc:clip()
+      if view.background == 1 then
+        gc.color = Color{ r = 150, g = 150, b = 150 }
+        gc:fillRect(area)
+        gc.color = Color{ r = 180, g = 180, b = 180 }
+        for row = 0, cellHeight // 8 do
+          for column = row % 2, cellWidth // 8, 2 do gc:fillRect(Rectangle(left + column * 8, top + row * 8, 8, 8)) end
+        end
+      else
+        local shade = view.background == 2 and 24 or 236
+        gc.color = Color{ r = shade, g = shade, b = shade }
+        gc:fillRect(area)
+      end
+      gc:drawImage(sheet,
+        Rectangle((frame % art.columns) * art.frameWidth, (frame // art.columns) * art.frameHeight, art.frameWidth, art.frameHeight),
+        Rectangle(math.floor(left + (cellWidth - drawnWidth) / 2 + view.x), math.floor(top + (cellHeight - caption - drawnHeight) / 2 + view.y), drawnWidth, drawnHeight))
+      gc:restore()
+      gc.color = app.theme.color.text
+      gc:fillText(string.format("%s  %d/%d", cell.name, clocks[index].position, #cell.frames), left + 3, top + cellHeight - caption + 1)
+    end
+  end
+
+  local function decide(choice)
+    local data = dlg.data
+    local reason
+    for _, option in ipairs(review.reasons or {}) do if option.label == data.reason then reason = option.id end end
+    if choice.needsReason and (not reason or not data.feedback:find("%S")) then
+      dlg:modify{ id = "missing", text = "Falta escolher o motivo e escrever um comentário." }
+      return
+    end
+    answer = { state = "decided", decision = choice.decision, feedback = data.feedback, reason = reason, zoom = view.zoom, contentHash = contentHash }
+    dlg:close()
+  end
+
+  dlg = Dialog{
+    title = review.title,
+    -- The button of the title bar comes here too, and it decides nothing.
+    onclose = function()
+      timer:stop()
+      approvals.open = nil
+      state.approvalWindow = nil
+      approvals.remember(id, answer)
+    end
+  }
+  for _, line in ipairs(facts) do dlg:label{ text = line }:newrow() end
+  if art then
+    -- The first button takes Enter and the space bar, so it cannot be one that decides.
+    dlg:button{ id = "play", text = "Pausar", onclick = function()
+      view.playing = not view.playing
+      dlg:modify{ id = "play", text = view.playing and "Pausar" or "Tocar" }
+    end }
+    local function move(amount)
+      return function()
+        view.playing = false
+        dlg:modify{ id = "play", text = "Tocar" }
+        step(amount)
+        dlg:repaint()
+      end
+    end
+    local function zoom(factor)
+      return function()
+        view.zoom = math.max(fit < 1 and fit or 1, math.min(64, factor > 1 and math.floor(view.zoom * factor + 0.999) or math.ceil(view.zoom * factor - 0.001)))
+        if view.zoom <= fit then view.x, view.y = 0, 0 end
+        dlg:repaint()
+      end
+    end
+    dlg:button{ id = "previous", text = "< Quadro", onclick = move(-1) }
+    dlg:button{ id = "next", text = "Quadro >", onclick = move(1) }
+    dlg:button{ id = "closer", text = "Zoom +", onclick = zoom(1.5) }
+    dlg:button{ id = "farther", text = "Zoom -", onclick = zoom(1 / 1.5) }
+    dlg:button{ id = "background", text = "Fundo", onclick = function() view.background = view.background % 3 + 1 dlg:repaint() end }
+    dlg:canvas{
+      id = "art", width = width, height = height, onpaint = paint,
+      onmousedown = function(ev) view.from = { ev.x - view.x, ev.y - view.y } end,
+      onmousemove = function(ev) if view.from then view.x, view.y = ev.x - view.from[1], ev.y - view.from[2] dlg:repaint() end end,
+      onmouseup = function() view.from = nil end
+    }
+  end
+  if #notes > 0 then
+    -- Said by a program, and it must not pass for something that was checked.
+    dlg:separator{ text = "Texto escrito pela IA, não conferido" }
+    for _, line in ipairs(notes) do dlg:label{ text = line }:newrow() end
+  end
+  dlg:separator{ text = "Sua decisão" }
+  if #(review.reasons or {}) > 0 then
+    local labels = { "Motivo, para recusar ou pedir mudanças" }
+    for _, option in ipairs(review.reasons) do labels[#labels + 1] = option.label end
+    dlg:combobox{ id = "reason", options = labels, option = labels[1] }
+  end
+  dlg:label{ id = "missing", text = "Comentário:" }:newrow()
+  dlg:entry{ id = "feedback", text = "" }
+  dlg:button{ id = "later", text = "Decidir depois", onclick = function() dlg:close() end }
+  for _, choice in ipairs(review.choices) do
+    -- A click or a key meant for the editor may land on a window that has just appeared, so these start disabled.
+    dlg:button{ id = choice.decision, text = choice.label, enabled = false, onclick = function() decide(choice) end }
+  end
+
+  local ticks = 0
+  timer = Timer{ interval = 0.02, ontick = function()
+    ticks = ticks + 1
+    if ticks == 40 then
+      for _, choice in ipairs(review.choices) do dlg:modify{ id = choice.decision, enabled = true } end
+    end
+    if not view.playing then return end
+    local changed = false
+    for index, clock in ipairs(clocks) do
+      clock.left = clock.left - 20
+      while clock.left <= 0 do
+        clock.position = clock.position % #cells[index].frames + 1
+        clock.left = clock.left + math.max(1, cells[index].durationsMs[clock.position])
+        changed = #cells[index].frames > 1
+      end
+    end
+    if changed then dlg:repaint() end
+  end }
+  approvals.open = { id = id, dialog = dlg }
+  state.approvalWindow = dlg
+  dlg:show{ wait = false }
+  timer:start()
+end
+
+-- Shows what waits for a decision, or tells what became of it. It never waits for the person: the server asks again.
 handlers.show_human_approval = function(params)
   if not app.isUIAvailable then error("Human approval requires an interactive Aseprite UI.") end
-  local spr = app.sprite
-  if not spr then error("No active sprite open in Aseprite.") end
-  local frame = resolveTargetFrame(spr, params.frameNumber)
-  local decision = "rejected"
-  local preview = renderFrameImage(spr, frame.frameNumber)
-  local dlg = Dialog{ title = params.title or "Aprovação de exportação" }
-  dlg:label{ text = params.summary or "Revise a prévia antes de decidir." }
-  local previewAdded = pcall(function()
-    dlg:canvas{
-      id = "approval_preview",
-      width = math.min(preview.width, 512),
-      height = math.min(preview.height, 512),
-      onpaint = function(ev)
-        ev.context:drawImage(preview, 0, 0)
-      end
-    }
-  end)
-  if not previewAdded then
-    dlg:label{ text = "Prévia indisponível nesta versão do Aseprite; revise o frame ativo no canvas." }
-  end
-  dlg:entry{ id = "feedback", label = "Feedback:", text = "" }
-  dlg:button{ text = "Aprovar", onclick = function() decision = "approved"; dlg:close() end }
-  dlg:button{ text = "Pedir alterações", onclick = function() decision = "changes_requested"; dlg:close() end }
-  dlg:button{ text = "Rejeitar", onclick = function() decision = "rejected"; dlg:close() end }
-  dlg:show{ wait = true }
-  return {
-    decision = decision,
-    feedback = dlg.data.feedback or "",
-    frameNumber = frame.frameNumber,
-    previewShown = previewAdded,
-  }
+  local id = params.approvalId
+  if approvals.open and approvals.open.id == id then return { state = "open" } end
+  local answer = approvals.answers[id]
+  if not params.review then return answer or { state = "unknown" } end
+  if answer and answer.state == "decided" then return answer end
+  if approvals.open then return { state = "busy", openApprovalId = approvals.open.id } end
+  approvals.show(id, params.contentHash, params.review)
+  return { state = "open" }
 end
 
 local function scheduleReconnectFallback(generation, delay)

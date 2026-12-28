@@ -14,6 +14,7 @@ import {
   rgbaToHex,
 } from "../../image/pixelArt.js";
 import { bridgeToolError, bridgeToolResult } from "./common.js";
+import { buildLintEvidence } from "../findingEvidence.js";
 import { ReviewState } from "../reviewState.js";
 import { hexColor, layerName, layerIndex } from "../parameters.js";
 
@@ -52,16 +53,19 @@ export function registerPixelArtTools(
 ): void {
   server.tool(
     "lint_pixel_art",
-    "Looks for orphan pixels, gaps, banding, pillow shading, broken symmetry and tile seams. These are hints with a confidence, never applied by themselves.",
+    "Checks one frame for stray pixels, gaps in the outline, banding, pillow shading, colors almost the same or outside a palette, half-transparent edges and tile seams, with enlarged crops. A 'warning' deserves a look and an 'info' is only a note; nothing is changed.",
     {
       frameNumber: z.number().int().positive().optional(),
       layerName: layerName().optional(),
+      palette: z.array(hexColor()).min(1).max(256).optional().describe("Colors the art may use. Others are reported. Without it, colors outside a palette are not judged"),
+      asTile: z.boolean().optional().default(false).describe("The image repeats side by side, so its seams are checked"),
+      includeEvidence: z.boolean().optional().default(true).describe("Return enlarged crops of up to three problem areas"),
       maxFindings: z.number().int().min(1).max(1000).optional().default(200),
     },
     async (params) => {
       try {
         const canvas = await fetchCanvas(dispatcher, params);
-        const report = lintPixelArt(canvas.image, params.maxFindings ?? 200);
+        const report = lintPixelArt(canvas.image, params.maxFindings ?? 200, { palette: params.palette, asTile: params.asTile });
         const waiverResult = reviews
           ? reviews.applyWaivers(report.findings, {
               frameNumber: canvas.frameNumber,
@@ -72,8 +76,9 @@ export function registerPixelArtTools(
         for (const finding of waiverResult.findings) {
           visibleSummary[finding.rule] = (visibleSummary[finding.rule] ?? 0) + 1;
         }
+        const evidence = params.includeEvidence === false ? { images: [], notes: [] } : buildLintEvidence(canvas.image, waiverResult.findings);
         return {
-          content: [{ type: "text" as const, text: JSON.stringify({
+          content: [...evidence.images, { type: "text" as const, text: JSON.stringify({
             width: canvas.image.width,
             height: canvas.image.height,
             frameNumber: canvas.frameNumber,
@@ -82,9 +87,11 @@ export function registerPixelArtTools(
             droppedFindings: report.droppedFindings,
             findings: waiverResult.findings,
             summary: visibleSummary,
+            evidence: evidence.notes,
+            notEvaluated: report.notEvaluated,
             suppressedCount: waiverResult.suppressed.length,
             suppressed: waiverResult.suppressed,
-            disclaimer: "Low- and medium-confidence findings require visual review; intentional style choices are not errors.",
+            disclaimer: "Look at the crops before changing the art; intentional style choices are not errors. A rule under notEvaluated approved nothing.",
           }) }],
         };
       } catch (error) {

@@ -6,7 +6,7 @@
  * 2. Scenario 2: Game Engine Asset Pipeline (Godot SpriteFrames .tres & Unity Metadata .meta Export).
  * 3. Scenario 3: Complex Animation Timeline Scrubbing, Cel Linking & Onion Skinning.
  * 4. Scenario 4: Deep Multi-Tier Undo/Redo & Journaled History Recovery Chain.
- * 5. Scenario 5: Full 11-Gate Audited Animation Workflow & Quality Assurance Lifecycle.
+ * 5. Scenario 5: Full Audited Animation Workflow & Quality Assurance Lifecycle.
  */
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -22,6 +22,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import os from "node:os";
 import { encodeRgbaToPngBuffer } from "../../src/image/png.js";
+import { whenAsked } from "../harness/person.js";
 
 function text(result: any): any {
   if (!result || !result.content) return undefined;
@@ -207,7 +208,7 @@ describe("Tier 4: Real-World Application Scenarios", () => {
       arguments: {
         outputDirectory: tempDir,
         baseName: "warrior_slash",
-        pivotSliceName: "pivot_anchor",
+        anchors: ["pivot_anchor"],
       },
     });
     expect(exportRes.isError).toBeFalsy();
@@ -226,7 +227,8 @@ describe("Tier 4: Real-World Application Scenarios", () => {
     expect(tresContent).toContain("gd_resource type=\"SpriteFrames\"");
     expect(tresContent).toContain("warrior_slash");
     expect(tresContent).toContain("slash");
-    expect(tresContent).toContain("(8, 15)"); // Pivot from slice
+    const atlas = JSON.parse(await fs.readFile(path.join(tempDir, "warrior_slash.engine.json"), "utf-8"));
+    expect(atlas.frames[0].anchors).toEqual({ pivot_anchor: { x: 8, y: 15 } });
 
 
     // 7. Verify no-clobber protection: running engine export again without overwrite must be rejected
@@ -235,7 +237,7 @@ describe("Tier 4: Real-World Application Scenarios", () => {
       arguments: {
         outputDirectory: tempDir,
         baseName: "warrior_slash",
-        pivotSliceName: "pivot_anchor",
+        anchors: ["pivot_anchor"],
       },
     });
     expect(clobberRes.isError).toBe(true);
@@ -383,9 +385,9 @@ describe("Tier 4: Real-World Application Scenarios", () => {
   });
 
   // ===========================================================================
-  // Scenario 5: Full 11-Gate Audited Animation Workflow & Quality Assurance Lifecycle
+  // Scenario 5: Full Audited Animation Workflow & Quality Assurance Lifecycle
   // ===========================================================================
-  it("Scenario 5: Full 11-Gate Audited Animation Workflow Lifecycle - reference, plan, key poses, QA and human approval", async () => {
+  it("Scenario 5: Full Audited Animation Workflow Lifecycle - reference, plan, key poses, QA and human approval", async () => {
     // 1. Setup animated sprite: 16x16 with 2 frames
     await client.callTool({ name: "new_sprite", arguments: { width: 16, height: 16 } });
     await client.callTool({ name: "create_frame", arguments: { duration: 150 } });
@@ -544,22 +546,24 @@ describe("Tier 4: Real-World Application Scenarios", () => {
     });
     expect(qaRes.isError).toBeFalsy();
 
-    // 12. Request native human approval
-    const approvalRes: any = await client.callTool({
+    // 12. The analysis points to the jump, and no opinion of an agent settles it
+    const validate = async (): Promise<any> => text(await client.callTool({ name: "validate_animation_completion", arguments: {} }));
+    const before = await validate();
+    expect(before.isComplete).toBe(false);
+    expect(Object.entries(before.gates).filter(([, gate]: any) => !gate.passed).map(([name]) => name)).toEqual(["pointsSettled"]);
+
+    // 13. The user sees the animation with what is open, and approves
+    const [approvalRes]: any[] = await Promise.all([client.callTool({
       name: "request_human_approval",
-      arguments: { summary: "Approve finalized hero_dash animation", frameNumber: 1 },
-    });
+      arguments: { summary: "Approve finalized hero_dash animation" },
+    }), whenAsked(mockBridge.engine, "approved")]);
     expect(approvalRes.isError).toBeFalsy();
     const approval = text(approvalRes);
     expect(approval.decision).toBe("approved");
+    expect(approval.acceptedPoints).toEqual(before.openPoints);
 
-    // 13. Validate animation completion audit
-    const validateRes: any = await client.callTool({
-      name: "validate_animation_completion",
-      arguments: {},
-    });
-    expect(validateRes.isError).toBeFalsy();
-    const validateData = text(validateRes);
-    expect(validateData.isComplete).toBe(true);
+    const after = await validate();
+    expect(after.isComplete).toBe(true);
+    expect(after.humanApprovalId).toBe(approval.approvalId);
   });
 });

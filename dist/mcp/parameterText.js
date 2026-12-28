@@ -42,5 +42,9 @@ export const PARAMETER_TEXT = {
     rule: "Which check", reason: "Why it is accepted", severity: "How bad it is", evidence: "What shows it", suggestion: "How to fix it", role: "What this frame is for", authorId: "Who made it",
     dimensions: "Of the reference, in pixels", hasTransparency: "Whether it has transparent pixels", transparentPixels: "How many", translucentPixels: "How many",
     observedPalette: "Colors seen in it", allowedColors: "Colors that may be used", newColorsJustification: "Why a color that is not in it is needed", loopType: "How it repeats",
+    // Library, project profile and export
+    assetId: "Name of the item in the library", faction: "As the project calls it", entity: "Which one, such as archer", animation: "Such as walk or attack", category: "As the project groups its art",
+    includeExternal: "Also references from outside, always apart", author: "Who made it", allowedUse: "What it may be used for", note: "Anything worth keeping", tags: "Words to find it by",
+    pieces: "What has to be drawn", state: "Only the ones like this", offset: "How many to skip", showRules: "Only give the rules, to read before drawing", why: "The reason", facing: "Side the character looks at", measure: "What is counted", min: "At least", max: "At most", mode: "What to answer", version: "Default: the newest",
 };
 //# sourceMappingURL=parameterText.js.map

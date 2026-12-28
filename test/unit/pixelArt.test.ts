@@ -6,6 +6,7 @@ import {
   generateDitherPixels,
   generatePaletteRamp,
   lintPixelArt,
+  PIXEL_ART_RULES,
   parseHexColor,
   rgbaToHex,
   rgbToLab,
@@ -88,23 +89,51 @@ describe("pixel-art color analysis", () => {
 });
 
 describe("pixel-art lint and dithering", () => {
-  it("finds an orphan pixel and a one-pixel outline gap", () => {
-    const transparent = [0, 0, 0, 0];
-    const black = [0, 0, 0, 255];
-    const red = [255, 0, 0, 255];
-    const pixels = Array.from({ length: 25 }, () => [...transparent]);
-    pixels[1 * 5 + 1] = black;
-    pixels[1 * 5 + 3] = black;
-    pixels[3 * 5 + 2] = red;
-    const report = lintPixelArt(image(5, 5, pixels));
-    expect(report.findings.some((finding) => finding.rule === "broken_outline" && finding.x === 2 && finding.y === 1)).toBe(true);
-    expect(report.findings.some((finding) => finding.rule === "orphan_pixel" && finding.x === 2 && finding.y === 3)).toBe(true);
+  const black = [0, 0, 0, 255], red = [200, 40, 40, 255], none = [0, 0, 0, 0];
+  /** Red square with a black outline, 12x12. */
+  function outlinedSquare(): number[][] {
+    return Array.from({ length: 144 }, (_, index) => {
+      const x = index % 12, y = Math.floor(index / 12);
+      if (x < 2 || x > 9 || y < 2 || y > 9) return [...none];
+      return x === 2 || x === 9 || y === 2 || y === 9 ? [...black] : [...red];
+    });
+  }
+
+  it("finds a gap in the outline, painted over or transparent, and nothing in the whole drawing", () => {
+    expect(lintPixelArt(image(12, 12, outlinedSquare())).findings).toEqual([]);
+    for (const gap of [red, none]) {
+      const pixels = outlinedSquare();
+      pixels[5 * 12 + 2] = [...gap];
+      const [finding, ...others] = lintPixelArt(image(12, 12, pixels)).findings.filter((entry) => entry.severity === "warning");
+      expect(others).toEqual([]);
+      expect(finding).toMatchObject({ rule: "broken_outline", y: 5 });
+    }
   });
 
-  it("reports truncation only when findings were actually dropped", () => {
-    const pixels = Array.from({ length: 9 }, (_, index) => [index * 20, 0, 0, 255]);
-    const report = lintPixelArt(image(9, 1, pixels), 1);
+  it("says which rules had nothing to evaluate", () => {
+    const report = lintPixelArt(image(12, 12, outlinedSquare()));
+    expect(report.notEvaluated.map(({ rule }) => rule).sort()).toEqual(["off_palette_color", "pillow_shading", "tile_seam"]);
+    expect(lintPixelArt(image(2, 2, [none, none, none, none])).notEvaluated).toHaveLength(PIXEL_ART_RULES.length);
+  });
+
+  it("reports loose pixels away from the figure but not a shower of sparks", () => {
+    const crumbs = outlinedSquare();
+    crumbs[0] = [90, 30, 30, 255];
+    expect(lintPixelArt(image(12, 12, crumbs)).findings).toEqual([
+      expect.objectContaining({ rule: "stray_pixel", severity: "warning", x: 0, y: 0 }),
+    ]);
+    const sparks = outlinedSquare();
+    for (const index of [0, 5, 11]) sparks[index] = [255, 240, 160, 255];
+    expect(lintPixelArt(image(12, 12, sparks)).findings).toEqual([]);
+  });
+
+  it("puts warnings first and reports truncation only when findings were actually dropped", () => {
+    const pixels = outlinedSquare();
+    pixels[5 * 12 + 2] = [...red];
+    pixels[0] = [90, 30, 30, 255];
+    const report = lintPixelArt(image(12, 12, pixels), 1);
     expect(report.findings).toHaveLength(1);
+    expect(report.findings[0].severity).toBe("warning");
     expect(report.truncated).toBe(true);
     expect(report.droppedFindings).toBeGreaterThan(0);
 

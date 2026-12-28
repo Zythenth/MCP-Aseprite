@@ -11,6 +11,8 @@ export declare function toolClass(name: string): ToolClass;
  * that do nearly the same, only the one to prefer is here.
  */
 export declare const STANDARD_TOOLS: ReadonlySet<string>;
+/** They exist only when the user configures a library or a project profile, and then come with the standard ones. */
+export declare const STANDARD_PROJECT_TOOLS: ReadonlySet<string>;
 export type ToolHints = {
     readOnlyHint: true;
 } | {
@@ -19,6 +21,8 @@ export type ToolHints = {
 /** What a client may tell the user before it runs a tool. A tool that only reads has nothing to destroy. */
 export declare function toolHints(name: string): ToolHints;
 export declare function isReadOnlyTool(name: string): boolean;
+/** Whether a tool leaves the open sprite alone, although it writes something. */
+export declare const isAboutNoSprite: (name: string) => boolean;
 /** Whether a tool changes or saves the sprite that the client has been working on. */
 export declare function toolNeedsDocument(name: string): boolean;
 //# sourceMappingURL=toolClasses.d.ts.map

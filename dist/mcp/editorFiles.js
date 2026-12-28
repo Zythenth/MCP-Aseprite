@@ -2,18 +2,20 @@ import fs from "node:fs";
 import { writeFilesSafely } from "../security/safeWrite.js";
 /**
  * Exports files that only appear, or replace the old ones, after all of them were read back
- * whole. `texts` go with them: either everything is written or nothing is.
+ * whole. `texts` go with them: either everything is written or nothing is. A text may be made from the exported files.
  */
-export async function exportFromEditor(dispatcher, exports, texts = []) {
+export async function exportFromEditor(dispatcher, exports, texts = [], 
+/** Called with the finished files right before they take their places. */
+onReady) {
     const { result, files } = await writeFilesSafely([...exports, ...texts].map((item) => item.target), async (temporaries) => {
         const results = [];
         for (const [index, item] of exports.entries()) {
             results.push(await dispatcher.send(item.command, { ...item.params, outputPath: temporaries[index] }));
         }
         for (const [index, { text }] of texts.entries())
-            fs.writeFileSync(temporaries[exports.length + index], text, "utf8");
+            fs.writeFileSync(temporaries[exports.length + index], typeof text === "string" ? text : text(temporaries.slice(0, exports.length)), "utf8");
         return results;
-    }, (results, index) => ({ width: results[index]?.width, height: results[index]?.height }));
+    }, (results, index) => ({ width: results[index]?.width, height: results[index]?.height }), onReady && ((temporaries, results) => onReady(temporaries.slice(0, exports.length), results)));
     return result.map((item, index) => ({ ...item, outputPath: exports[index].target.path, sizeBytes: files[index].sizeBytes }));
 }
 /**

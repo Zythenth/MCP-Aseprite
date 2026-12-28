@@ -83,12 +83,14 @@ function qaChecksFor(input) {
         case "interaction": return [...common, "target reach relative to configured target height and offset", "contact frame", "return or hold"];
     }
 }
+/** One direction. The sheet of 8 of them, with this many frames each, fits in one export. */
+export const MAX_DIRECTION_FRAMES = 32;
 export function directionsFor(count) {
     return [...(count === 4 ? CARDINAL_DIRECTIONS : OCTANT_DIRECTIONS)];
 }
 export function buildDirectionalActionPlan(input) {
-    if (!Number.isInteger(input.frames) || input.frames < requiredMinimumFrames(input.action) || input.frames > 24) {
-        throw new Error(`${input.action} requires ${requiredMinimumFrames(input.action)} to 24 frames per direction.`);
+    if (!Number.isInteger(input.frames) || input.frames < requiredMinimumFrames(input.action) || input.frames > MAX_DIRECTION_FRAMES) {
+        throw new Error(`${input.action} requires ${requiredMinimumFrames(input.action)} to ${MAX_DIRECTION_FRAMES} frames per direction.`);
     }
     if (!Number.isInteger(input.fps) || input.fps < 1 || input.fps > 60)
         throw new Error("fps must be an integer from 1 through 60.");

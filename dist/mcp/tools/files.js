@@ -5,18 +5,19 @@ import path from "node:path";
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { layerName } from "../parameters.js";
+import { SHEET_LIMITS } from "../../bridge/contracts/commands.js";
 import { validateOpenPath, validateSaveAsPath, validateExportPngPath, getAllowedRoots, resolveProjectRoot, validateDirectoryPath, validateReferencePath, isPathWithinRoots, ALLOWED_SAVE_EXTENSIONS, ALLOWED_PROJECT_EXTENSIONS, ALLOWED_REFERENCE_EXTENSIONS, } from "../../security/fileAccess.js";
 import { decodePngBase64Sync, decodePngBufferSync } from "../../image/png.js";
 import { analyzeImagePalette } from "../../image/pixelArt.js";
 import { resolveAnimationPlayback, } from "../animationSelection.js";
-import { bridgeToolError, bridgeToolResult } from "./common.js";
+import { bridgeToolError, bridgeToolResult, DRAFT } from "./common.js";
+import { approvalFailure, documentOf, readFrames } from "./approval.js";
 import { gifTimingNote } from "./animation.js";
 import { exportFromEditor, saveActiveSprite } from "../editorFiles.js";
 const MAX_REFERENCE_FILE_BYTES = 64 * 1024 * 1024;
 const MAX_REFERENCE_DIMENSION = 4096;
 const MAX_REFERENCE_PIXELS = 16_777_216;
 const MAX_REFERENCE_SCAN_ENTRIES = 10_000;
-const MAX_ANIMATION_EXPORT_FRAMES = 256;
 function validateReferenceDimensions(width, height) {
     if (width < 1 || height < 1
         || width > MAX_REFERENCE_DIMENSION || height > MAX_REFERENCE_DIMENSION
@@ -327,7 +328,7 @@ export function registerFileTools(server, dispatcher, stateTracker, workflowStat
             const { outputPath: _, overwrite = false, ...options } = params;
             const [res] = await exportFromEditor(dispatcher, [{ command: "export_png", params: options, target: { path: canonicalPath, overwrite } }]);
             return {
-                content: [{ type: "text", text: JSON.stringify(res) }],
+                content: [{ type: "text", text: JSON.stringify({ ...res, ...DRAFT }) }],
             };
         }
         catch (err) {
@@ -350,14 +351,14 @@ export function registerFileTools(server, dispatcher, stateTracker, workflowStat
         }
     });
     // 7. export_sprite_sheet
-    server.tool("export_sprite_sheet", "Exports a sprite sheet with only some layers, or all of them. For anything else, prefer export_animation.", {
+    server.tool("export_sprite_sheet", "Exports a sprite sheet with only some layers, or all of them. Without a tag or frames, it is the whole sprite. For anything else, prefer export_animation.", {
         outputPath: z.string().describe("Target .png file path (relative or absolute)"),
         fromFrame: z.number().int().positive().optional(),
         toFrame: z.number().int().positive().optional(),
         tagName: z.string().optional().describe("Animation tag to export; mutually exclusive with fromFrame/toFrame"),
         layerNames: z.array(layerName()).min(1).max(64).optional().describe("Optional non-group layers to composite"),
         layout: z.enum(["horizontal", "vertical", "grid"]).optional().default("horizontal"),
-        columns: z.number().int().min(1).max(64).optional().describe("Grid columns; required only to override automatic grid layout"),
+        columns: z.number().int().min(1).max(SHEET_LIMITS.columns).optional().describe("Grid columns; required only to override automatic grid layout"),
         spacing: z.number().int().min(0).max(64).optional().default(0).describe("Transparent pixels between frames"),
         scale: z.number().int().min(1).max(32).optional().default(1),
         overwrite: z.boolean().optional().default(false),
@@ -375,8 +376,12 @@ export function registerFileTools(server, dispatcher, stateTracker, workflowStat
             }
             const canonicalPath = validateExportPngPath(params.outputPath, params.overwrite ?? false, undefined, true);
             const { outputPath: _, overwrite = false, ...options } = params;
+            if (!tagName && options.fromFrame === undefined) {
+                const { frames } = await dispatcher.send("inspect_animation", {});
+                Object.assign(options, { fromFrame: 1, toFrame: frames.length });
+            }
             const [result] = await exportFromEditor(dispatcher, [{ command: "export_sprite_sheet", params: options, target: { path: canonicalPath, overwrite } }]);
-            return { content: [{ type: "text", text: JSON.stringify(result) }] };
+            return { content: [{ type: "text", text: JSON.stringify({ ...result, ...DRAFT }) }] };
         }
         catch (error) {
             return bridgeToolError(error);
@@ -588,10 +593,10 @@ export function registerFileTools(server, dispatcher, stateTracker, workflowStat
         scale: z.number().int().min(1).max(8).optional().default(1),
         loop: z.boolean().optional().describe("Default: as the tag repeats"),
         layout: z.enum(["horizontal", "vertical", "grid"]).optional().default("horizontal"),
-        columns: z.number().int().min(1).max(64).optional(),
+        columns: z.number().int().min(1).max(SHEET_LIMITS.columns).optional(),
         spacing: z.number().int().min(0).max(64).optional().default(0),
         overwrite: z.boolean().optional().default(false),
-        final: z.boolean().optional().default(false).describe("This is the final delivery, checked by the workflow"),
+        final: z.boolean().optional().default(false).describe("Final delivery: needs a human approval of exactly what is exported, and the workflow complete when it is strict. Without it, a draft"),
         strictWorkflowValidation: z.boolean().optional().default(false).describe("Refuse the final delivery without a finished workflow"),
         humanApprovalId: z.string().uuid().optional().describe("From request_human_approval. Needed for the final one"),
     }, async (params) => {
@@ -605,86 +610,53 @@ export function registerFileTools(server, dispatcher, stateTracker, workflowStat
             const activeWorkflow = workflowState?.getWorkflow() ?? null;
             const gateRequired = isFinal && (isStrict || Boolean(activeWorkflow?.strictCompletionRequired));
             let completionEvidence;
+            const incomplete = (error, currentRevision, failedGates) => ({
+                content: [{ type: "text", text: JSON.stringify({
+                            success: false, code: "WORKFLOW_COMPLETION_REQUIRED", error, currentRevision, failedGates, failedGateNames: failedGates.map(({ name }) => name),
+                        }) }],
+                isError: true,
+            });
+            /** Points in the open are left for the approval, where a person may have accepted them. */
+            const failing = (accepted) => {
+                const { gates, currentRevision } = workflowState.validateCompletion(accepted);
+                const failed = Object.entries(gates).filter(([name, { passed }]) => !passed && (accepted !== undefined || name !== "pointsSettled")).map(([name, { message }]) => ({ name, message }));
+                return failed.length ? incomplete("Final export blocked: the animation workflow is not complete.", currentRevision, failed) : null;
+            };
             if (gateRequired) {
                 if (!workflowState || !activeWorkflow) {
-                    const currentRevision = workflowState ? workflowState.getRevision() : stateTracker.getRevision();
-                    return {
-                        content: [
-                            {
-                                type: "text",
-                                text: JSON.stringify({
-                                    success: false,
-                                    code: "WORKFLOW_COMPLETION_REQUIRED",
-                                    error: "Final export requires an active animation workflow and completion verification.",
-                                    currentRevision,
-                                    failedGates: [{ name: "workflowExists", message: "No active animation workflow." }],
-                                    failedGateNames: ["workflowExists"],
-                                    unresolvedCounts: { critical: 0, high: 0, medium: 0, low: 0 },
-                                }),
-                            },
-                        ],
-                        isError: true,
-                    };
+                    return incomplete("Final export requires an active animation workflow and completion verification.", workflowState?.getRevision() ?? stateTracker.getRevision(), [{ name: "workflowExists", message: "No active animation workflow." }]);
                 }
-                const validation = workflowState.validateCompletion();
-                if (!validation.isComplete) {
-                    const failedGates = Object.entries(validation.gates)
-                        .filter(([_, g]) => !g.passed)
-                        .map(([name, g]) => ({ name, message: g.message }));
-                    return {
-                        content: [
-                            {
-                                type: "text",
-                                text: JSON.stringify({
-                                    success: false,
-                                    code: "WORKFLOW_COMPLETION_REQUIRED",
-                                    error: "Final export blocked: animation workflow completion criteria not met.",
-                                    currentRevision: validation.currentRevision,
-                                    failedGates,
-                                    failedGateNames: failedGates.map((g) => g.name),
-                                    unresolvedCounts: validation.unresolvedFindings,
-                                }),
-                            },
-                        ],
-                        isError: true,
-                    };
-                }
-                const evidence = workflowState.getCompletionEvidence();
-                if (!evidence) {
-                    return {
-                        content: [
-                            {
-                                type: "text",
-                                text: JSON.stringify({
-                                    success: false,
-                                    code: "WORKFLOW_COMPLETION_REQUIRED",
-                                    error: "Final export blocked: current completion evidence is unavailable.",
-                                    currentRevision: validation.currentRevision,
-                                    failedGates: [{ name: "completionEvidence", message: "Current completion evidence is unavailable." }],
-                                    failedGateNames: ["completionEvidence"],
-                                    unresolvedCounts: validation.unresolvedFindings,
-                                }),
-                            },
-                        ],
-                        isError: true,
-                    };
-                }
-                completionEvidence = evidence;
+                const blocked = failing();
+                if (blocked)
+                    return blocked;
             }
             if (isFinal && !approvalState) {
                 throw new Error("Final export approval gate is unavailable; restart the MCP server with the bundled tools.");
             }
-            const humanApproval = isFinal
-                ? approvalState.validate(params.humanApprovalId, stateTracker.getDocumentId(), stateTracker.getRevision())
-                : undefined;
+            // Said before the work of reading every frame.
+            if (isFinal && !params.humanApprovalId)
+                throw new Error("Final export requires humanApprovalId from request_human_approval.");
             const capabilities = stateTracker.getCapabilities();
             if (!capabilities.animationInspection) {
                 throw new Error("The connected Aseprite bridge cannot inspect animations. Reinstall the bundled Lua bridge.");
             }
             const inspection = await dispatcher.send("inspect_animation", {});
             const playback = resolveAnimationPlayback(inspection, { ...params, tagName });
-            if (playback.frameNumbers.length > MAX_ANIMATION_EXPORT_FRAMES) {
-                throw new Error(`Animation export is limited to ${MAX_ANIMATION_EXPORT_FRAMES} playback frames.`);
+            if (playback.frameNumbers.length > SHEET_LIMITS.frames) {
+                throw new Error(`Animation export is limited to ${SHEET_LIMITS.frames} playback frames.`);
+            }
+            const exported = params.format === "png" ? playback.frameNumbers.slice(0, 1) : playback.frameNumbers;
+            let humanApproval;
+            if (isFinal) {
+                const art = { document: documentOf(stateTracker, inspection), sequences: [exported], frames: await readFrames(dispatcher, inspection, exported) };
+                const { approvalId } = approvalState.requireApproved(params.humanApprovalId, art);
+                humanApproval = { ...approvalState.current(art), approvalId };
+            }
+            if (gateRequired) {
+                const blocked = failing(humanApproval.acceptedPoints);
+                if (blocked)
+                    return blocked;
+                completionEvidence = workflowState.getCompletionEvidence(humanApproval.acceptedPoints, humanApproval.approvalId) ?? undefined;
             }
             const roots = getAllowedRoots();
             const projectRoot = resolveProjectRoot(undefined, roots);
@@ -716,7 +688,7 @@ export function registerFileTools(server, dispatcher, stateTracker, workflowStat
                                 scale,
                                 overwrite,
                                 ...(completionEvidence ? { completionEvidence } : {}),
-                                ...(humanApproval ? { humanApproval } : {}),
+                                ...(humanApproval ? { delivery: "final", humanApproval } : DRAFT),
                             }) }] };
             }
             if (params.outputDirectory || params.baseName) {
@@ -743,7 +715,7 @@ export function registerFileTools(server, dispatcher, stateTracker, workflowStat
                                 format: params.format,
                                 playback,
                                 ...(completionEvidence ? { completionEvidence } : {}),
-                                ...(humanApproval ? { humanApproval } : {}),
+                                ...(humanApproval ? { delivery: "final", humanApproval } : DRAFT),
                             }) }] };
             }
             const outputPath = validateExportPngPath(params.outputPath, overwrite, roots, true, projectRoot);
@@ -758,7 +730,7 @@ export function registerFileTools(server, dispatcher, stateTracker, workflowStat
                                 playback,
                                 sourceFrame,
                                 ...(completionEvidence ? { completionEvidence } : {}),
-                                ...(humanApproval ? { humanApproval } : {}),
+                                ...(humanApproval ? { delivery: "final", humanApproval } : DRAFT),
                             }) }] };
             }
             const [result] = await exportFromEditor(dispatcher, [{ command: "export_sprite_sheet", target: { path: outputPath, overwrite }, params: {
@@ -773,11 +745,11 @@ export function registerFileTools(server, dispatcher, stateTracker, workflowStat
                             format: params.format,
                             playback,
                             ...(completionEvidence ? { completionEvidence } : {}),
-                            ...(humanApproval ? { humanApproval } : {}),
+                            ...(humanApproval ? { delivery: "final", humanApproval } : DRAFT),
                         }) }] };
         }
         catch (error) {
-            return bridgeToolError(error);
+            return approvalFailure(error);
         }
     });
 }

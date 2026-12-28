@@ -25,6 +25,13 @@ export interface CommandContract {
     readonly params: FieldMap;
     readonly result: FieldMap;
 }
+/** What one exported sheet can hold: 8 directions with 30 frames and more, in a texture that game engines open. The bridge has the same numbers. */
+export declare const SHEET_LIMITS: {
+    readonly frames: 1024;
+    readonly columns: 256;
+    readonly side: 16384;
+    readonly pixels: 67108864;
+};
 /** The longest that a frame can last, in milliseconds. */
 export declare const MAX_FRAME_DURATION_MS = 65535;
 export declare const COMMAND_CONTRACTS: {
@@ -81,6 +88,7 @@ export declare const COMMAND_CONTRACTS: {
     unlink_cel: CommandContract;
     copy_cel: CommandContract;
     move_cel: CommandContract;
+    /** With `withKeys`, each slice also has where it is from each frame on, as a person can set by hand in the editor. */
     list_slices: CommandContract;
     get_slice: CommandContract;
     create_slice: CommandContract;
@@ -124,6 +132,7 @@ export declare const COMMAND_CONTRACTS: {
     export_sprite_sheet: CommandContract;
     render_animation_gif: CommandContract;
     load_reference_image: CommandContract;
+    /** With `review`, opens the window. Without it, tells what became of it: `decided` only after a person pressed a button. */
     show_human_approval: CommandContract;
 };
 export type CommandName = keyof typeof COMMAND_CONTRACTS;

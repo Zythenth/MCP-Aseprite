@@ -149,13 +149,16 @@ function qaChecksFor(input: DirectionalActionInput): string[] {
   }
 }
 
+/** One direction. The sheet of 8 of them, with this many frames each, fits in one export. */
+export const MAX_DIRECTION_FRAMES = 32;
+
 export function directionsFor(count: DirectionCount): FacingDirection[] {
   return [...(count === 4 ? CARDINAL_DIRECTIONS : OCTANT_DIRECTIONS)];
 }
 
 export function buildDirectionalActionPlan(input: DirectionalActionInput): DirectionalActionPlan {
-  if (!Number.isInteger(input.frames) || input.frames < requiredMinimumFrames(input.action) || input.frames > 24) {
-    throw new Error(`${input.action} requires ${requiredMinimumFrames(input.action)} to 24 frames per direction.`);
+  if (!Number.isInteger(input.frames) || input.frames < requiredMinimumFrames(input.action) || input.frames > MAX_DIRECTION_FRAMES) {
+    throw new Error(`${input.action} requires ${requiredMinimumFrames(input.action)} to ${MAX_DIRECTION_FRAMES} frames per direction.`);
   }
   if (!Number.isInteger(input.fps) || input.fps < 1 || input.fps > 60) throw new Error("fps must be an integer from 1 through 60.");
   if (!Number.isInteger(input.stridePx) || input.stridePx < 0 || input.stridePx > 64) throw new Error("stridePx must be an integer from 0 through 64.");

@@ -3,6 +3,8 @@ export interface WriteTarget {
     /** Final path, already validated against the allowed folders. */
     path: string;
     overwrite: boolean;
+    /** Only the art library writes over what it keeps. */
+    byLibrary?: boolean;
 }
 export type ExpectedContent = {
     width?: number;
@@ -19,7 +21,9 @@ export declare class FileWriteError extends Error {
  * changes, so a full disk, a cut file or an error in the middle leaves the previous files as
  * they were.
  */
-export declare function writeFilesSafely<T>(targets: WriteTarget[], write: (temporaries: string[]) => Promise<T>, expected?: (result: T, index: number) => ExpectedContent): Promise<{
+export declare function writeFilesSafely<T>(targets: WriteTarget[], write: (temporaries: string[]) => Promise<T>, expected?: (result: T, index: number) => ExpectedContent, 
+/** Called when every file is whole and none has taken its place yet. */
+ready?: (temporaries: string[], result: T) => void): Promise<{
     result: T;
     files: FileSummary[];
 }>;
