@@ -116,12 +116,13 @@ describe.skipIf(!hasRealEditor)("undo history of the real editor", () => {
     expect((await editor.ok("get_cel", { frameNumber: 2 })).cel.linkedFrames).toEqual([1]);
   });
   const pixels = async () => celPixels(await editor.sprite(), "Layer 1");
-  /** The user paints with the mouse. */
+  /** The user paints: with the mouse where the tests have one, or with the same tool and no mouse. */
   const stroke = async (): Promise<void> => {
     const { undo } = await editor.history();
     await editor.lua(`app.activeTool="pencil" app.fgColor=Color(0,0,255) app.activeBrush=Brush(1) app.command.FitScreen() return ''`);
     await sleep(200);
-    editor.input("move 480 300", "down", "move 500 320", "move 520 340", "up");
+    if (hasScreen) editor.input("move 480 300", "down", "move 500 320", "move 520 340", "up");
+    else await editor.lua(`app.useTool{ tool = "pencil", points = { Point(4, 4), Point(9, 9) } } return ''`);
     await expect.poll(async () => (await editor.history()).undo).toBe(undo + 1);
     await editor.ok("aseprite_status");
   };

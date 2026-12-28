@@ -3,7 +3,7 @@ import path from "node:path";
 import { PNG } from "pngjs";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { canMount, mountSmallDisk, remountReadOnly } from "./harness/disk.js";
-import { celPixels, hasRealEditor, RealEditor, sleep } from "./harness/editor.js";
+import { celPixels, hasRealEditor, RealEditor, SLACK, sleep } from "./harness/editor.js";
 
 const RED = "#FF0000FF";
 const GREEN = "#00FF00FF";
@@ -190,7 +190,7 @@ describe.skipIf(!hasRealEditor)("artwork integrity in the real editor", () => {
     const pixels = Array.from({ length: 20_000 }, (_, index) => ({ x: index % 200, y: Math.floor(index / 200), color: `#${(index * 800 + 1).toString(16).padStart(6, "0")}` }));
     const result = await editor.call("set_pixels", { pixels });
     expect(result.isError, result.text.slice(0, 300)).toBe(false);
-    expect(result.ms).toBeLessThan(10_000);
+    expect(result.ms).toBeLessThan(10_000 * SLACK);
     expect(result.json.approximatedColors).toHaveLength(32);
     expect(result.json.approximatedColorCount).toBeGreaterThan(19_000);
   });
@@ -256,7 +256,7 @@ describe.skipIf(!hasRealEditor)("artwork integrity in the real editor", () => {
     for (const [name, shape] of calls) {
       const result = await editor.call(name, { ...shape, color: RED });
       expect(result.isError, `${name}: ${result.text}`).toBe(false);
-      expect(result.ms, name).toBeLessThan(500);
+      expect(result.ms, name).toBeLessThan(500 * SLACK);
     }
     expect((await editor.call("draw_line", { x1: 0, y1: 0, x2: 9_000_000_000_000_000, y2: 0, color: RED })).isError).toBe(true);
   });
@@ -311,7 +311,7 @@ describe.skipIf(!hasRealEditor)("artwork integrity in the real editor", () => {
     const refused = await editor.call("save_sprite_as", { filePath: path.join(editor.workspace, "flat.png") });
     expect(refused.json).toMatchObject({ success: false, code: "FORMAT_LOSES_DATA" });
     expect(refused.json.error).toContain("export_png");
-    expect(refused.ms).toBeLessThan(1000);
+    expect(refused.ms).toBeLessThan(1000 * SLACK);
   });
 
   it("opening a numbered image asks nothing, and the sequence is an explicit choice", async () => {
@@ -340,7 +340,7 @@ describe.skipIf(!hasRealEditor)("artwork integrity in the real editor", () => {
     fs.writeFileSync(cut, fs.readFileSync(whole).subarray(0, -40));
     const refused = await editor.call("open_sprite", { filePath: cut });
     expect(refused.json.error).toContain("damaged");
-    expect(refused.ms).toBeLessThan(1000);
+    expect(refused.ms).toBeLessThan(1000 * SLACK);
     expect(await editor.ok("open_sprite", { filePath: whole })).toMatchObject({ filename: whole });
   });
 

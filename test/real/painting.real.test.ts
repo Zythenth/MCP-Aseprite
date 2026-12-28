@@ -255,6 +255,7 @@ describe.skipIf(!hasRealEditor)("painting that the user sees, in the real editor
     await sleep(500);
     controller.abort();
     await asked;
+    await expect.poll(pixels, { timeout: 5000 }).toEqual({ "31,31": GREEN });
     await sleep(300);
     expect(await pixels()).toEqual({ "31,31": GREEN });
     await editor.ok("get_canvas");

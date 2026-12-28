@@ -5,10 +5,7 @@ import { CommandDispatcher } from "../../src/bridge/dispatcher.js";
 import { BridgeError } from "../../src/bridge/protocol.js";
 import { SharedBridgeClient } from "../../src/bridge/sharedClient.js";
 import { BridgeState } from "../../src/bridge/state.js";
-import { celPixels, hasRealEditor, RealEditor } from "./harness/editor.js";
-import { CommandDispatcher } from "../../src/bridge/dispatcher.js";
-import { SharedBridgeClient } from "../../src/bridge/sharedClient.js";
-import { BridgeState } from "../../src/bridge/state.js";
+import { celPixels, hasRealEditor, RealEditor, SLACK } from "./harness/editor.js";
 
 async function linkableCel(editor: RealEditor): Promise<void> {
   await editor.ok("new_sprite", { width: 8, height: 8 });
@@ -256,7 +253,7 @@ describe.skipIf(!hasRealEditor)("layers and frames in the real editor", () => {
     const pixels = Array.from({ length: 1000 }, (_, i) => ({ x: i % 64, y: i >> 6, color: "#336699FF" }));
     const result = await editor.call("set_pixels", { pixels });
     expect(result.json.pixelsModified).toBe(1000);
-    expect(result.ms).toBeLessThan(250);
+    expect(result.ms).toBeLessThan(250 * SLACK);
     expect((await editor.onDisk()).layers[0].cels[0].count).toBe(1000);
   });
 });

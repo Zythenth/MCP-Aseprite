@@ -20,6 +20,8 @@ export const ASEPRITE_BIN = process.env.ASEPRITE_BIN ?? "";
 export const hasRealEditor = ASEPRITE_BIN !== "" && fs.existsSync(ASEPRITE_BIN);
 /** Whether the tests can use the mouse and the keyboard, and see the screen. */
 export const hasScreen = process.platform === "linux";
+/** The shared computers with Windows and macOS are slower, and count as used the memory that a program already gave back. */
+export const SLACK = process.platform === "linux" ? 1 : 3;
 
 export const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
@@ -194,6 +196,7 @@ export class RealEditor {
       USERPROFILE: this.home,
       XDG_CONFIG_HOME: path.join(this.home, ".config"),
       ASEPRITE_USER_FOLDER: this.config,
+      APPDATA: path.dirname(this.config),
       ...(display ? { DISPLAY: display } : {}),
       ASEPRITE_PORT: String(this.port),
       ASEPRITE_ALLOWED_PATHS: this.workspace,
@@ -266,9 +269,36 @@ export class RealEditor {
     for (;;) {
       const status = await this.call("aseprite_status", {}, client);
       if (status.json?.connected) return;
-      if (Date.now() > deadline) throw new Error(`Bridge did not connect: ${status.text}\n${this.daemonLog()}`);
+      if (Date.now() > deadline) throw new Error(`Bridge did not connect: ${status.text}\n${this.daemonLog()}\n${await this.describe()}`);
       await sleep(100);
     }
+  }
+
+  /** What is known about an editor that did not connect. */
+  private async describe(): Promise<string> {
+    const attempt = async (action: () => string | Promise<string>): Promise<string> => { try { return await action(); } catch (error) { return String(error); } };
+    const files = (folder: string): string => fs.readdirSync(folder, { recursive: true }).map(String).filter((name) => !name.includes("node_modules")).slice(0, 40).join(", ");
+    return [
+      `Editor: ${this.isAlive ? "running" : `ended (${this.aseprite.exitCode ?? this.aseprite.signalCode})`}`,
+      `Scripts: ${await attempt(async () => `answered ${await this.lua("return tostring(app.version) .. ' ' .. app.fs.userConfigPath", 3000)}`)}`,
+      `User folder: ${await attempt(() => files(this.config))}`,
+      `Output: ${await attempt(() => fs.readFileSync(path.join(this.home, "aseprite.log"), "utf8").slice(-2000))}`,
+      ...(process.platform === "win32" ? [`Screen: ${await attempt(() => this.smallScreen())}`] : []),
+    ].join("\n");
+  }
+
+  /** The desktop of Windows in a few shades of gray, as a PNG in base64 that fits in a log. */
+  private smallScreen(): string {
+    const file = path.join(this.home, "screen.png");
+    execFileSync("powershell", ["-NoProfile", "-Command", `Add-Type -AssemblyName System.Drawing, System.Windows.Forms; $area = [Windows.Forms.Screen]::PrimaryScreen.Bounds; $image = New-Object Drawing.Bitmap $area.Width, $area.Height; [Drawing.Graphics]::FromImage($image).CopyFromScreen(0, 0, 0, 0, $area.Size); $image.Save('${file}')`]);
+    const { width, height, data } = PNG.sync.read(fs.readFileSync(file));
+    const small = new PNG({ width: width >> 1, height: height >> 1 });
+    for (let y = 0; y < small.height; y++) for (let x = 0; x < small.width; x++) {
+      const from = (y * 2 * width + x * 2) * 4, to = (y * small.width + x) * 4;
+      small.data.fill(Math.round((data[from] + data[from + 1] + data[from + 2]) / 3 / 51) * 51, to, to + 3);
+      small.data[to + 3] = 255;
+    }
+    return PNG.sync.write(small, { colorType: 0 }).toString("base64");
   }
 
   public async call(name: string, args: Record<string, unknown> = {}, client = this.client): Promise<ToolResult> {

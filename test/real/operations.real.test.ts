@@ -3,7 +3,7 @@ import { CommandDispatcher } from "../../src/bridge/dispatcher.js";
 import { runOperation } from "../../src/bridge/operations.js";
 import { SharedBridgeClient } from "../../src/bridge/sharedClient.js";
 import { BridgeState } from "../../src/bridge/state.js";
-import { celPixels, hasRealEditor, RealEditor, sleep } from "./harness/editor.js";
+import { celPixels, hasRealEditor, RealEditor, SLACK, sleep } from "./harness/editor.js";
 
 const RED = "#FF0000FF";
 
@@ -97,7 +97,7 @@ describe.skipIf(!hasRealEditor)("changes whose answer does not come, in the real
     const { json, ms } = await editor.call("set_pixels", { pixels: all });
     expect(json).toMatchObject({ pixelsModified: 99_856 });
     // Up to 6 seconds of it are the user seeing the pixels appear.
-    expect(ms).toBeLessThan(21_000);
+    expect(ms).toBeLessThan(21_000 * SLACK);
     expect((await editor.history()).undo).toBe(1);
   });
 });

@@ -1,7 +1,7 @@
 /** Several conversations on the same sprite: none of them spoils the work of another. */
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { celPixels, hasRealEditor, RealEditor } from "./harness/editor.js";
+import { celPixels, hasRealEditor, RealEditor, SLACK } from "./harness/editor.js";
 
 const RED = "#FF0000FF";
 const BLUE = "#0000FFFF";
@@ -176,7 +176,7 @@ describe.skipIf(!hasRealEditor)("two conversations on one sprite", () => {
     await editor.ok("aseprite_status");
     const { ms, isError, text } = await editor.call("mirror_directional_animation", { sourceTagName: "right", targetTagName: "left", confirm: true });
     expect(isError, text).toBe(false);
-    expect(ms).toBeLessThan(5_000);
+    expect(ms).toBeLessThan(5_000 * SLACK);
     expect(await editor.lua("local copy = app.sprite.layers[1]:cel(9).image:clone() copy:flip(FlipType.HORIZONTAL) return copy:isEqual(app.sprite.layers[1]:cel(1).image)")).toBe("true");
   });
 

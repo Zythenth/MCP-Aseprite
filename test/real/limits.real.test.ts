@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { decodePngBase64Sync } from "../../src/image/png.js";
-import { hasRealEditor, RealEditor } from "./harness/editor.js";
+import { hasRealEditor, RealEditor, SLACK } from "./harness/editor.js";
 
 const RED = "#FF0000FF";
 
@@ -30,7 +30,7 @@ describe.skipIf(!hasRealEditor)("large sprites in the real editor", () => {
       const part = decodePngBase64Sync(closer.images[0].data);
       expect([...part.data.slice((25 * 64 + 25) * 4, (25 * 64 + 25) * 4 + 4)]).toEqual([255, 0, 0, 255]);
       expect(connections()).toBe(1);
-      expect(megabytes()).toBeLessThan(300);
+      expect(megabytes()).toBeLessThan(300 * SLACK);
     }, 60_000);
   }
 
@@ -55,7 +55,7 @@ describe.skipIf(!hasRealEditor)("large sprites in the real editor", () => {
       expect(json.scale, tool).toBe(4);
       expect(decodePngBase64Sync(images[0].data).width, tool).toBeLessThan(2_200);
     }
-    expect(megabytes()).toBeLessThan(300);
+    expect(megabytes()).toBeLessThan(300 * SLACK);
   }, 60_000);
 
   it("fills and shapes work on the whole canvas", async () => {
@@ -70,7 +70,7 @@ describe.skipIf(!hasRealEditor)("large sprites in the real editor", () => {
     await editor.ok("draw_line", { x1: 0, y1: 2048, x2: 4095, y2: 2048, color: RED });
     const { json, ms } = await editor.call("flood_fill", { x: 0, y: 0, color: "#00FF00FF" });
     expect(json).toMatchObject({ pixelsModified: 4096 * 2048, bounds: { x: 0, y: 0, width: 4096, height: 2048 } });
-    expect(ms).toBeLessThan(15_000);
+    expect(ms).toBeLessThan(15_000 * SLACK);
   }, 90_000);
 
   it("the colors are exact, also the ones that cannot be seen", async () => {
