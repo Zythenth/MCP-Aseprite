@@ -66,11 +66,11 @@ describe("library tools", () => {
 
   it("has no parameter that decides, in any tool", async () => {
     const { tools } = await harness.client.listTools();
-    expect(tools.filter((tool) => tool.name.startsWith("library_")).map((tool) => tool.name).sort()).toEqual(["library_add_reference", "library_query", "library_repair", "library_submit", "library_verify"]);
+    expect(tools.filter((tool) => tool.name.startsWith("library_")).map((tool) => tool.name).sort()).toEqual(["library_add_reference", "library_propose_standard", "library_query", "library_repair", "library_submit", "library_verify"]);
     const names = (schema: any): string[] => schema && typeof schema === "object"
       ? [...Object.keys(schema.properties ?? {}), ...(schema.enum ?? []).map(String), ...Object.values(schema).flatMap(names)] : [];
     for (const tool of tools.filter((candidate) => candidate.name.startsWith("library_"))) {
-      expect(names(tool.inputSchema).filter((name) => /approv|decision|decide|accept|reject|state|confirmed/i.test(name)), tool.name).toEqual([]);
+      expect(names(tool.inputSchema).filter((name) => name !== "approved_art" && /approv|decision|decide|accept|reject|state|confirm/i.test(name)), tool.name).toEqual([]);
     }
     expect((await call("library_submit", { ...crab, approved: true })).body.error).toMatch(/unknown parameter 'approved'/);
   });
@@ -82,6 +82,15 @@ describe("library tools", () => {
     expect((await call("library_add_reference", { filePath: png("plate.png", 90), id: "plate", title: "Plate" })).isError).toBe(false);
     expect((await call("library_repair")).isError).toBe(false);
     expect((await call("set_pixels", { pixels: [{ x: 1, y: 1, color: "#FF0000FF" }] })).isError).toBe(false);
+  });
+
+  it("files a rule that waits for a person, and shows it as such", async () => {
+    const rule = { id: "thick-outline", rule: "The outline is two pixels wide.", type: "unit", sourceKind: "person", source: "Said in the chat" };
+    expect((await call("library_propose_standard", rule)).body).toMatchObject({ success: true, state: "proposed", next: expect.stringMatching(/not in force/) });
+    expect((await call("library_propose_standard", rule)).body.code).toBe("ALREADY_THERE");
+    const { body } = await call("library_query", { type: "unit" });
+    expect(body.rules).toBeUndefined();
+    expect(body.proposedRules).toMatch(/^1 wait/);
   });
 
   it("submits nothing when the sprite changes while it is being copied", async () => {

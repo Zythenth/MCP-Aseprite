@@ -5,6 +5,7 @@ import { decodePngBase64Sync, decodePngBufferSync } from "../../image/png.js";
 import { captureActiveSprite, measureCapture } from "../../library/capture.js";
 import { ArtLibrary } from "../../library/library.js";
 import { LibraryError, loadLibraryConfig, nameSchema, resolveLibraryRoot } from "../../library/libraryConfig.js";
+import { limitSchema } from "../../library/cards.js";
 import { LibraryQuery } from "../../library/query.js";
 import { getAllowedRoots, isPathWithinRoots, resolveProjectRoot, validateReferencePath } from "../../security/fileAccess.js";
 import { bridgeToolError } from "./common.js";
@@ -62,7 +63,7 @@ export function registerLibraryTools(server, dispatcher, configuredRoot = proces
             opened = { library: new ArtLibrary(root, loadLibraryConfig(root)), stamp };
         return opened.library;
     };
-    server.tool("library_query", "Look here before drawing. Lists approved art close to what you will draw, with a numbered sheet, and why earlier versions were refused. mode 'detail' enlarges one or two entries, and 'history' tells every version of an item. Outside references come only with includeExternal, always apart from the originals.", {
+    server.tool("library_query", "Look here before drawing. Lists approved art close to what you will draw, with a numbered sheet, why earlier versions were refused, and the rules a person confirmed. habitsNotRules is only what approved art has in common. mode 'detail' enlarges one or two entries, and 'history' tells every version of an item. Outside references come only with includeExternal, always apart from the originals.", {
         mode: z.enum(["browse", "detail", "history"]).optional().default("browse"),
         assetId: nameSchema.optional().describe("Item to draw, or the one whose history you want"),
         ...subject,
@@ -136,7 +137,24 @@ export function registerLibraryTools(server, dispatcher, configuredRoot = proces
                 assetId, subject: about, trial, consulted, measured, agentOpinion: opinion ?? null,
                 frames: capture.frames, durationsMs: capture.durationsMs, tags: capture.tags, artFile: { extension: ".aseprite", bytes: capture.document },
             });
-            return answer({ pictures: [], body: { success: true, assetId, version, state: "candidate", basedOn: card.basedOn, trial, artHash: card.artHash, measured, next: "A person decides. Until then this version is not approved and is not an example to follow." } });
+            return answer({ pictures: [], body: { success: true, assetId, version, state: "candidate", basedOn: card.basedOn, trial, artHash: card.artHash, measured: card.measured, next: "A person decides. Until then this version is not approved and is not an example to follow." } });
+        }
+        catch (error) {
+            return failure(error);
+        }
+    });
+    server.tool("library_propose_standard", "Files a rule or preference for the art, such as one the person just told you, one from a document of the project, or a habit seen in approved art. It waits for the person to confirm it and is not in force until then. Say truthfully where it comes from.", {
+        id: nameSchema,
+        rule: z.string().min(1).max(300).describe("The rule in one sentence"),
+        ...subject,
+        sourceKind: z.enum(["document", "person", "approved_art"]).describe("Where the rule comes from"),
+        source: z.string().min(1).max(300).describe("Name of the document and section, what the person said, or the pieces that show the habit"),
+        limit: limitSchema.optional().describe("Number that the server can check in new versions"),
+        replaces: nameSchema.optional().describe("Confirmed rule that this one takes the place of"),
+    }, async ({ id, rule, sourceKind, source, limit, replaces, ...about }) => {
+        try {
+            const { state, card } = await open().proposeStandard({ id, rule, limit, replaces, subject: about, source: { kind: sourceKind, text: source } });
+            return answer({ pictures: [], body: { success: true, id, state, about: card.subject, next: "A person confirms or refuses it. Until then it is not in force." } });
         }
         catch (error) {
             return failure(error);

@@ -40,7 +40,7 @@ const TOOLS_BY_CLASS = {
     file: [
         "save_sprite", "save_sprite_as", "save_project", "export_png", "export_sprite_sheet", "export_animation",
         "export_engine_assets", "batch_export_sprites",
-        "library_repair", "library_add_reference", "library_submit",
+        "library_repair", "library_add_reference", "library_submit", "library_propose_standard",
     ],
     /** Changes only what is selected in the editor. */
     context: [
@@ -85,7 +85,7 @@ export function isReadOnlyTool(name) {
 /** These choose the sprites they work on, and the control of live painting has its own checks. */
 const CHOOSES_DOCUMENT = new Set(["new_sprite", "open_sprite", "select_document", "batch_export_sprites"]);
 /** These write in the art library and have nothing to do with the open sprite. */
-const ABOUT_NO_SPRITE = new Set(["library_repair", "library_add_reference"]);
+const ABOUT_NO_SPRITE = new Set(["library_repair", "library_add_reference", "library_propose_standard"]);
 /** Whether a tool leaves the open sprite alone, although it writes something. */
 export const isAboutNoSprite = (name) => ABOUT_NO_SPRITE.has(name);
 /** Whether a tool changes or saves the sprite that the client has been working on. */

@@ -547,4 +547,181 @@ export declare const decisionCardSchema: z.ZodEffects<z.ZodObject<{
     signature: string | null;
 }>;
 export type DecisionCard = z.infer<typeof decisionCardSchema>;
+export declare const MEASURES: readonly ["canvasWidth", "canvasHeight", "figureWidth", "figureHeight", "colors", "frames"];
+export type Measure = (typeof MEASURES)[number];
+export declare const limitSchema: z.ZodEffects<z.ZodObject<{
+    measure: z.ZodEnum<["canvasWidth", "canvasHeight", "figureWidth", "figureHeight", "colors", "frames"]>;
+    min: z.ZodOptional<z.ZodNumber>;
+    max: z.ZodOptional<z.ZodNumber>;
+}, "strict", z.ZodTypeAny, {
+    measure: "frames" | "colors" | "canvasWidth" | "canvasHeight" | "figureWidth" | "figureHeight";
+    min?: number | undefined;
+    max?: number | undefined;
+}, {
+    measure: "frames" | "colors" | "canvasWidth" | "canvasHeight" | "figureWidth" | "figureHeight";
+    min?: number | undefined;
+    max?: number | undefined;
+}>, {
+    measure: "frames" | "colors" | "canvasWidth" | "canvasHeight" | "figureWidth" | "figureHeight";
+    min?: number | undefined;
+    max?: number | undefined;
+}, {
+    measure: "frames" | "colors" | "canvasWidth" | "canvasHeight" | "figureWidth" | "figureHeight";
+    min?: number | undefined;
+    max?: number | undefined;
+}>;
+export type Limit = z.infer<typeof limitSchema>;
+/** A rule or a preference that somebody proposed. It says nothing about being accepted: that is in the answer of a person. */
+export declare const standardCardSchema: z.ZodObject<{
+    format: z.ZodLiteral<1>;
+    kind: z.ZodLiteral<"standard">;
+    id: z.ZodEffects<z.ZodString, string, string>;
+    rule: z.ZodString;
+    /** What it applies to. An empty subject is the whole project. */
+    subject: z.ZodObject<{
+        project: z.ZodOptional<z.ZodEffects<z.ZodString, string, string>>;
+        faction: z.ZodOptional<z.ZodEffects<z.ZodString, string, string>>;
+        type: z.ZodOptional<z.ZodEffects<z.ZodString, string, string>>;
+        group: z.ZodOptional<z.ZodEffects<z.ZodString, string, string>>;
+        entity: z.ZodOptional<z.ZodEffects<z.ZodString, string, string>>;
+        animation: z.ZodOptional<z.ZodEffects<z.ZodString, string, string>>;
+        category: z.ZodOptional<z.ZodEffects<z.ZodString, string, string>>;
+    }, "strict", z.ZodTypeAny, {
+        animation?: string | undefined;
+        group?: string | undefined;
+        type?: string | undefined;
+        category?: string | undefined;
+        project?: string | undefined;
+        faction?: string | undefined;
+        entity?: string | undefined;
+    }, {
+        animation?: string | undefined;
+        group?: string | undefined;
+        type?: string | undefined;
+        category?: string | undefined;
+        project?: string | undefined;
+        faction?: string | undefined;
+        entity?: string | undefined;
+    }>;
+    source: z.ZodObject<{
+        kind: z.ZodEnum<["document", "person", "approved_art"]>;
+        text: z.ZodString;
+    }, "strict", z.ZodTypeAny, {
+        text: string;
+        kind: "document" | "person" | "approved_art";
+    }, {
+        text: string;
+        kind: "document" | "person" | "approved_art";
+    }>;
+    limit: z.ZodOptional<z.ZodEffects<z.ZodObject<{
+        measure: z.ZodEnum<["canvasWidth", "canvasHeight", "figureWidth", "figureHeight", "colors", "frames"]>;
+        min: z.ZodOptional<z.ZodNumber>;
+        max: z.ZodOptional<z.ZodNumber>;
+    }, "strict", z.ZodTypeAny, {
+        measure: "frames" | "colors" | "canvasWidth" | "canvasHeight" | "figureWidth" | "figureHeight";
+        min?: number | undefined;
+        max?: number | undefined;
+    }, {
+        measure: "frames" | "colors" | "canvasWidth" | "canvasHeight" | "figureWidth" | "figureHeight";
+        min?: number | undefined;
+        max?: number | undefined;
+    }>, {
+        measure: "frames" | "colors" | "canvasWidth" | "canvasHeight" | "figureWidth" | "figureHeight";
+        min?: number | undefined;
+        max?: number | undefined;
+    }, {
+        measure: "frames" | "colors" | "canvasWidth" | "canvasHeight" | "figureWidth" | "figureHeight";
+        min?: number | undefined;
+        max?: number | undefined;
+    }>>;
+    /** The rule that this one takes the place of, once it is confirmed. */
+    replaces: z.ZodOptional<z.ZodEffects<z.ZodString, string, string>>;
+    proposedAt: z.ZodString;
+}, "strict", z.ZodTypeAny, {
+    id: string;
+    format: 1;
+    rule: string;
+    kind: "standard";
+    subject: {
+        animation?: string | undefined;
+        group?: string | undefined;
+        type?: string | undefined;
+        category?: string | undefined;
+        project?: string | undefined;
+        faction?: string | undefined;
+        entity?: string | undefined;
+    };
+    source: {
+        text: string;
+        kind: "document" | "person" | "approved_art";
+    };
+    proposedAt: string;
+    limit?: {
+        measure: "frames" | "colors" | "canvasWidth" | "canvasHeight" | "figureWidth" | "figureHeight";
+        min?: number | undefined;
+        max?: number | undefined;
+    } | undefined;
+    replaces?: string | undefined;
+}, {
+    id: string;
+    format: 1;
+    rule: string;
+    kind: "standard";
+    subject: {
+        animation?: string | undefined;
+        group?: string | undefined;
+        type?: string | undefined;
+        category?: string | undefined;
+        project?: string | undefined;
+        faction?: string | undefined;
+        entity?: string | undefined;
+    };
+    source: {
+        text: string;
+        kind: "document" | "person" | "approved_art";
+    };
+    proposedAt: string;
+    limit?: {
+        measure: "frames" | "colors" | "canvasWidth" | "canvasHeight" | "figureWidth" | "figureHeight";
+        min?: number | undefined;
+        max?: number | undefined;
+    } | undefined;
+    replaces?: string | undefined;
+}>;
+export type StandardCard = z.infer<typeof standardCardSchema>;
+/** Written once, from a click of the person, like a decision. */
+export declare const standardAnswerSchema: z.ZodObject<{
+    format: z.ZodLiteral<1>;
+    kind: z.ZodLiteral<"standard_answer">;
+    id: z.ZodEffects<z.ZodString, string, string>;
+    /** Hash of the proposal as it was shown. */
+    proposalHash: z.ZodString;
+    answer: z.ZodEnum<["confirmed", "refused"]>;
+    /** Copied from the proposal, so that the old rule stays replaced whatever happens to the new one. */
+    replaces: z.ZodOptional<z.ZodEffects<z.ZodString, string, string>>;
+    comment: z.ZodNullable<z.ZodString>;
+    answeredAt: z.ZodString;
+    signature: z.ZodNullable<z.ZodString>;
+}, "strict", z.ZodTypeAny, {
+    id: string;
+    format: 1;
+    kind: "standard_answer";
+    comment: string | null;
+    signature: string | null;
+    proposalHash: string;
+    answer: "confirmed" | "refused";
+    answeredAt: string;
+    replaces?: string | undefined;
+}, {
+    id: string;
+    format: 1;
+    kind: "standard_answer";
+    comment: string | null;
+    signature: string | null;
+    proposalHash: string;
+    answer: "confirmed" | "refused";
+    answeredAt: string;
+    replaces?: string | undefined;
+}>;
+export type StandardAnswer = z.infer<typeof standardAnswerSchema>;
 //# sourceMappingURL=cards.d.ts.map

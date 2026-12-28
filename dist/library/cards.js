@@ -90,4 +90,41 @@ export const decisionCardSchema = z.object({
     if (card.decision !== "approved" && !card.reason)
         context.addIssue({ code: z.ZodIssueCode.custom, path: ["reason"], message: "A refusal needs a category and a text." });
 });
+export const MEASURES = ["canvasWidth", "canvasHeight", "figureWidth", "figureHeight", "colors", "frames"];
+export const limitSchema = z.object({
+    measure: z.enum(MEASURES), min: z.number().int().min(0).optional(), max: z.number().int().min(0).optional(),
+}).strict().superRefine(({ min, max }, context) => {
+    if (min === undefined && max === undefined)
+        context.addIssue({ code: z.ZodIssueCode.custom, message: "A limit needs min, max or both." });
+    else if (min !== undefined && max !== undefined && min > max)
+        context.addIssue({ code: z.ZodIssueCode.custom, message: "min is larger than max." });
+});
+/** A rule or a preference that somebody proposed. It says nothing about being accepted: that is in the answer of a person. */
+export const standardCardSchema = z.object({
+    format: z.literal(LIBRARY_FORMAT),
+    kind: z.literal("standard"),
+    id: nameSchema,
+    rule: z.string().min(1).max(300),
+    /** What it applies to. An empty subject is the whole project. */
+    subject: subjectSchema,
+    source: z.object({ kind: z.enum(["document", "person", "approved_art"]), text: z.string().min(1).max(300) }).strict(),
+    limit: limitSchema.optional(),
+    /** The rule that this one takes the place of, once it is confirmed. */
+    replaces: nameSchema.optional(),
+    proposedAt: dateSchema,
+}).strict();
+/** Written once, from a click of the person, like a decision. */
+export const standardAnswerSchema = z.object({
+    format: z.literal(LIBRARY_FORMAT),
+    kind: z.literal("standard_answer"),
+    id: nameSchema,
+    /** Hash of the proposal as it was shown. */
+    proposalHash: hashSchema,
+    answer: z.enum(["confirmed", "refused"]),
+    /** Copied from the proposal, so that the old rule stays replaced whatever happens to the new one. */
+    replaces: nameSchema.optional(),
+    comment: z.string().max(2000).nullable(),
+    answeredAt: dateSchema,
+    signature: z.string().max(1000).nullable(),
+}).strict();
 //# sourceMappingURL=cards.js.map

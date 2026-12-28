@@ -135,15 +135,22 @@ describe("library query", () => {
     const search = query.browse({ entity: "crab" });
     expect(ids(search)).toHaveLength(12);
     expect(search.body.more).toBe(20);
-    expect(search.body.refused).toHaveLength(5);
+    expect(search.body.refused).toHaveLength(3);
+    expect(search.body.moreRefused).toBe(5);
     const chosen = query.detail(ids(search).slice(0, 2));
     expect(chosen.pictures).toHaveLength(2);
     const report = `search ${tokens(search)}, two enlarged ${tokens(chosen)}`;
-    // Twelve pieces, five refusals with long reasons and two enlargements is about the most that one question brings.
+    // Twelve pieces, three refusals with long reasons and two enlargements is about the most that one question brings.
     expect(tokens(search) + tokens(chosen), report).toBeLessThanOrEqual(1_000);
     expect(tokens(search), report).toBeLessThanOrEqual(700);
+    for (const name of ["one", "two", "three"]) {
+      const { proposalHash } = await library.proposeStandard({ id: `rule-${name}`, rule: `Rule ${name}: the light comes from the upper left, and the outline is darker on the side of the shadow.`, subject: { faction: "coral" }, source: { kind: "document", text: "Guide" }, limit: { measure: "colors", max: 16 } });
+      await library.recordPersonStandard(`rule-${name}`, { answer: "confirmed", proposalHash });
+    }
+    expect(query.browse({ entity: "crab" }).body.rules).toHaveLength(3);
     const usual = query.browse({ entity: "crab", animation: "pose-3" }, { limit: 8 });
-    expect(tokens(usual) + tokens(query.detail(ids(usual).slice(0, 1)))).toBeLessThanOrEqual(800);
+    const total = tokens(usual) + tokens(query.detail(ids(usual).slice(0, 1)));
+    expect(total, `usual question ${total}`).toBeLessThanOrEqual(800);
   }, 60_000);
 
   it("tells the whole story of an item, and shows an older version on request", async () => {

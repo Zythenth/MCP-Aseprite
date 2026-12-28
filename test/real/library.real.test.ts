@@ -110,6 +110,18 @@ describe.skipIf(!hasRealEditor)("art library with the real editor", () => {
     expect(await editor.ok("library_verify", {}, client)).toMatchObject({ ok: true });
   });
 
+  it("measures the art against the limits that a person confirmed", async () => {
+    const proposed = await editor.ok("library_propose_standard", { id: "one-color", rule: "One color.", type: "unit", sourceKind: "person", source: "Said in the chat", limit: { measure: "colors", max: 1 } }, client);
+    expect(proposed.state).toBe("proposed");
+    const library = new ArtLibrary(root), [{ proposalHash }] = library.scan().standards;
+    await library.recordPersonStandard("one-color", { answer: "confirmed", proposalHash });
+    await draw();
+    const { state, measured } = await editor.ok("library_submit", { ...crab, assetId: "crab-rest" }, client);
+    expect(state).toBe("candidate");
+    expect(measured.standards).toEqual({ followed: [], outside: [`one-color: ${measured.colors}, and the rule is colors up to 1`], notMeasured: [] });
+    expect((await editor.ok("library_query", { type: "unit" }, client)).rules).toMatchObject([{ id: "one-color", from: "person" }]);
+  });
+
   it.each(["jpg", "webp"])("files a %s reference and shows it through the editor", async (extension) => {
     const image = flatFrame(300, 120, [extension === "jpg" ? 200 : 40, 80, 60, 255]);
     const source = path.join(editor.workspace, `plate-${extension}.png`), file = path.join(editor.workspace, `plate.${extension}`);

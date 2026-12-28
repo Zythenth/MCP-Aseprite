@@ -1,7 +1,8 @@
 import { type ImageBuffer } from "../image/png.js";
 import { type Artwork } from "./artHash.js";
-import { type CandidateCard, type DecisionCard, type ReferenceCard, type Subject } from "./cards.js";
+import { type CandidateCard, type DecisionCard, type ReferenceCard, type StandardAnswer, type StandardCard, type Subject } from "./cards.js";
 import { type LibraryConfig } from "./libraryConfig.js";
+import { type StandardEntry } from "./standards.js";
 import { LibraryStorage } from "./storage.js";
 /** Always worked out from the files. No card has a field that says "approved" for someone to edit. */
 export type VersionState = "candidate" | "changes_requested" | "rejected" | "approved" | "superseded" | "conflict" | "altered";
@@ -37,6 +38,7 @@ export interface LibraryProblem {
 export interface LibraryContents {
     items: ItemEntry[];
     references: ReferenceEntry[];
+    standards: StandardEntry[];
     problems: LibraryProblem[];
 }
 export interface NewReference {
@@ -68,6 +70,9 @@ export interface NewVersion extends Artwork {
     measured?: Record<string, unknown>;
     agentOpinion?: string | null;
 }
+export type NewStandard = Pick<StandardCard, "id" | "rule" | "source" | "limit" | "replaces"> & {
+    subject?: Subject;
+};
 export interface PersonDecision {
     decision: DecisionCard["decision"];
     reason?: DecisionCard["reason"];
@@ -112,6 +117,14 @@ export declare class ArtLibrary {
         entry: VersionEntry;
         publication: Publication;
     }>;
+    /** Files a rule or a preference that waits for a person. It is not followed until then. */
+    proposeStandard(input: NewStandard): Promise<StandardEntry>;
+    /** Writes what a person answered to a proposed rule. As with decisions, no tool leads here. */
+    recordPersonStandard(id: string, choice: {
+        answer: StandardAnswer["answer"];
+        proposalHash: string;
+        comment?: string | null;
+    }): Promise<StandardEntry>;
     /** The decision is already on disk, so a copy that fails must not look like a decision that failed. */
     private tryToPublish;
     /**
@@ -131,7 +144,7 @@ export declare class ArtLibrary {
         repaired: string[];
     }>;
     /** Summary that depends only on the cards: the same library always gives the same text. */
-    indexText({ items, references }: LibraryContents): string;
+    indexText({ items, references, standards }: LibraryContents): string;
     findItem({ items }: LibraryContents, assetId: string, trial?: boolean): ItemEntry | null;
     private requireItem;
     private problem;
@@ -140,6 +153,7 @@ export declare class ArtLibrary {
     private card;
     /** Every folder that holds versions, and whether it is a trial one. */
     private itemFolders;
+    private readStandards;
     private versionNumbers;
     private readItem;
     private readVersion;

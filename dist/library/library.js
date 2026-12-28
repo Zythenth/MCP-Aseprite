@@ -2,12 +2,15 @@ import fs from "node:fs";
 import path from "node:path";
 import { decodePngBufferSync, encodeRgbaToPngBuffer } from "../image/png.js";
 import { buildFrameSheet, cutFrameSheet, hashArtwork } from "./artHash.js";
-import { candidateCardSchema, decisionCardSchema, referenceCardSchema, } from "./cards.js";
+import { candidateCardSchema, decisionCardSchema, referenceCardSchema, standardAnswerSchema, standardCardSchema, } from "./cards.js";
 import { describeIssues, LIBRARY_FORMAT, LibraryError, loadLibraryConfig, nameSchema, SUBJECT_FIELDS, } from "./libraryConfig.js";
 import { shrink } from "./contactSheet.js";
+import { compareWithStandards } from "./standards.js";
 import { cardText, LibraryStorage, sha256 } from "./storage.js";
 const CANDIDATE = "candidate.json";
 const DECISION = "decision.json";
+const STANDARD = "standard.json";
+const ANSWER = "answer.json";
 const VERSION_FOLDER = /^v(\d{3,4})$/;
 const MAX_DEPTH = 16;
 const PREVIEW_SIDE = 256;
@@ -52,7 +55,7 @@ export class ArtLibrary {
             if (twin)
                 problems.push({ code: "duplicate_item", path: item.folder, detail: `'${item.assetId}' also exists in ${twin.folder}.` });
         }
-        return { items, references, problems };
+        return { items, references, standards: this.readStandards(problems), problems };
     }
     /** Compares the files of a version with its card, pixel by pixel. Returns null when everything matches. */
     inspectVersion(entry) {
@@ -165,12 +168,14 @@ export class ArtLibrary {
                 throw new LibraryError("SAME_ART", this.describeSameArt(assetId, same));
             const folder = item?.folder ?? this.itemFolder(assetId, subject, trial);
             const version = Math.max(0, ...this.versionNumbers(folder)) + 1;
+            const framesCard = { count: input.frames.length, width, height, durationsMs: [...durationsMs], tags: [...tags] };
+            const standards = compareWithStandards(contents.standards, { project: this.config.project, ...subject }, framesCard, input.measured ?? {});
             const card = this.parseCard(candidateCardSchema, {
                 format: LIBRARY_FORMAT, kind: "candidate", assetId, version, basedOn: item?.current?.version ?? null, origin: "original", trial, subject, artHash,
-                frames: { count: input.frames.length, width, height, durationsMs: [...durationsMs], tags: [...tags] },
+                frames: framesCard,
                 sheet: { file: "sheet.png", sha256: sha256(sheet.png), columns: sheet.columns, rows: sheet.rows },
                 art: { file: `art.${extension}`, sha256: sha256(input.artFile.bytes) },
-                consulted: input.consulted ?? [], measured: input.measured ?? {},
+                consulted: input.consulted ?? [], measured: { ...input.measured, ...(standards ? { standards } : {}) },
                 agentOpinion: input.agentOpinion ? { author: "agent", text: input.agentOpinion } : null, createdAt: this.now().toISOString(),
             });
             const text = cardText(card);
@@ -210,6 +215,41 @@ export class ArtLibrary {
         const publication = decision.decision === "approved" ? await this.tryToPublish(assetId, trial) : { state: this.inspectOfficial(this.requireItem(assetId, trial)), files: [] };
         await this.refreshIndex();
         return { entry: this.requireItem(assetId, trial).versions.find((candidate) => candidate.version === version), publication };
+    }
+    /** Files a rule or a preference that waits for a person. It is not followed until then. */
+    async proposeStandard(input) {
+        const card = this.parseCard(standardCardSchema, {
+            format: LIBRARY_FORMAT, kind: "standard", id: input.id, rule: input.rule, subject: this.checkSubject(input.subject ?? {}), source: input.source,
+            limit: input.limit, replaces: input.replaces, proposedAt: this.now().toISOString(),
+        });
+        const { standards } = this.scan();
+        if (card.replaces && !standards.some(({ id, state }) => id === card.replaces && state === "confirmed"))
+            throw new LibraryError("NOT_FOUND", `There is no confirmed rule '${card.replaces}' to replace.`);
+        const twin = standards.find((entry) => entry.state !== "superseded" && entry.state !== "altered" && entry.card.rule === card.rule && JSON.stringify([entry.card.subject, entry.card.limit]) === JSON.stringify([card.subject, card.limit]));
+        if (twin)
+            throw new LibraryError("ALREADY_THERE", `The same rule is there as '${twin.id}', which is ${twin.state}.`);
+        const folder = `${this.config.paths.standards}/${card.id}`, text = cardText(card);
+        if (standards.some((entry) => sameText(entry.id, card.id)) || !await this.storage.createFolder(folder, [{ name: STANDARD, bytes: text }]))
+            throw new LibraryError("NAME_TAKEN", `There is already a rule called '${card.id}'.`);
+        await this.refreshIndex();
+        return { id: card.id, folder, state: "proposed", card, proposalHash: sha256(text), answer: null };
+    }
+    /** Writes what a person answered to a proposed rule. As with decisions, no tool leads here. */
+    async recordPersonStandard(id, choice) {
+        const entry = this.scan().standards.find((standard) => standard.id === id);
+        if (!entry)
+            throw new LibraryError("NOT_FOUND", `There is no rule '${id}'.`);
+        if (entry.state !== "proposed")
+            throw new LibraryError("ALREADY_DECIDED", `The rule '${id}' is ${entry.state}, not waiting for an answer.`);
+        if (entry.proposalHash !== choice.proposalHash)
+            throw new LibraryError("NOT_WHAT_WAS_SHOWN", "The rule in the library is not the one that was shown. Nothing was decided.");
+        const answer = this.parseCard(standardAnswerSchema, {
+            format: LIBRARY_FORMAT, kind: "standard_answer", id, proposalHash: entry.proposalHash, answer: choice.answer, replaces: entry.card.replaces, comment: choice.comment ?? null, answeredAt: this.now().toISOString(), signature: null,
+        });
+        if (!this.storage.createFile(`${entry.folder}/${ANSWER}`, cardText(answer)))
+            throw new LibraryError("ALREADY_DECIDED", `The rule '${id}' was answered meanwhile.`);
+        await this.refreshIndex();
+        return this.scan().standards.find((standard) => standard.id === id);
     }
     /** The decision is already on disk, so a copy that fails must not look like a decision that failed. */
     async tryToPublish(assetId, trial) {
@@ -295,13 +335,14 @@ export class ArtLibrary {
         return { checked: { versions: contents.items.reduce((total, item) => total + item.versions.length, 0), references: contents.references.length }, problems, repaired };
     }
     /** Summary that depends only on the cards: the same library always gives the same text. */
-    indexText({ items, references }) {
+    indexText({ items, references, standards }) {
         return cardText({
             format: LIBRARY_FORMAT, kind: "index", project: this.config.project,
             items: items.map((item) => ({
                 assetId: item.assetId, folder: item.folder, trial: item.trial, current: item.current?.version ?? null,
                 versions: item.versions.map(({ version, state, card, decision }) => ({ version, state, artHash: card?.artHash ?? null, decidedAt: decision?.decidedAt ?? null })),
             })),
+            standards: standards.map(({ id, state, card }) => ({ id, state, subject: card.subject, rule: card.rule, limit: card.limit })),
             references: references.map(({ id, folder, card }) => ({ id, folder, title: card.title, licenseConfirmed: card.licenseConfirmed, allowedUse: card.allowedUse })),
         });
     }
@@ -381,6 +422,36 @@ export class ArtLibrary {
         };
         visit("", false, 0);
         visit(trials, true, 0);
+        return found;
+    }
+    readStandards(problems) {
+        const found = [], replaced = new Set();
+        for (const id of this.storage.folders(this.config.paths.standards)) {
+            const folder = `${this.config.paths.standards}/${id}`;
+            try {
+                // Read first: a person let the old rule go, and damage to the new one does not bring it back.
+                const answer = this.card(standardAnswerSchema, `${folder}/${ANSWER}`)?.value ?? null;
+                if (answer?.id === id && answer.answer === "confirmed" && answer.replaces)
+                    replaced.add(answer.replaces);
+                const read = this.card(standardCardSchema, `${folder}/${STANDARD}`);
+                if (!read || read.value.id !== id) {
+                    problems.push({ code: "misplaced_card", path: folder, detail: read ? `The card is about '${read.value.id}'.` : `There is no ${STANDARD}.` });
+                    continue;
+                }
+                const copies = fs.readdirSync(this.storage.resolve(folder)).filter((name) => /^(standard|answer)/i.test(name) && name !== STANDARD && name !== ANSWER);
+                const wrong = copies.length ? `There is more than one card: ${copies.join(", ")}. Keep only the right one.`
+                    : answer && (answer.id !== id || answer.proposalHash !== read.hash) ? "The rule was changed after a person answered it." : null;
+                if (wrong)
+                    problems.push({ code: "altered_standard", path: folder, detail: wrong });
+                found.push({ id, folder, state: wrong ? "altered" : answer?.answer ?? "proposed", card: read.value, proposalHash: read.hash, answer });
+            }
+            catch (error) {
+                problems.push(this.problem(error, folder));
+            }
+        }
+        for (const entry of found)
+            if (entry.state === "confirmed" && replaced.has(entry.id))
+                entry.state = "superseded";
         return found;
     }
     versionNumbers(folder) {
