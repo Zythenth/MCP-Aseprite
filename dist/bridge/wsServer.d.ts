@@ -41,6 +41,7 @@ export declare class BridgeWebSocketServer {
     private readonly allowedRemoteIps;
     private readonly accessLimits;
     private readonly peerAccess;
+    private readonly peerIds;
     private readonly dispatcher;
     private readonly state;
     constructor(dispatcher: CommandDispatcher, state: BridgeState, options?: WsServerOptions);
@@ -60,6 +61,8 @@ export declare class BridgeWebSocketServer {
     private parseAuthentication;
     private parseEnvelope;
     private handlePeerRequest;
+    /** What the client had reserved in the editor is free for the others at once. */
+    private forgetPeer;
     private sendPeerResponse;
     private broadcastBridgeEvent;
     private broadcastPeerStatus;

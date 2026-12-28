@@ -32,7 +32,11 @@ async function captureCanvas(dispatcher, state, frameNumber, layerName) {
         image: decodeBridgeCanvas(result),
     };
 }
+/** Of silence. Each change renews it. */
+const STAGE_SECONDS = 120;
 export function registerLivePaintingTools(server, dispatcher, state, livePainting, others = () => ({ suspended: [] })) {
+    /** The reservation also ends by itself, so a failure here changes nothing for this tool. */
+    const release = async () => { await dispatcher.send("release_document", {}, 5_000).catch(() => undefined); };
     server.tool("start_live_painting", "Starts an observable live pixel-art process. It captures the initial canvas, then only one atomic Aseprite mutation is allowed per declared stage so each completed stage can be safely undone and reviewed.", {
         title: z.string().min(1).max(120),
         speed: speedSchema.optional().default("normal").describe("Display pacing hint: slow (900ms), normal (350ms), or fast (100ms) between completed stages"),
@@ -54,6 +58,8 @@ export function registerLivePaintingTools(server, dispatcher, state, livePaintin
                 stageOrder: params.stages,
                 initialSnapshot: initial,
             });
+            // The stage that was open in the process before this one will not be completed.
+            await release();
             const snapshot = livePainting.getReplayImages()[0];
             return {
                 content: [
@@ -73,10 +79,14 @@ export function registerLivePaintingTools(server, dispatcher, state, livePaintin
         comment: z.string().min(1).max(500).optional(),
     }, async (params) => {
         try {
+            // Until the stage ends, or this server does, nobody else changes the sprite.
+            await dispatcher.send("reserve_document", { seconds: STAGE_SECONDS, reason: `painting stage '${params.stage}'` }, 5_000);
             const stage = livePainting.beginStage({ name: params.stage, description: params.description, comment: params.comment });
             return textResult({ success: true, stage, recommendedDelayMs: livePainting.getSummary().recommendedDelayMs });
         }
         catch (error) {
+            if (!livePainting.getSummary()?.activeStage)
+                await release();
             return bridgeToolError(error);
         }
     });
@@ -87,6 +97,7 @@ export function registerLivePaintingTools(server, dispatcher, state, livePaintin
         try {
             const captured = await captureCanvas(dispatcher, state, params.frameNumber, params.layerName);
             const stage = livePainting.completeStage(captured);
+            await release();
             const snapshot = livePainting.getSnapshot(stage.snapshotId);
             if (!snapshot)
                 throw new Error("Live painting snapshot was not retained.");
@@ -103,7 +114,9 @@ export function registerLivePaintingTools(server, dispatcher, state, livePaintin
     });
     server.tool("pause_live_painting", "Pauses a live painting process. While paused, all Aseprite mutations are blocked until it is continued or cancelled.", {}, async () => {
         try {
-            return textResult({ success: true, livePainting: livePainting.pause() });
+            const summary = livePainting.pause();
+            await release();
+            return textResult({ success: true, livePainting: summary });
         }
         catch (error) {
             return bridgeToolError(error);
@@ -137,7 +150,9 @@ export function registerLivePaintingTools(server, dispatcher, state, livePaintin
         if (!params.confirm)
             return confirmationError("cancel_live_painting");
         try {
-            return textResult({ success: true, artworkRetained: true, livePainting: livePainting.cancel() });
+            const summary = livePainting.cancel();
+            await release();
+            return textResult({ success: true, artworkRetained: true, livePainting: summary });
         }
         catch (error) {
             return bridgeToolError(error);

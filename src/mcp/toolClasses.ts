@@ -97,5 +97,5 @@ const CHOOSES_DOCUMENT: ReadonlySet<string> = new Set(["new_sprite", "open_sprit
 /** Whether a tool changes or saves the sprite that the client has been working on. */
 export function toolNeedsDocument(name: string): boolean {
   const kind = toolClass(name);
-  return (kind !== "read" && kind !== "control" && !CHOOSES_DOCUMENT.has(name)) || name === "undo_live_painting_stage";
+  return (kind !== "read" && kind !== "control" && !CHOOSES_DOCUMENT.has(name)) || name === "undo_live_painting_stage" || name === "begin_live_painting_stage";
 }

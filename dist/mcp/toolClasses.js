@@ -85,6 +85,6 @@ const CHOOSES_DOCUMENT = new Set(["new_sprite", "open_sprite", "select_document"
 /** Whether a tool changes or saves the sprite that the client has been working on. */
 export function toolNeedsDocument(name) {
     const kind = toolClass(name);
-    return (kind !== "read" && kind !== "control" && !CHOOSES_DOCUMENT.has(name)) || name === "undo_live_painting_stage";
+    return (kind !== "read" && kind !== "control" && !CHOOSES_DOCUMENT.has(name)) || name === "undo_live_painting_stage" || name === "begin_live_painting_stage";
 }
 //# sourceMappingURL=toolClasses.js.map

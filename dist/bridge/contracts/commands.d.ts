@@ -104,6 +104,9 @@ export declare const COMMAND_CONTRACTS: {
     create_tag: CommandContract;
     update_tag: CommandContract;
     delete_tag: CommandContract;
+    run_together: CommandContract;
+    reserve_document: CommandContract;
+    release_document: CommandContract;
     save_sprite_copy: CommandContract;
     mark_sprite_saved: CommandContract;
     export_png: CommandContract;
@@ -113,6 +116,7 @@ export declare const COMMAND_CONTRACTS: {
     show_human_approval: CommandContract;
 };
 export type CommandName = keyof typeof COMMAND_CONTRACTS;
+export declare function canBeStep(name: string): boolean;
 /** Commands that must say which sprite, and which revision of it, they were written for. */
 export declare function needsDocument(name: string, params?: Record<string, unknown>): boolean;
 /** Commands that a read-only connection may send. A GIF without a path is made in memory. */

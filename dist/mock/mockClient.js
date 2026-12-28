@@ -179,13 +179,18 @@ export class MockClient {
             logger.error(`[MockClient] Received invalid JSON message: ${e.message}`);
             return;
         }
+        const { event, data } = msg;
+        if (event === "client_left") {
+            this.engine.clientLeft(data.client);
+            return;
+        }
         if (!msg.id || !msg.command) {
             logger.warn("[MockClient] Received envelope missing id or command", msg);
             return;
         }
         let response;
         try {
-            this.engine.requireDocument(msg.command, msg.params ?? {}, msg.document);
+            this.engine.requireDocument(msg.command, msg.params ?? {}, msg.document, msg.client);
             const result = this.engine.runFor(msg.command, msg.params ?? {}, msg.document);
             response = {
                 id: msg.id,

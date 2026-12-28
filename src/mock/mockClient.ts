@@ -207,6 +207,11 @@ export class MockClient {
       return;
     }
 
+    const { event, data } = msg as { event?: string; data?: { client: string } };
+    if (event === "client_left") {
+      this.engine.clientLeft(data!.client);
+      return;
+    }
     if (!msg.id || !msg.command) {
       logger.warn("[MockClient] Received envelope missing id or command", msg);
       return;
@@ -214,7 +219,7 @@ export class MockClient {
 
     let response: BridgeResponseMessage;
     try {
-      this.engine.requireDocument(msg.command, msg.params ?? {}, msg.document);
+      this.engine.requireDocument(msg.command, msg.params ?? {}, msg.document, msg.client);
       const result = this.engine.runFor(msg.command, msg.params ?? {}, msg.document);
       response = {
         id: msg.id,

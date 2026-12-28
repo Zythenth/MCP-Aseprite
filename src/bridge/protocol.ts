@@ -32,6 +32,7 @@ export enum BridgeErrorCode {
   DOCUMENT_NOT_ACTIVE = "DOCUMENT_NOT_ACTIVE",
   DOCUMENT_CLOSED = "DOCUMENT_CLOSED",
   REVISION_CHANGED = "REVISION_CHANGED",
+  DOCUMENT_RESERVED = "DOCUMENT_RESERVED",
   AMBIGUOUS_LAYER = "AMBIGUOUS_LAYER",
   READ_ONLY = "READ_ONLY",
   PATH_NOT_ALLOWED = "PATH_NOT_ALLOWED",
@@ -56,6 +57,8 @@ export interface BridgeRequestMessage {
   timeoutMs?: number;
   /** Added by the daemon, never by a client: the bridge checks the same rules again. */
   access?: { readOnly: boolean; folders: string[] };
+  /** Who asks. Added by the daemon, never by a client. */
+  client?: string;
   /** Commands that change something are refused without it. See needsDocument. */
   document?: BridgeDocumentRef;
 }

@@ -148,6 +148,39 @@ export const SCENARIOS: Scenario[] = [
     ],
   },
   {
+    name: "tags around new frames",
+    steps: [
+      canvas(), s("create_frame"), s("create_frame"), s("create_frame"), s("set_pixel", { x: 1, y: 1, color: RED, frameNumber: 2 }), s("set_cel_opacity", { frameNumber: 2, opacity: 77 }),
+      s("create_tag", { name: "a", fromFrame: 1, toFrame: 2 }), s("create_tag", { name: "b", fromFrame: 3, toFrame: 4 }), s("create_tag", { name: "all", fromFrame: 1, toFrame: 4 }),
+      s("create_frame", { afterFrame: 2 }), s("list_tags"), s("create_frame", { afterFrame: 3, keepTags: true, copyFrom: 2 }), s("list_tags"), s("get_cel", { frameNumber: 4 }),
+      s("create_frame", { keepTags: true, copyFrom: 4, duration: 70 }), s("list_tags"), s("create_frame"), s("list_tags"), s("create_frame", { copyFrom: 99 }), s("create_frame", { copyFrom: 2, mirror: true }), s("get_pixel_grid"), s("inspect_animation"), s("undo"),
+      s("undo"), s("undo"), s("list_tags"),
+    ],
+  },
+  {
+    name: "several commands as one",
+    steps: [
+      canvas(), s("set_pixel", { x: 0, y: 0, color: RED }),
+      s("run_together", { label: "test", steps: [
+        { command: "create_frame", params: { copyFrom: 1 } }, { command: "create_layer", params: { name: "Top" } },
+        { command: "set_pixel", params: { layerName: "Top", frameNumber: 2, x: 3, y: 3, color: RED } }, { command: "create_tag", params: { name: "t", fromFrame: 1, toFrame: 2 } },
+      ] }, ["results"]),
+      s("inspect_animation"), s("get_pixel_grid", { layerName: "Top", frameNumber: 2 }), s("get_changes_since", { documentId: "@SPRITE@", sinceRevision: 2 }), s("undo"), s("inspect_animation"), s("redo"), s("inspect_animation"),
+      s("run_together", { label: "fails", steps: [{ command: "create_frame", params: {} }, { command: "set_pixel", params: { x: 5, y: 5, color: RED } }, { command: "set_pixel", params: { layerName: "missing", x: 0, y: 0, color: RED } }] }),
+      s("inspect_animation"), s("get_pixel_grid"), s("undo"), s("inspect_animation"),
+      s("run_together", { label: "no", steps: [{ command: "undo", params: {} }] }), s("run_together", { label: "no", steps: [{ command: "save_sprite_copy", params: { filePath: "@DIR@/no.aseprite" } }] }),
+      s("run_together", { label: "no", steps: [] }), s("run_together", { label: "no", steps: [{ command: "create_layer", params: { colour: 1 } }] }),
+      s("reserve_document", { seconds: 5, reason: "test" }), s("set_pixel", { x: 1, y: 0, color: RED }), s("release_document"), s("release_document"), s("reserve_document", { seconds: 0, reason: "test" }),
+    ],
+  },
+  {
+    name: "the user while several commands run",
+    steps: [
+      canvas(), s("create_frame"), s("create_layer", { name: "Top" }), s("select_frame", { frameNumber: 2 }), s("select_layer", { name: "Top" }),
+      s("run_together", { label: "test", steps: [{ command: "create_frame", params: { afterFrame: 1 } }, { command: "create_frame", params: { afterFrame: 3 } }, { command: "create_layer", params: { name: "New" } }] }, ["results"]), s("aseprite_status"),
+    ],
+  },
+  {
     name: "merging layers",
     steps: [
       canvas(), s("set_pixel", { x: 0, y: 0, color: RED }), s("create_layer", { name: "Top" }), s("set_pixel", { layerName: "Top", x: 1, y: 1, color: GREEN }),

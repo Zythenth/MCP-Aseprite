@@ -31,7 +31,7 @@ export class CommandDispatcher extends EventEmitter {
         const rnd = Math.random().toString(36).substring(2, 7);
         return `req_${ts}_${count}_${rnd}`;
     }
-    async send(command, params = {}, timeoutMs = DEFAULT_COMMAND_TIMEOUT_MS, { access, document } = {}) {
+    async send(command, params = {}, timeoutMs = DEFAULT_COMMAND_TIMEOUT_MS, { access, document, client } = {}) {
         if (!this.isConnected()) {
             throw new BridgeError("Aseprite is not connected via WebSocket bridge. Please start the bridge script in Aseprite.", BridgeErrorCode.DISCONNECTED);
         }
@@ -44,7 +44,7 @@ export class CommandDispatcher extends EventEmitter {
             throw new BridgeError(`Maximum pending bridge requests reached (${this.maxPendingCommands})`, BridgeErrorCode.INVALID_PARAMS, { pendingCount: this.pending.size, maxPending: this.maxPendingCommands });
         }
         const id = this.generateId();
-        const requestMessage = { id, command, params, timeoutMs, access, document };
+        const requestMessage = { id, command, params, timeoutMs, access, document, client };
         const serialized = JSON.stringify(requestMessage);
         const payloadBytes = Buffer.byteLength(serialized, "utf-8");
         if (payloadBytes > this.maxPayloadBytes) {
@@ -76,6 +76,11 @@ export class CommandDispatcher extends EventEmitter {
                 }
             });
         });
+    }
+    /** Tells the editor something that needs no answer. */
+    notify(event, data) {
+        if (this.isConnected())
+            this.activeSocket.send(JSON.stringify({ event, data }));
     }
     handleIncomingMessage(raw) {
         let parsed;

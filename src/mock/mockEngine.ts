@@ -1,7 +1,7 @@
 // src/mock/mockEngine.ts
 import fs from "node:fs";
 import { PNG } from "pngjs";
-import { contractOf, needsDocument } from "../bridge/contracts/commands.js";
+import { canBeStep, contractOf, needsDocument } from "../bridge/contracts/commands.js";
 import { randomUUID } from "node:crypto";
 import type { AsepriteStatusResult, BridgeDocumentRef } from "../bridge/protocol.js";
 import {
@@ -11,7 +11,7 @@ import {
   MAX_ANIMATION_BATCH_FRAMES,
   MAX_ANIMATION_BATCH_PAYLOAD_BYTES,
 } from "../config.js";
-import { HEX_COLOR } from "../bridge/contracts/validate.js";
+import { HEX_COLOR, checkCommandParams } from "../bridge/contracts/validate.js";
 import { writeMockFile, type MockFile } from "./mockFiles.js";
 
 export const MAX_CHANGE_JOURNAL_ENTRIES = 128;
@@ -251,6 +251,8 @@ export class MockAsepriteEngine {
   /** Colors that the running command could not write as asked, in the color mode of the sprite. */
   private approximatedColors = new Map<number, { requested: string; used: string; index?: number }>();
   private snapshotBefore: MockDocumentSnapshot | null = null;
+  private client = "daemon";
+  private reservation: { client: string; reason: string; until: number } | null = null;
   private savedDocuments = new Map<string, MockDocumentSnapshot>();
 
   constructor(width = 32, height = 32) {
@@ -570,6 +572,13 @@ export class MockAsepriteEngine {
     return pixels;
   }
 
+  private mirrored({ bounds, pixels }: MockCel): Pick<MockCel, "bounds" | "pixels"> {
+    return {
+      bounds: { ...bounds, x: this.width - bounds.x - bounds.width },
+      pixels: pixels.map((_, index) => pixels[index - 2 * (index % bounds.width) + bounds.width - 1]),
+    };
+  }
+
   private keepSavedCopy(file: string): void {
     const saved = this.takeSnapshot();
     for (const cel of saved.cels.values()) cel.pixels = new Uint32Array(cel.pixels);
@@ -737,6 +746,11 @@ export class MockAsepriteEngine {
     return this.layers.some((other) => other !== layer && other.name === layer.name);
   }
 
+  /** In the order of the editor: by the first frame, and the longer ones first. */
+  private listTags(): object[] {
+    return [...this.tags].sort((left, right) => left.from - right.from || right.to - left.to).map(({ data: _data, ...tag }) => tag);
+  }
+
   private describeNewLayer(layer: MockLayer): { layerId: string; warnings?: string[] } {
     const warning = `Another layer is also named '${layer.name}'. Refer to each one by its layerId.`;
     return { layerId: this.idOf(layer), ...(this.sharesName(layer) ? { warnings: [warning] } : {}) };
@@ -840,14 +854,24 @@ export class MockAsepriteEngine {
     };
   }
 
+  public clientLeft(client: string): void {
+    if (this.reservation?.client === client) this.reservation = null;
+  }
+
   /** The same refusals that the bridge gives before running a command that comes from a server. */
-  public requireDocument(command: string, params: Record<string, any>, wanted?: BridgeDocumentRef): void {
+  public requireDocument(command: string, params: Record<string, any>, wanted?: BridgeDocumentRef, client = "daemon"): void {
+    this.client = client;
     if (!wanted) {
       if (needsDocument(command, params)) throw this.refusal("DOCUMENT_REQUIRED", `'${command}' must say which sprite it is for. Read the active sprite first.`);
       return;
     }
     if (!this.hasActiveSprite || wanted.id !== this.documentId) {
       throw this.refusal("DOCUMENT_CLOSED", "Nothing was done: the sprite that this was for is not open any more.");
+    }
+    if (this.reservation && Date.now() >= this.reservation.until) this.reservation = null;
+    if (this.reservation && this.reservation.client !== client && needsDocument(command, params)) {
+      const left = Math.ceil((this.reservation.until - Date.now()) / 1000);
+      throw this.refusal("DOCUMENT_RESERVED", `Nothing was done: another conversation is working on this sprite (${this.reservation.reason}). Wait for it, and try again in up to ${left} seconds. Reading still works.`);
     }
     if (wanted.revision !== undefined && wanted.revision !== this.revision) {
       throw this.refusal("REVISION_CHANGED", `Nothing was done: the sprite is at revision ${this.revision}, and this was for revision ${wanted.revision}. Someone changed it. Read it again and decide with what it shows now.`);
@@ -1735,6 +1759,47 @@ export class MockAsepriteEngine {
         };
       }
 
+      // Several commands as one, and one writer at a time
+      case "run_together": {
+        const steps: Array<{ command: string; params?: Record<string, any> }> = params.steps;
+        if (steps.length < 1 || steps.length > 4096) throw new Error("Give between 1 and 4096 steps.");
+        for (const [index, step] of steps.entries()) {
+          const problems = canBeStep(step?.command) ? checkCommandParams(step.command, step.params ?? {}) : ["it is not a command that can be done together with others"];
+          if (problems.length > 0) throw this.refusal("INVALID_PARAMS", `Step ${index + 1}: ${problems.join("; ")}.`);
+        }
+        const { revision, snapshotBefore, undoStack, redoStack, changeJournal } = this;
+        const saved = { undoStack: [...undoStack], redoStack: [...redoStack], changeJournal: [...changeJournal] };
+        try {
+          let { activeFrameNumber: frame } = this;
+          const layer = this.layers.find((item) => item.index === this.activeLayerIndex);
+          const results = steps.map((step) => {
+            const result = this.executeCommand(step.command, step.params ?? {});
+            if ((result.createdFrameNumber ?? result.newFrameNumber) <= frame) frame++;
+            return result;
+          });
+          Object.assign(this, saved, { revision });
+          const result = this.finishMutation(params, { results }, { x: 0, y: 0, width: this.width, height: this.height }, "animation", undefined, true);
+          this.activeFrameNumber = Math.min(frame, this.frames.length);
+          if (layer && this.layers.includes(layer)) this.activeLayerIndex = layer.index;
+          return result;
+        } catch (error) {
+          this.restoreSnapshot(snapshotBefore!);
+          Object.assign(this, saved, { revision });
+          throw error;
+        }
+      }
+
+      case "reserve_document":
+        if (params.seconds < 1 || params.seconds > 600) throw new Error("seconds must be between 1 and 600.");
+        this.reservation = { client: this.client, reason: params.reason, until: Date.now() + params.seconds * 1000 };
+        return { success: true, reason: params.reason, seconds: params.seconds };
+
+      case "release_document": {
+        const released = this.reservation !== null;
+        this.reservation = null;
+        return { success: true, released };
+      }
+
       // Layer tools
       case "list_layers":
         return {
@@ -2557,7 +2622,7 @@ export class MockAsepriteEngine {
           height: this.height,
           colorMode: this.colorMode,
           frames,
-          tags: this.tags.map(({ data: _data, ...tag }) => tag),
+          tags: this.listTags(),
           layers,
           totalLayers: this.layers.length,
           totalCels: this.cels.size,
@@ -2584,6 +2649,7 @@ export class MockAsepriteEngine {
             throw new Error(`Invalid afterFrame: ${params.afterFrame}`);
           }
         }
+        if (params.copyFrom !== undefined) this.resolveTargetFrame(params.copyFrom);
         const targetPos = params.afterFrame ? params.afterFrame + 1 : this.frames.length + 1;
         const durMs = params.duration ?? 100;
         const dur = durMs / 1000;
@@ -2606,6 +2672,16 @@ export class MockAsepriteEngine {
           this.frames.push(newFrame);
         }
 
+        const source = params.copyFrom >= targetPos ? params.copyFrom + 1 : params.copyFrom;
+        for (const cel of [...this.cels.values()].filter((item) => item.frameNumber === source)) {
+          this.cels.set(`${cel.layerIndex}:${targetPos}`, {
+            ...structuredCopy(cel), frameNumber: targetPos, pixels: new Uint32Array(cel.pixels), imageId: randomUUID(), ...(params.mirror ? this.mirrored(cel) : {}),
+          });
+        }
+        for (const tag of this.tags) {
+          if (tag.from >= targetPos) tag.from++;
+          if (tag.to >= targetPos || (tag.to === targetPos - 1 && !params.keepTags)) tag.to++;
+        }
         this.activeFrameNumber = targetPos;
 
         return this.finishMutation(params, {
@@ -2789,7 +2865,7 @@ export class MockAsepriteEngine {
         if (from > to) {
           throw new Error("fromFrame must be <= toFrame");
         }
-        const normalizedColor = params.color ? rgbaToHex(hexToRgba(params.color)) : undefined;
+        const normalizedColor = rgbaToHex(hexToRgba(params.color ?? "#000000FF"));
         const direction = params.direction ?? "forward";
         if (!["forward", "reverse", "pingpong", "pingpong_reverse"].includes(direction)) {
           throw new Error(`Invalid tag direction: ${direction}`);
@@ -2811,7 +2887,7 @@ export class MockAsepriteEngine {
 
       case "list_tags":
         return {
-          tags: this.tags.map(({ data: _data, ...tag }) => tag),
+          tags: this.listTags(),
         };
 
       case "update_tag": {

@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { layerName, layerIndex } from "../parameters.js";
 import { buildClusterTween, buildSmearFrame } from "../../image/pixelMotion.js";
-import { bridgeToolError } from "./common.js";
+import { bridgeToolError, changedPixels, runTogether } from "./common.js";
 const MAX_GENERATED_FRAMES = 16;
 const MAX_GENERATED_PIXELS = 100_000;
 function selectors(params) {
@@ -31,30 +31,13 @@ async function loadKeyGrid(dispatcher, frameNumber, layer) {
     const result = await dispatcher.send("get_pixel_grid", { frameNumber: frameNumber, format: "hex", ...selectors(layer) }, 10_000);
     return validateGrid(result);
 }
-function toPixels(grid) {
-    return grid.flatMap((row, y) => row.map((color, x) => ({ x, y, color })));
-}
-async function insertDuplicatedFrame(dispatcher, sourceFrame, insertAt, durationMs) {
-    const duplicate = await dispatcher.send("duplicate_frame", { frameNumber: sourceFrame }, 10_000);
-    const duplicatedFrame = typeof duplicate.newFrameNumber === "number"
-        ? duplicate.newFrameNumber
-        : typeof duplicate.newFrame === "number"
-            ? duplicate.newFrame
-            : undefined;
-    if (!duplicatedFrame || !Number.isInteger(duplicatedFrame) || duplicatedFrame < 1) {
-        throw new Error("Aseprite did not return the position of the duplicated frame.");
-    }
-    if (duplicatedFrame !== insertAt) {
-        await dispatcher.send("move_frame", { fromFrame: duplicatedFrame, toFrame: insertAt }, 15_000);
-    }
-    await dispatcher.send("set_frame_duration", { frameNumber: insertAt, durationMs }, 10_000);
-}
-async function writeGeneratedGrid(dispatcher, frameNumber, layer, grid) {
-    await dispatcher.send("set_pixels", {
-        frameNumber,
-        pixels: toPixels(grid),
-        ...selectors(layer),
-    }, 30_000);
+/** Steps that make the frame `frameNumber`: a copy of `sourceFrame`, which has `source`, with the pixels of `grid`. */
+function insertFrame(source, sourceFrame, frameNumber, durationMs, layer, grid) {
+    const pixels = changedPixels(source, grid);
+    return [
+        { command: "create_frame", params: { afterFrame: frameNumber - 1, duration: durationMs, copyFrom: sourceFrame, keepTags: true } },
+        ...(pixels.length === 0 ? [] : [{ command: "set_pixels", params: { frameNumber, pixels, ...selectors(layer) } }]),
+    ];
 }
 export function registerPixelMotionTools(server, dispatcher, state) {
     const layerSchema = {
@@ -75,14 +58,15 @@ export function registerPixelMotionTools(server, dispatcher, state) {
             const layer = selectors(params);
             const source = await loadKeyGrid(dispatcher, params.fromFrame, layer);
             const target = await loadKeyGrid(dispatcher, params.toFrame, layer);
+            const steps = [];
             const generated = [];
             for (let index = 1; index <= params.inBetweenFrames; index += 1) {
                 const frameNumber = params.fromFrame + index;
                 const tween = buildClusterTween(source, target, index / (params.inBetweenFrames + 1), params.easing);
-                await insertDuplicatedFrame(dispatcher, params.fromFrame, frameNumber, params.durationMs);
-                await writeGeneratedGrid(dispatcher, frameNumber, layer, tween.grid);
+                steps.push(...insertFrame(source, params.fromFrame, frameNumber, params.durationMs, layer, tween.grid));
                 generated.push({ frameNumber, movedClusters: tween.movedClusters, unmatchedClusters: tween.unmatchedClusters });
             }
+            await runTogether(dispatcher, "tween", steps);
             return { content: [{ type: "text", text: JSON.stringify({
                             success: true,
                             generatedFrames: generated,
@@ -112,8 +96,7 @@ export function registerPixelMotionTools(server, dispatcher, state) {
             const target = await loadKeyGrid(dispatcher, params.toFrame, layer);
             const smear = buildSmearFrame(source, target, params.stretch);
             const frameNumber = params.fromFrame + 1;
-            await insertDuplicatedFrame(dispatcher, params.fromFrame, frameNumber, params.durationMs);
-            await writeGeneratedGrid(dispatcher, frameNumber, layer, smear.grid);
+            await runTogether(dispatcher, "smear frame", insertFrame(source, params.fromFrame, frameNumber, params.durationMs, layer, smear.grid));
             return { content: [{ type: "text", text: JSON.stringify({
                             success: true,
                             frameNumber,

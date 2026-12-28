@@ -167,7 +167,8 @@ export const COMMAND_CONTRACTS = {
     }),
     list_frames: command("read", {}, { frames: "array!" }),
     select_frame: command("context", { frameNumber: "int!" }, { success: "bool!", activeFrame: "int!" }),
-    create_frame: command("structure", { afterFrame: "int", duration: "int", ...preview }, {
+    // `copyFrom` copies the cels of a frame, by the number it had before. `keepTags` leaves out the new frame of a tag that ended right before it.
+    create_frame: command("structure", { afterFrame: "int", duration: "int", copyFrom: "int", mirror: "bool", keepTags: "bool", ...preview }, {
         ...edited, frameNumber: "int!", createdFrameNumber: "int!", totalFrames: "int!", durationMs: "int!",
     }),
     duplicate_frame: command("structure", { frameNumber: "int!", ...preview }, { ...edited, copiedFrom: "int!", newFrameNumber: "int!", totalFrames: "int!" }),
@@ -188,6 +189,12 @@ export const COMMAND_CONTRACTS = {
         direction: "enum:forward,reverse,pingpong,pingpong_reverse", repeats: "int", ...preview,
     }, { success: "bool!", changed: "bool!", tag: "string!", fromFrame: "int!", toFrame: "int!", repeats: "int!", bounds: "rect", preview: "object" }),
     delete_tag: command("structure", { name: "string!", confirm: "bool!", ...preview }, { ...edited, tag: "string!", deleted: "bool!", metadata: "object!" }),
+    // --- Several commands as one, and one writer at a time
+    // Every step is done, or none is. It counts as one change and as one step of undo.
+    run_together: command("composite", { label: "string!", steps: "array!" }, { ...edited, results: "array!" }),
+    // While it lasts, the changes of other clients to the sprite are refused. Each change of the owner renews it.
+    reserve_document: command("context", { seconds: "int!", reason: "string!" }, { success: "bool!", reason: "string!", seconds: "int!" }),
+    release_document: command("context", {}, { success: "bool!", released: "bool!" }),
     // --- Files and dialogs
     // The server gives a temporary path, checks the copy, replaces the file and then marks the sprite as saved.
     save_sprite_copy: command("file", { filePath: "path:write!", expectedFilePath: "string" }, {
@@ -217,6 +224,12 @@ export const COMMAND_CONTRACTS = {
         decision: "enum:approved,changes_requested,rejected!", feedback: "string!", frameNumber: "int!", previewShown: "bool!",
     }),
 };
+/** Kinds of command that may be a step of run_together. */
+const STEPS = new Set(["paint", "fill", "composite", "structure"]);
+export function canBeStep(name) {
+    const access = contractOf(name)?.access;
+    return access !== undefined && STEPS.has(access) && name !== "run_together";
+}
 /** Looking around needs these, and none of them changes a sprite or a file. */
 const NAVIGATION = new Set(["open_sprite", "select_document", "select_layer", "select_frame"]);
 /** These choose a sprite, or name the one they are for in their own parameters. */

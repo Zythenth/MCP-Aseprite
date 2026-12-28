@@ -4,9 +4,9 @@ import { buildClusterTween } from "../../image/pixelMotion.js";
 import { analyzeAnimationTemporalPure } from "../../image/temporalAnalysis.js";
 import { resolveAnimationPlayback } from "../animationSelection.js";
 import { buildDirectionalActionPlan, directionsFor, evaluateMirrorability } from "../directionalActions.js";
-import { bridgeToolError } from "./common.js";
+import { bridgeToolError, changedPixels, runTogether } from "./common.js";
 const MAX_TIMELINE_FRAMES = 128;
-const MAX_MIRROR_PIXELS_PER_LAYER = 100_000;
+const MAX_POSE_PIXELS_PER_LAYER = 100_000;
 const actionSchema = z.enum(["walk", "run", "idle", "attack", "hit", "death", "dash", "cast", "interaction"]);
 const actionInputSchema = {
     action: actionSchema,
@@ -70,8 +70,17 @@ function validatePixelGrid(result, width, height, layerName) {
     }
     return candidate.grid;
 }
-function gridPixels(grid) {
-    return grid.flatMap((row, y) => row.map((color, x) => ({ x, y, color })));
+function newFrame(frameNumber, duration, copyFrom, mirror = false) {
+    return { command: "create_frame", params: { afterFrame: frameNumber - 1, duration, copyFrom, keepTags: true, ...(mirror ? { mirror } : {}) } };
+}
+/** For a frame that is a copy of the one with `source`. */
+function paintFrame(frameNumber, layerId, source, grid) {
+    const pixels = changedPixels(source, grid);
+    return pixels.length === 0 ? [] : [{ command: "set_pixels", params: { frameNumber, layerName: layerId, pixels } }];
+}
+function newTag(plan, name, frames) {
+    const repeats = ["walk", "run", "idle"].includes(plan.action) ? 0 : 1;
+    return { command: "create_tag", params: { name, fromFrame: frames[0], toFrame: frames.at(-1), direction: "forward", repeats } };
 }
 function keyPoseOutputIndices(keyPoseCount, frameCount) {
     if (keyPoseCount > frameCount)
@@ -145,26 +154,6 @@ function evaluateArmSwing(swing) {
                 : "Both hands moved in the same direction on every measurable step.",
     };
 }
-async function rollbackTimelineCreation(dispatcher, createdTagNames, createdFrameNumbers) {
-    const failures = [];
-    for (const name of [...createdTagNames].reverse()) {
-        try {
-            await dispatcher.send("delete_tag", { name, confirm: true }, 10_000);
-        }
-        catch (error) {
-            failures.push(`tag '${name}': ${error instanceof Error ? error.message : String(error)}`);
-        }
-    }
-    for (const frameNumber of [...createdFrameNumbers].reverse()) {
-        try {
-            await dispatcher.send("delete_frame", { frameNumber, confirm: true }, 10_000);
-        }
-        catch (error) {
-            failures.push(`frame ${frameNumber}: ${error instanceof Error ? error.message : String(error)}`);
-        }
-    }
-    return failures;
-}
 export function registerDirectionalActionTools(server, dispatcher, state) {
     server.tool("plan_directional_animation", "Builds a directional pixel-art action plan for walk, run, idle, attack, hit, death, dash, cast, or interaction. It produces per-direction tags, pose choreography, timing, events for engine export, and explicit QA checks; it never invents or paints character pixels.", actionInputSchema, async (args) => {
         try {
@@ -175,8 +164,6 @@ export function registerDirectionalActionTools(server, dispatcher, state) {
         }
     });
     server.tool("create_directional_animation_timeline", "Creates a complete 4- or 8-direction timeline by duplicating a supplied pose-base frame, applying the requested timing, and creating one tag per direction. The copied frames are deliberate editable pose slots: draw the action poses before QA; the tool does not pretend an unchanged pose is a finished walk, run, or attack.", { ...actionInputSchema, sourceFrame: z.number().int().positive() }, async (args) => {
-        const createdTagNames = [];
-        const createdFrameNumbers = [];
         try {
             const plan = planFromArgs(args);
             const totalFrames = plan.tags.length * plan.framesPerDirection;
@@ -189,22 +176,14 @@ export function registerDirectionalActionTools(server, dispatcher, state) {
             if (conflicts.length)
                 throw new Error(`Refusing to overwrite existing tag '${conflicts[0].name}'. Choose another tagPrefix.`);
             const createdTags = [];
-            let sourceFrameToCopy = args.sourceFrame;
+            // At the end, so that no frame or tag of the sprite changes place.
+            let last = before.frames.length;
+            const steps = [];
             for (const tag of plan.tags) {
-                const frames = [];
-                for (let index = 0; index < plan.framesPerDirection; index += 1) {
-                    const duplicate = await dispatcher.send("duplicate_frame", { frameNumber: sourceFrameToCopy }, 10_000);
-                    const frameNumber = duplicate.newFrameNumber ?? duplicate.newFrame;
-                    if (typeof frameNumber !== "number" || !Number.isInteger(frameNumber) || frameNumber < 1)
-                        throw new Error("Aseprite did not return a newly duplicated frame number.");
-                    createdFrameNumbers.push(frameNumber);
-                    await dispatcher.send("set_frame_duration", { frameNumber, durationMs: plan.frameDurationMs }, 10_000);
-                    frames.push(frameNumber);
-                    if (frameNumber === sourceFrameToCopy)
-                        sourceFrameToCopy += 1;
-                }
-                await dispatcher.send("create_tag", { name: tag.name, fromFrame: frames[0], toFrame: frames.at(-1), direction: "forward", repeats: plan.action === "walk" || plan.action === "run" || plan.action === "idle" ? 0 : 1 }, 10_000);
-                createdTagNames.push(tag.name);
+                const frames = Array.from({ length: plan.framesPerDirection }, () => ++last);
+                for (const frameNumber of frames)
+                    steps.push(newFrame(frameNumber, plan.frameDurationMs, args.sourceFrame));
+                steps.push(newTag(plan, tag.name, frames));
                 createdTags.push({
                     direction: tag.direction,
                     name: tag.name,
@@ -213,6 +192,7 @@ export function registerDirectionalActionTools(server, dispatcher, state) {
                     events: plan.events.map((event) => ({ ...event, frameNumber: frames[event.frameOffset] })),
                 });
             }
+            await runTogether(dispatcher, "directional timeline", steps);
             const after = await inspect(dispatcher);
             const missing = tagNamesMissing(after, createdTags.map((tag) => tag.name));
             if (missing.length)
@@ -230,19 +210,10 @@ export function registerDirectionalActionTools(server, dispatcher, state) {
                         }, null, 2) }] };
         }
         catch (error) {
-            if (!createdTagNames.length && !createdFrameNumbers.length)
-                return bridgeToolError(error);
-            const cleanupFailures = await rollbackTimelineCreation(dispatcher, createdTagNames, createdFrameNumbers);
-            const originalMessage = error instanceof Error ? error.message : String(error);
-            const cleanupMessage = cleanupFailures.length
-                ? `Cleanup could not remove ${cleanupFailures.join("; ")}.`
-                : "All timeline frames and tags created by this failed request were removed.";
-            return bridgeToolError(new Error(`Directional timeline creation failed: ${originalMessage} ${cleanupMessage}`));
+            return bridgeToolError(error);
         }
     });
     server.tool("generate_directional_animation_from_key_poses", "Generates an editable 4- or 8-direction action cycle from two or more artist-drawn key poses per direction. It creates independent output frames, uses crisp same-color cluster interpolation only between supplied poses, applies timing and tags, and returns engine events. It never claims that interpolation replaces visual pose review.", { ...actionInputSchema, keyPoses: z.array(keyPoseSchema).min(4).max(8) }, async (args) => {
-        const createdTagNames = [];
-        const createdFrameNumbers = [];
         try {
             const plan = planFromArgs(args);
             const totalFrames = plan.tags.length * plan.framesPerDirection;
@@ -277,8 +248,8 @@ export function registerDirectionalActionTools(server, dispatcher, state) {
                         throw new Error(`Key pose frame ${frameNumber} for direction '${direction}' does not exist in the active sprite.`);
                 }
             }
-            if (before.width * before.height > MAX_MIRROR_PIXELS_PER_LAYER) {
-                throw new Error(`Key-pose generation is limited to ${MAX_MIRROR_PIXELS_PER_LAYER.toLocaleString()} pixels per image layer.`);
+            if (before.width * before.height > MAX_POSE_PIXELS_PER_LAYER) {
+                throw new Error(`Key-pose generation is limited to ${MAX_POSE_PIXELS_PER_LAYER.toLocaleString()} pixels per image layer.`);
             }
             const layerNames = imageLayerNames(before.layers);
             if (layerNames.size === 0)
@@ -295,27 +266,12 @@ export function registerDirectionalActionTools(server, dispatcher, state) {
                 }));
                 sourceGrids.set(direction, grids);
             }
-            const lastExistingFrame = before.frames.at(-1)?.frameNumber;
-            if (typeof lastExistingFrame !== "number" || !Number.isInteger(lastExistingFrame) || lastExistingFrame < 1) {
-                throw new Error("The active sprite has no frame available after the supplied key poses.");
-            }
-            let insertAfterFrame = lastExistingFrame;
+            let last = before.frames.length;
+            const steps = [];
             const generatedTags = [];
             const outputByDirection = new Map();
             for (const tag of plan.tags) {
-                const frames = [];
-                for (let index = 0; index < plan.framesPerDirection; index += 1) {
-                    const created = await dispatcher.send("create_frame", {
-                        afterFrame: insertAfterFrame,
-                        duration: plan.frameDurationMs,
-                    }, 10_000);
-                    const returnedFrameNumber = created.createdFrameNumber ?? created.frameNumber;
-                    if (typeof returnedFrameNumber !== "number" || !Number.isInteger(returnedFrameNumber) || returnedFrameNumber < 1)
-                        throw new Error("Aseprite did not return a generated frame number.");
-                    frames.push(returnedFrameNumber);
-                    createdFrameNumbers.push(returnedFrameNumber);
-                    insertAfterFrame = returnedFrameNumber;
-                }
+                const frames = Array.from({ length: plan.framesPerDirection }, () => ++last);
                 outputByDirection.set(tag.direction, frames);
             }
             const generatedInBetweens = [];
@@ -330,16 +286,13 @@ export function registerDirectionalActionTools(server, dispatcher, state) {
                     const progress = exactKeyIndex >= 0 ? 0 : (outputIndex - keyPositions[leftKeyIndex]) / (keyPositions[rightKeyIndex] - keyPositions[leftKeyIndex]);
                     let movedClusters = 0;
                     let unmatchedClusters = 0;
-                    for (const layerId of layerNames.keys()) {
-                        const grid = exactKeyIndex >= 0
-                            ? grids[exactKeyIndex].get(layerId)
-                            : (() => {
-                                const tween = buildClusterTween(grids[leftKeyIndex].get(layerId), grids[rightKeyIndex].get(layerId), progress, "ease_in_out");
-                                movedClusters += tween.movedClusters;
-                                unmatchedClusters += tween.unmatchedClusters;
-                                return tween.grid;
-                            })();
-                        await dispatcher.send("set_pixels", { frameNumber: frames[outputIndex], layerName: layerId, pixels: gridPixels(grid) }, 30_000);
+                    steps.push(newFrame(frames[outputIndex], plan.frameDurationMs, suppliedKeyPoses.get(tag.direction)[leftKeyIndex]));
+                    for (const layerId of exactKeyIndex >= 0 ? [] : layerNames.keys()) {
+                        const left = grids[leftKeyIndex].get(layerId);
+                        const tween = buildClusterTween(left, grids[rightKeyIndex].get(layerId), progress, "ease_in_out");
+                        movedClusters += tween.movedClusters;
+                        unmatchedClusters += tween.unmatchedClusters;
+                        steps.push(...paintFrame(frames[outputIndex], layerId, left, tween.grid));
                     }
                     if (exactKeyIndex < 0) {
                         generatedInBetweens.push({
@@ -351,14 +304,7 @@ export function registerDirectionalActionTools(server, dispatcher, state) {
                         });
                     }
                 }
-                await dispatcher.send("create_tag", {
-                    name: tag.name,
-                    fromFrame: frames[0],
-                    toFrame: frames.at(-1),
-                    direction: "forward",
-                    repeats: plan.action === "walk" || plan.action === "run" || plan.action === "idle" ? 0 : 1,
-                }, 10_000);
-                createdTagNames.push(tag.name);
+                steps.push(newTag(plan, tag.name, frames));
                 generatedTags.push({
                     direction: tag.direction,
                     name: tag.name,
@@ -367,6 +313,7 @@ export function registerDirectionalActionTools(server, dispatcher, state) {
                     events: plan.events.map((event) => ({ ...event, frameNumber: frames[event.frameOffset] })),
                 });
             }
+            await runTogether(dispatcher, "directional animation", steps);
             const after = await inspect(dispatcher);
             const missing = tagNamesMissing(after, generatedTags.map((tag) => tag.name));
             if (missing.length)
@@ -386,14 +333,7 @@ export function registerDirectionalActionTools(server, dispatcher, state) {
                         }, null, 2) }] };
         }
         catch (error) {
-            if (!createdTagNames.length && !createdFrameNumbers.length)
-                return bridgeToolError(error);
-            const cleanupFailures = await rollbackTimelineCreation(dispatcher, createdTagNames, createdFrameNumbers);
-            const originalMessage = error instanceof Error ? error.message : String(error);
-            const cleanupMessage = cleanupFailures.length
-                ? `Cleanup could not remove ${cleanupFailures.join("; ")}.`
-                : "All generated frames and tags from this failed key-pose request were removed.";
-            return bridgeToolError(new Error(`Directional key-pose generation failed: ${originalMessage} ${cleanupMessage}`));
+            return bridgeToolError(error);
         }
     });
     server.tool("analyze_directional_animation", "Runs deterministic temporal QA for every planned direction. It checks real tags, timings, duplicate frames, bounds, jitter, palette drift, loop seams, and supplied foot-contact coordinates. It reports visual-only checks separately instead of falsely claiming it can infer anatomy or weapon handedness from pixels.", {
@@ -504,7 +444,7 @@ export function registerDirectionalActionTools(server, dispatcher, state) {
         hasAsymmetricEquipment: z.boolean().optional(),
         declaredNonMirrorable: z.boolean().optional(),
     }, async (args) => ({ content: [{ type: "text", text: JSON.stringify({ success: true, decision: evaluateMirrorability(args) }, null, 2) }] }));
-    server.tool("mirror_directional_animation", "Creates independent frames after a source tag, mirrors all uniquely named image layers horizontally at native resolution, and creates a target tag. It requires an explicit safe mirrorability assessment and confirmation; it never mirrors a declared asymmetric character blindly.", {
+    server.tool("mirror_directional_animation", "Creates independent frames after a source tag, mirrors every layer horizontally, and creates a target tag. It requires an explicit safe mirrorability assessment and confirmation; it never mirrors a declared asymmetric character blindly.", {
         sourceTagName: z.string().min(1).max(128),
         targetTagName: z.string().min(1).max(128),
         confirm: z.literal(true),
@@ -515,9 +455,6 @@ export function registerDirectionalActionTools(server, dispatcher, state) {
         hasAsymmetricEquipment: z.boolean().optional(),
         declaredNonMirrorable: z.boolean().optional(),
     }, async (args) => {
-        const targetFrames = [];
-        let sourceTagForRollback = null;
-        let targetTagCreated = false;
         try {
             const decision = evaluateMirrorability(args);
             if (!decision.mirrorable)
@@ -528,65 +465,17 @@ export function registerDirectionalActionTools(server, dispatcher, state) {
             const sourceTag = before.tags.find((tag) => tag.name === args.sourceTagName);
             if (!sourceTag)
                 throw new Error(`Source tag '${args.sourceTagName}' was not found.`);
-            sourceTagForRollback = sourceTag;
-            if (before.width * before.height > MAX_MIRROR_PIXELS_PER_LAYER) {
-                throw new Error(`Mirroring is limited to ${MAX_MIRROR_PIXELS_PER_LAYER.toLocaleString()} pixels per image layer.`);
-            }
             const layerNames = imageLayerNames(before.layers);
             if (layerNames.size === 0)
                 throw new Error("No image layers are available to mirror.");
             const sourceFrames = before.frames.filter((frame) => frame.frameNumber >= sourceTag.from && frame.frameNumber <= sourceTag.to);
-            const sourcePixels = await Promise.all(sourceFrames.map(async (sourceFrame) => ({
-                frameNumber: sourceFrame.frameNumber,
-                layers: await Promise.all([...layerNames].map(async ([layerId, layerName]) => {
-                    const gridResult = await dispatcher.send("get_pixel_grid", { frameNumber: sourceFrame.frameNumber, layerName: layerId, format: "hex" }, 10_000);
-                    if (gridResult.width !== before.width || gridResult.height !== before.height || !Array.isArray(gridResult.grid)) {
-                        throw new Error(`Aseprite returned an invalid canvas-sized pixel grid for layer '${layerName}'.`);
-                    }
-                    const pixels = gridResult.grid.flatMap((row, y) => {
-                        if (!Array.isArray(row) || row.length !== before.width)
-                            throw new Error(`Aseprite returned an invalid pixel row for layer '${layerName}'.`);
-                        return row.map((color, x) => {
-                            if (typeof color !== "string")
-                                throw new Error(`Aseprite returned an invalid pixel color for layer '${layerName}'.`);
-                            return { x: before.width - 1 - x, y, color };
-                        });
-                    });
-                    return { layerId, pixels };
-                })),
-            })));
-            let insertAfterFrame = sourceTag.to;
-            for (const sourceFrame of sourceFrames) {
-                const created = await dispatcher.send("create_frame", {
-                    afterFrame: insertAfterFrame,
-                    duration: sourceFrame.durationMs,
-                }, 10_000);
-                const targetFrame = created.createdFrameNumber ?? created.frameNumber;
-                if (typeof targetFrame !== "number" || !Number.isInteger(targetFrame) || targetFrame < 1)
-                    throw new Error("Aseprite did not return a newly created mirror frame number.");
-                targetFrames.push(targetFrame);
-                insertAfterFrame = targetFrame;
-            }
-            for (const [index, targetFrame] of targetFrames.entries()) {
-                for (const layer of sourcePixels[index].layers) {
-                    await dispatcher.send("set_pixels", { frameNumber: targetFrame, layerName: layer.layerId, pixels: layer.pixels }, 30_000);
-                }
-            }
-            await dispatcher.send("create_tag", {
-                name: args.targetTagName,
-                fromFrame: targetFrames[0],
-                toFrame: targetFrames.at(-1),
-                direction: sourceTag.direction,
-                repeats: sourceTag.repeats,
-            }, 10_000);
-            targetTagCreated = true;
-            // Aseprite expands a tag that ends immediately before inserted frames. Restore
-            // the source range so the two directional tags remain disjoint.
-            await dispatcher.send("update_tag", {
-                name: args.sourceTagName,
-                fromFrame: sourceTag.from,
-                toFrame: sourceTag.to,
-            }, 10_000);
+            const targetFrames = sourceFrames.map((_, index) => sourceTag.to + 1 + index);
+            await runTogether(dispatcher, "mirrored animation", [
+                ...sourceFrames.map((frame, index) => newFrame(targetFrames[index], frame.durationMs, frame.frameNumber, true)),
+                { command: "create_tag", params: {
+                        name: args.targetTagName, fromFrame: targetFrames[0], toFrame: targetFrames.at(-1), direction: sourceTag.direction, repeats: sourceTag.repeats,
+                    } },
+            ]);
             const after = await inspect(dispatcher);
             if (!after.tags.some((tag) => tag.name === args.targetTagName))
                 throw new Error(`Aseprite did not retain mirror tag '${args.targetTagName}'.`);
@@ -606,42 +495,7 @@ export function registerDirectionalActionTools(server, dispatcher, state) {
                         }, null, 2) }] };
         }
         catch (error) {
-            const cleanupFailures = [];
-            if (targetTagCreated) {
-                try {
-                    await dispatcher.send("delete_tag", { name: args.targetTagName, confirm: true }, 10_000);
-                }
-                catch (cleanupError) {
-                    cleanupFailures.push(`tag '${args.targetTagName}': ${cleanupError instanceof Error ? cleanupError.message : String(cleanupError)}`);
-                }
-            }
-            for (const frameNumber of [...targetFrames].reverse()) {
-                try {
-                    await dispatcher.send("delete_frame", { frameNumber, confirm: true }, 10_000);
-                }
-                catch (cleanupError) {
-                    cleanupFailures.push(`frame ${frameNumber}: ${cleanupError instanceof Error ? cleanupError.message : String(cleanupError)}`);
-                }
-            }
-            if (sourceTagForRollback) {
-                try {
-                    await dispatcher.send("update_tag", {
-                        name: sourceTagForRollback.name,
-                        fromFrame: sourceTagForRollback.from,
-                        toFrame: sourceTagForRollback.to,
-                    }, 10_000);
-                }
-                catch (cleanupError) {
-                    cleanupFailures.push(`source tag '${sourceTagForRollback.name}': ${cleanupError instanceof Error ? cleanupError.message : String(cleanupError)}`);
-                }
-            }
-            const originalMessage = error instanceof Error ? error.message : String(error);
-            const cleanupMessage = cleanupFailures.length
-                ? `Cleanup could not remove ${cleanupFailures.join("; ")}.`
-                : targetFrames.length || targetTagCreated
-                    ? "All frames and tags created by this failed mirror request were removed."
-                    : "No mirror changes were made.";
-            return bridgeToolError(new Error(`Directional mirroring failed: ${originalMessage} ${cleanupMessage}`));
+            return bridgeToolError(error);
         }
     });
 }

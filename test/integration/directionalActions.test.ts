@@ -130,7 +130,7 @@ describe("directional action MCP tools", () => {
       },
     });
     expect(text(result).success).toBe(false);
-    expect(text(result).error).toContain("All generated frames and tags from this failed key-pose request were removed.");
+    expect(text(result).error).toContain("failure");
     const frames: any = await client.callTool({ name: "list_frames", arguments: {} });
     const tags: any = await client.callTool({ name: "list_tags", arguments: {} });
     expect(text(frames).frames).toHaveLength(2);
@@ -178,7 +178,7 @@ describe("directional action MCP tools", () => {
 
     const result: any = await client.callTool({ name: "mirror_directional_animation", arguments: { sourceTagName: "source_sequence", targetTagName: "mirrored_sequence", confirm: true } });
     expect(text(result).success).toBe(false);
-    expect(text(result).error).toContain("All frames and tags created by this failed mirror request were removed.");
+    expect(text(result).error).toContain("failure");
 
     const frames: any = await client.callTool({ name: "list_frames", arguments: {} });
     const tags: any = await client.callTool({ name: "list_tags", arguments: {} });
@@ -218,7 +218,7 @@ describe("directional action MCP tools", () => {
     });
     const response = text(result);
     expect(response.success).toBe(false);
-    expect(response.error).toContain("All timeline frames and tags created by this failed request were removed.");
+    expect(response.error).toContain("failure");
 
     const frames: any = await client.callTool({ name: "list_frames", arguments: {} });
     const tags: any = await client.callTool({ name: "list_tags", arguments: {} });

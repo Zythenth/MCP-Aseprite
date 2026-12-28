@@ -1263,9 +1263,10 @@ end
 -- Helper: Safe MCP Mutation Wrapper
 -- ------------------------------------------------------------------------------
 local function executeMcpMutation(fn)
+  local nested = state.isExecutingMcp
   state.isExecutingMcp = true
   local ok, resOrErr = pcall(fn)
-  state.isExecutingMcp = false
+  state.isExecutingMcp = nested
   if not ok then error(resOrErr, 0) end
   return resOrErr
 end
@@ -1585,7 +1586,7 @@ local COMMAND_CONTRACT = {
   inspect_animation = { access = "read", readOnly = true, params = { } },
   list_frames = { access = "read", readOnly = true, params = { } },
   select_frame = { access = "context", readOnly = true, needsDocument = true, params = { frameNumber = "int!" } },
-  create_frame = { access = "structure", needsDocument = true, params = { afterFrame = "int", duration = "int", returnPreview = "bool" } },
+  create_frame = { access = "structure", needsDocument = true, params = { afterFrame = "int", duration = "int", copyFrom = "int", mirror = "bool", keepTags = "bool", returnPreview = "bool" } },
   duplicate_frame = { access = "structure", needsDocument = true, params = { frameNumber = "int!", returnPreview = "bool" } },
   delete_frame = { access = "structure", needsDocument = true, params = { frameNumber = "int!", confirm = "bool", returnPreview = "bool" } },
   set_frame_duration = { access = "structure", needsDocument = true, params = { frameNumber = "int!", durationMs = "int!", returnPreview = "bool" } },
@@ -1595,6 +1596,9 @@ local COMMAND_CONTRACT = {
   create_tag = { access = "structure", needsDocument = true, params = { name = "string", fromFrame = "int!", toFrame = "int!", color = "color", direction = "enum:forward,reverse,pingpong,pingpong_reverse", repeats = "int", returnPreview = "bool" } },
   update_tag = { access = "structure", needsDocument = true, params = { name = "string!", newName = "string", fromFrame = "int", toFrame = "int", color = "color", direction = "enum:forward,reverse,pingpong,pingpong_reverse", repeats = "int", returnPreview = "bool" } },
   delete_tag = { access = "structure", needsDocument = true, params = { name = "string!", confirm = "bool!", returnPreview = "bool" } },
+  run_together = { access = "composite", needsDocument = true, params = { label = "string!", steps = "array!" } },
+  reserve_document = { access = "context", needsDocument = true, params = { seconds = "int!", reason = "string!" } },
+  release_document = { access = "context", needsDocument = true, params = { } },
   save_sprite_copy = { access = "file", needsDocument = true, params = { filePath = "path:write!", expectedFilePath = "string" } },
   mark_sprite_saved = { access = "file", params = { filePath = "path:read!", documentId = "string!", expectedRevision = "int!" } },
   export_png = { access = "file", needsDocument = true, params = { outputPath = "path:write!", frameNumber = "int", scale = "int", overwrite = "bool" } },
@@ -1652,6 +1656,22 @@ local function checkCommandParams(command, params)
   end
 end
 
+-- Who else is working on the sprite, or nil.
+function documents.reservedBy(document, client)
+  local reservation = document and document.reservation
+  if reservation and os.time() >= reservation.untilTime then
+    document.reservation = nil
+    return nil
+  end
+  return reservation and reservation.client ~= client and reservation or nil
+end
+
+function documents.clientLeft(client)
+  for _, document in pairs(documents.open) do
+    if document.reservation and document.reservation.client == client then document.reservation = nil end
+  end
+end
+
 -- Whether a command may run now. The active sprite may have changed since it was written.
 function documents.check(command, params, wanted)
   local active = documents.active()
@@ -1674,6 +1694,12 @@ function documents.check(command, params, wanted)
     end
     fail("DOCUMENT_CLOSED", "Nothing was done: the sprite that this was for is not open any more."
       .. (active and " Read the active sprite to work on it." or " Open or create a sprite first."), details)
+  end
+  local other = needed and documents.reservedBy(active, documents.client)
+  if other then
+    local left = other.untilTime - os.time()
+    fail("DOCUMENT_RESERVED", "Nothing was done: another conversation is working on this sprite (" .. other.reason .. "). Wait for it, and try again in up to "
+      .. left .. " seconds. Reading still works.", { documentId = active.id, reason = other.reason, secondsLeft = left })
   end
   if wanted.revision ~= nil and wanted.revision ~= active.revision then
     fail("REVISION_CHANGED", "Nothing was done: the sprite is at revision " .. active.revision .. ", and this was for revision "
@@ -3111,12 +3137,12 @@ handlers.link_cel = function(params)
       created = spr:newCel(targetLayer, targetFrame, sourceCel.image, sourceCel.position)
       app.layer = sourceLayer
       app.frame = sourceFrame
-      app.range:clear()
-      app.range.layers = { sourceLayer }
-      app.range.frames = { sourceFrame.frameNumber, targetFrame.frameNumber }
-      local commandResult = app.command.LinkCels()
-      app.range:clear()
-      if commandResult == false then error("Aseprite refused to link the selected cels.") end
+      documents.withTimeline(function()
+        app.range:clear()
+        app.range.layers = { sourceLayer }
+        app.range.frames = { sourceFrame.frameNumber, targetFrame.frameNumber }
+        app.command.LinkCels()
+      end)
       created = targetLayer:cel(targetFrame)
       if not created or created.image.id ~= sourceCel.image.id then
         error("Aseprite did not create a linked cel.")
@@ -3956,6 +3982,65 @@ handlers.select_frame = function(params)
   return { success = true, activeFrame = f.frameNumber }
 end
 
+-- Some commands of the editor only work on what is selected in an open timeline.
+function documents.withTimeline(run)
+  local shown = app.preferences.general.visible_timeline
+  if not shown then app.command.Timeline{ open = true } end
+  local ok, result = pcall(run)
+  app.range:clear()
+  if not shown then app.command.Timeline{ close = true } end
+  if not ok then error(result, 0) end
+end
+
+-- Copies every cel of a frame to another that is still empty. Only the commands of the editor keep
+-- all that a cel has, the properties that other extensions gave to it included.
+function documents.copyCels(spr, source, target)
+  local layers, copied, locked = {}, {}, {}
+  collectLayersRecursive(spr, layers)
+  for _, layer in ipairs(layers) do
+    if not layer.isGroup and layer:cel(source) then table.insert(copied, layer) end
+    -- The commands skip a locked layer.
+    if not layer.isEditable then table.insert(locked, layer) end
+  end
+  if #copied == 0 then return copied end
+  for _, layer in ipairs(locked) do layer.isEditable = true end
+  local ok, problem = pcall(documents.withTimeline, function()
+    app.range:clear()
+    app.range.layers, app.range.frames = copied, { source, target }
+    app.command.LinkCels()
+    app.range:clear()
+    app.range.layers, app.range.frames = copied, { target }
+    app.command.UnlinkCel()
+  end)
+  for _, layer in ipairs(locked) do layer.isEditable = false end
+  if not ok then error(problem, 0) end
+  for _, layer in ipairs(copied) do
+    local cel = layer:cel(target)
+    if not cel or cel.image.id == layer:cel(source).image.id then error("Aseprite did not copy the cel of layer '" .. layer.name .. "'.") end
+  end
+  return copied
+end
+
+function documents.mirrorCel(spr, layer, frame)
+  requireUnlocked(spr, layer)
+  local cel = layer:cel(frame)
+  local image, width = cel.image:clone(), cel.image.width
+  if layer.isTilemap then
+    for row = 0, image.height - 1 do
+      for column = 0, width - 1 do
+        local tile = cel.image:getPixel(width - 1 - column, row)
+        image:drawPixel(column, row, app.pixelColor.tileI(tile) == 0 and tile or tile ~ 0x80000000)
+      end
+    end
+    width = width * layer.tileset.grid.tileSize.width
+  else
+    image:flip(FlipType.HORIZONTAL)
+  end
+  local position = Point(spr.width - cel.position.x - width, cel.position.y)
+  cel.image = image
+  if not layer.isBackground then cel.position = position end
+end
+
 handlers.create_frame = function(params)
   local spr = app.sprite
   if not spr then error("No active sprite.") end
@@ -3974,9 +4059,28 @@ handlers.create_frame = function(params)
   local pos = params.afterFrame and (params.afterFrame + 1) or (#spr.frames + 1)
   local durMs = params.duration or 100
 
+  local source = params.copyFrom ~= nil and resolveTargetFrame(spr, params.copyFrom).frameNumber or nil
+  if source and source >= pos then source = source + 1 end
+  local endedBefore = {}
+  if params.keepTags then
+    for _, tag in ipairs(spr.tags) do
+      if tag.toFrame.frameNumber == pos - 1 then table.insert(endedBefore, tag) end
+    end
+  end
+
   local f = executeMcpMutation(function()
-    local newF = spr:newEmptyFrame(pos)
-    newF.duration = durationSeconds(durMs)
+    local newF = nil
+    app.transaction("MCP: create_frame", function()
+      newF = spr:newEmptyFrame(pos)
+      newF.duration = durationSeconds(durMs)
+      if source then
+        for _, layer in ipairs(documents.copyCels(spr, source, pos)) do
+          if params.mirror then documents.mirrorCel(spr, layer, pos) end
+        end
+        app.frame = newF
+      end
+      for _, tag in ipairs(endedBefore) do tag.toFrame = spr.frames[pos - 1] end
+    end)
     app.refresh()
     return newF
   end)
@@ -4820,6 +4924,59 @@ end
 -- ------------------------------------------------------------------------------
 -- What the server is told about the active sprite, and how commands run
 -- ------------------------------------------------------------------------------
+-- One transaction for several commands: all of them, or none.
+handlers.run_together = function(params)
+  local document = documents.active()
+  if not document then error("No active sprite.") end
+  if #params.steps < 1 or #params.steps > 4096 then error("Give between 1 and 4096 steps.") end
+  local steps = { paint = true, fill = true, composite = true, structure = true }
+  for index, step in ipairs(params.steps) do
+    local contract = type(step) == "table" and type(step.command) == "string" and COMMAND_CONTRACT[step.command]
+    if not contract or not steps[contract.access] or step.command == "run_together" then
+      fail("INVALID_PARAMS", "Step " .. index .. " is not a command that can be done together with others.")
+    end
+    checkCommandParams(step.command, step.params or {})
+  end
+
+  local revision, results, failure = document.revision, listOf(), nil
+  local spr, layer, frame = app.sprite, app.layer, documents.activeFrame()
+  local ok, transactionError = pcall(executeMcpMutation, function()
+    app.transaction("MCP: " .. params.label, function()
+      for index, step in ipairs(params.steps) do
+        local done, result = pcall(handlers[step.command], step.params or {})
+        if not done then
+          failure = result
+          error("Step " .. index .. " failed.")
+        end
+        table.insert(results, result)
+        local created = result.createdFrameNumber or result.newFrameNumber
+        if created and created <= frame then frame = frame + 1 end
+      end
+    end)
+  end)
+  -- The user goes on seeing the same drawing, whatever number it has now.
+  pcall(function() app.layer = layer end)
+  app.frame = math.min(frame, #spr.frames)
+  -- The steps counted one by one, and nobody saw the sprite between them.
+  document.revision = revision
+  while #document.journal > 0 and document.journal[#document.journal].revision > revision do table.remove(document.journal) end
+  if not ok then error(failure or transactionError, 0) end
+  return finishMutation(params, { results = results }, "animation", nil, nil, true)
+end
+
+handlers.reserve_document = function(params)
+  if params.seconds < 1 or params.seconds > 600 then error("seconds must be between 1 and 600.") end
+  documents.active().reservation = { client = documents.client, reason = params.reason, seconds = params.seconds, untilTime = os.time() + params.seconds }
+  return { success = true, reason = params.reason, seconds = params.seconds }
+end
+
+handlers.release_document = function()
+  local document = documents.active()
+  local released = document.reservation ~= nil
+  document.reservation = nil
+  return { success = true, released = released }
+end
+
 function documents.activeFrame()
   return (app.sprite and app.frame) and app.frame.frameNumber or 1
 end
@@ -4907,7 +5064,8 @@ function documents.watch(document)
   pcall(function() spr.events:on('filenamechange', function() documents.report() end) end)
 end
 
-local function runCommand(command, params, access, wanted)
+local function runCommand(command, params, access, wanted, client)
+  documents.client = client or "daemon"
   checkCommandParams(command, params)
   requireAccess(command, params, access)
   documents.check(command, params, wanted)
@@ -4919,6 +5077,9 @@ local function runCommand(command, params, access, wanted)
   documents.wanted = nil
   state.runningCommands = state.runningCommands - 1
   local document = documents.active()
+  if document and document.reservation and document.reservation.client == documents.client then
+    document.reservation.untilTime = math.max(document.reservation.untilTime, os.time() + document.reservation.seconds)
+  end
   if document then document.shownLayers = documents.shownLayers(document.sprite) end
   -- Before the answer, so that the server already knows the sprite when it gets it.
   documents.report()
@@ -5240,8 +5401,10 @@ initWebSocket = function(dlg)
           else
             giveUp("The program on port " .. PORT .. " is not a compatible server (retrying...)")
           end
+        elseif req.event == "client_left" and type(req.data) == "table" then
+          documents.clientLeft(req.data.client)
         elseif req.id and req.command and handlers[req.command] and COMMAND_CONTRACT[req.command] then
-          local success, resultOrErr = pcall(runCommand, req.command, req.params or {}, req.access, req.document)
+          local success, resultOrErr = pcall(runCommand, req.command, req.params or {}, req.access, req.document, req.client)
           local response = { id = req.id, success = success }
           if success then
             response.result = resultOrErr

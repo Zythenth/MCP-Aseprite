@@ -6,7 +6,6 @@ import { BridgeError } from "../../src/bridge/protocol.js";
 import { SharedBridgeClient } from "../../src/bridge/sharedClient.js";
 import { BridgeState } from "../../src/bridge/state.js";
 import { celPixels, hasRealEditor, RealEditor } from "./harness/editor.js";
-import { knownDefect } from "./harness/knownDefect.js";
 
 async function linkableCel(editor: RealEditor): Promise<void> {
   await editor.ok("new_sprite", { width: 8, height: 8 });
@@ -112,10 +111,12 @@ describe.skipIf(!hasRealEditor)("layers and frames in the real editor", () => {
     expect((await editor.call("set_pixel", { layerIndex: 0, x: 0, y: 0, color: "#FF0000FF" })).isError).toBe(true);
   });
 
-  knownDefect("links a cel while the timeline is closed", "the cel was not linked", async () => {
+  it("links a cel while the timeline is closed, and leaves it closed", async () => {
     await linkableCel(editor);
     await editor.lua("app.command.Timeline{close=true} return ''");
-    expect((await editor.call("link_cel", { sourceFrame: 1, targetFrame: 2 })).isError, "the cel was not linked").toBe(false);
+    await editor.ok("link_cel", { sourceFrame: 1, targetFrame: 2 });
+    expect(await editor.lua("return app.sprite.layers[1]:cel(1).image.id == app.sprite.layers[1]:cel(2).image.id")).toBe("true");
+    expect(await editor.lua("local v = app.preferences.general.visible_timeline app.command.Timeline{open=true} return v")).toBe("false");
   });
 
   it("refuses to delete the last frame and keeps it", async () => {
