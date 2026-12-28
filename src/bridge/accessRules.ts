@@ -24,12 +24,12 @@ const WRITABLE = [".ase", ".aseprite", ".png", ".gif"];
 
 /** What a connection may state. It is only read together with the proof of the token. */
 export const MAX_ACCESS_FOLDERS = 1000;
-export const MAX_ACCESS_LENGTH = 1024 * 1024;
+export const MAX_ACCESS_BYTES = 1024 * 1024;
 
 /** Rules of this MCP server, from its own configuration. */
 export function ownAccessRules(readOnly: boolean): AccessRules {
   const folders = [...new Set(getAllowedRoots())];
-  if (folders.length > MAX_ACCESS_FOLDERS || JSON.stringify(folders).length > MAX_ACCESS_LENGTH) {
+  if (folders.length > MAX_ACCESS_FOLDERS || Buffer.byteLength(JSON.stringify(folders)) > MAX_ACCESS_BYTES) {
     throw new Error(`ASEPRITE_ALLOWED_PATHS has ${folders.length} folders, too many to use. List up to ${MAX_ACCESS_FOLDERS}, or one folder that holds the others.`);
   }
   return { readOnly, folders };

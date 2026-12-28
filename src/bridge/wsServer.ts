@@ -35,7 +35,7 @@ import {
 } from "../config.js";
 import { MAX_HANDSHAKE_MESSAGE_LENGTH, createNonce, createProof, isNonce, isProof, type HandshakeTranscript } from "./handshake.js";
 import { ensureBridgeToken } from "./token.js";
-import { MAX_ACCESS_LENGTH, combineAccessRules, daemonAccessRules, parseAccessRules, refuseCommand, type AccessRules } from "./accessRules.js";
+import { MAX_ACCESS_BYTES, combineAccessRules, daemonAccessRules, parseAccessRules, refuseCommand, type AccessRules } from "./accessRules.js";
 import type { CommandDispatcher } from "./dispatcher.js";
 import type { BridgeState } from "./state.js";
 
@@ -64,6 +64,8 @@ interface Rejection {
   advice?: string;
 }
 
+/** Everything that a connection may send until it proves the token. */
+const MAX_HANDSHAKE_BYTES = MAX_ACCESS_BYTES + 4 * MAX_HANDSHAKE_MESSAGE_LENGTH;
 const TOKEN_UNAVAILABLE: Rejection = {
   code: "TOKEN_UNAVAILABLE",
   closeCode: 1011,
@@ -231,8 +233,19 @@ export class BridgeWebSocketServer {
       if (cleanedUp) return;
       cleanedUp = true;
       clearTimeout(handshakeTimer);
+      req.socket.off("data", limitBytes);
       this.pendingHandshakes.delete(socket);
     };
+
+    // The large messages that commands need are only for whoever proved that it knows the token.
+    let handshakeBytes = 0;
+    const limitBytes = (chunk: Buffer): void => {
+      handshakeBytes += chunk.length;
+      if (handshakeBytes <= MAX_HANDSHAKE_BYTES) return;
+      logger.warn(`Dropped a connection from ${remoteIp} that sent too much before authenticating`);
+      socket.terminate();
+    };
+    req.socket.on("data", limitBytes);
 
     // Aseprite's IXWebSocket reconnects immediately when a connection opens
     // and the server closes it straight away. Tell a rejected extension why
@@ -461,7 +474,7 @@ export class BridgeWebSocketServer {
     | { ok: true; role: "bridge"; data: BridgeHelloData }
     | { ok: true; role: "client"; data: BridgePeerData; access: AccessRules }
     | ({ ok: false } & Rejection) {
-    const data = this.parseEnvelope(raw, "authenticate", transcript.role === "client" ? MAX_ACCESS_LENGTH + MAX_HANDSHAKE_MESSAGE_LENGTH : undefined);
+    const data = this.parseEnvelope(raw, "authenticate", transcript.role === "client" ? MAX_ACCESS_BYTES + MAX_HANDSHAKE_MESSAGE_LENGTH : undefined);
     const token = this.currentToken();
     if (!token) return { ok: false, ...TOKEN_UNAVAILABLE };
     if (!data || !isProof(token, "connection", transcript, data.proof)) {

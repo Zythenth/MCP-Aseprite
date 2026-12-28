@@ -12,7 +12,7 @@ export interface AccessRules {
 }
 /** What a connection may state. It is only read together with the proof of the token. */
 export declare const MAX_ACCESS_FOLDERS = 1000;
-export declare const MAX_ACCESS_LENGTH: number;
+export declare const MAX_ACCESS_BYTES: number;
 /** Rules of this MCP server, from its own configuration. */
 export declare function ownAccessRules(readOnly: boolean): AccessRules;
 /** Rules of this computer, for every connection. Null folders mean that each connection states its own. */

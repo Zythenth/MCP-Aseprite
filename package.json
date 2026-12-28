@@ -24,6 +24,7 @@
     "package:extension": "node scripts/package-extension.mjs",
     "setup:token": "node dist/bridge/setupToken.js",
     "check:generated": "node scripts/generate-bridge-contract.mjs --check && node scripts/package-extension.mjs --check",
+    "check:audit": "node scripts/check-audit.mjs",
     "start": "node dist/index.js",
     "dev": "tsc --watch",
     "test": "vitest run",
@@ -38,9 +39,9 @@
     "node": ">=18.0.0"
   },
   "dependencies": {
-    "@modelcontextprotocol/sdk": "^1.6.0",
+    "@modelcontextprotocol/sdk": "^1.32.3",
     "pngjs": "^7.0.0",
-    "ws": "^8.18.0",
+    "ws": "^8.23.4",
     "zod": "^3.24.2"
   },
   "devDependencies": {
