@@ -119,10 +119,11 @@ describe("connection to the daemon", () => {
 describe("processes", () => {
   const running: ChildProcess[] = [];
   const homes: string[] = [];
-  afterEach(() => {
+  afterEach(async () => {
     for (const child of running.splice(0)) child.kill("SIGKILL");
-    for (const home of homes.splice(0)) fs.rmSync(home, { recursive: true, force: true, maxRetries: 20 });
-  });
+    // The server leaves a daemon that works in this folder, and Windows keeps the folder until it ends, a second after the last client.
+    for (const home of homes.splice(0)) await vi.waitFor(() => fs.rmSync(home, { recursive: true, force: true }), { timeout: 15_000, interval: 200 });
+  }, 20_000);
   const start = (file: string, env: Record<string, string>, stdio: any): ChildProcess => {
     const child = spawn(process.execPath, [path.join(REPO, file)], { env: { ...process.env, ...env }, stdio });
     running.push(child);
