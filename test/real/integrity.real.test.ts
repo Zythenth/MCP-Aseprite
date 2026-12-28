@@ -13,6 +13,13 @@ const noise = Array.from({ length: 40_000 }, (_, i) => ({
   x: i % 256, y: i >> 8, color: `#${((i * 7919) % 0xffffff).toString(16).padStart(6, "0")}FF`,
 }));
 
+/** Frame delays, in ms, read from the graphic control extensions of a GIF. */
+function gifDelays(bytes: Buffer): number[] {
+  const delays: number[] = [];
+  for (let at = bytes.indexOf("21f904", 0, "hex"); at >= 0; at = bytes.indexOf("21f904", at + 1, "hex")) delays.push(bytes.readUInt16LE(at + 4) * 10);
+  return delays;
+}
+
 describe.skipIf(!hasRealEditor)("artwork integrity in the real editor", () => {
   let editor: RealEditor;
   beforeAll(async () => { editor = await RealEditor.start(); });
@@ -220,17 +227,36 @@ describe.skipIf(!hasRealEditor)("artwork integrity in the real editor", () => {
     expect(editor.readFile(other).layers[0].cels.reduce((sum, cel) => sum + cel.count, 0), "the other document was painted").toBe(0);
   });
 
-  knownDefect("an animation preview at 8 fps opens no window and keeps the document active", "another document became active", async () => {
+  it("an animation preview at 8 fps opens no window and keeps the document active", async () => {
     await editor.ok("create_frame", { duration: 125 });
     await editor.ok("set_frame_duration", { frameNumber: 1, durationMs: 125 });
     await editor.ok("create_tag", { name: "walk", fromFrame: 1, toFrame: 2 });
     const name = await editor.lua("return tostring(app.sprite.id)");
     const preview = editor.call("render_animation_preview", { tagName: "walk" });
-    await sleep(1500);
-    const active = await editor.lua("return tostring(app.sprite.id)");
-    if (active !== name) editor.input("key Return");
-    await preview;
-    expect(active, "another document became active").toBe(name);
+    await sleep(500);
+    expect(await editor.lua("return tostring(app.sprite.id)"), "another document became active").toBe(name);
+    expect((await preview).isError).toBe(false);
+  });
+
+  it("a GIF at any frame rate opens no window, and the next pixel lands in the same sprite", async () => {
+    await editor.ok("create_frame", {});
+    await editor.ok("create_frame", {});
+    const before = await editor.lua("return app.sprite.id .. ' ' .. #app.sprites");
+    for (const [index, fps] of [6, 8, 12, 15, 24, 60].entries()) {
+      const durationMs = Math.round(1000 / fps);
+      for (const frameNumber of [1, 2, 3]) await editor.ok("set_frame_duration", { frameNumber, durationMs });
+      const outputPath = path.join(editor.workspace, `${fps}.gif`);
+      const [preview, exported] = [await editor.ok("render_animation_preview", { includeGif: true }), await editor.ok("export_animation", { format: "gif", outputPath })];
+      const delays = gifDelays(fs.readFileSync(outputPath));
+      expect(delays, `${fps} fps`).toEqual(exported.gifDurationsMs);
+      expect(preview.gif.timingAdjusted ?? {}).toEqual(exported.timingAdjusted ?? {});
+      if (fps < 50) expect(Math.abs(delays.reduce((sum, delay) => sum + delay, 0) - 3 * durationMs), `${fps} fps`).toBeLessThanOrEqual(5);
+      expect(await editor.lua("return app.sprite.id .. ' ' .. #app.sprites"), `${fps} fps`).toBe(before);
+      await editor.ok("set_pixel", { x: index, y: 0, color: RED, frameNumber: 1 });
+    }
+    const sprite = await editor.onDisk();
+    expect(Object.keys(celPixels(sprite, "Layer 1"))).toEqual(["0,0", "1,0", "2,0", "3,0", "4,0", "5,0"]);
+    expect(sprite.durations).toEqual([17, 17, 17]);
   });
 
   it("a huge shape is clipped to the canvas without holding the editor", async () => {

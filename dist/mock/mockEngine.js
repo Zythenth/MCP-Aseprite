@@ -2667,12 +2667,22 @@ export class MockAsepriteEngine {
                     this.mockExistingFiles.add(params.outputPath);
                 }
                 const durationsMs = frameNumbers.map((frameNumber) => Math.round(this.resolveTargetFrame(frameNumber).duration * 1000));
+                let source = 0;
+                let gif = 0;
+                const gifDurationsMs = durationsMs.map((duration) => {
+                    source += duration;
+                    const rounded = Math.max(20, Math.round((source - gif) / 10) * 10);
+                    gif += rounded;
+                    return rounded;
+                });
                 return {
                     success: true,
                     outputPath: params.outputPath,
                     frameNumbers,
                     durationsMs,
-                    totalDurationMs: durationsMs.reduce((sum, duration) => sum + duration, 0),
+                    totalDurationMs: source,
+                    gifDurationsMs,
+                    gifTotalDurationMs: gif,
                     width: this.width * scale,
                     height: this.height * scale,
                     scale,

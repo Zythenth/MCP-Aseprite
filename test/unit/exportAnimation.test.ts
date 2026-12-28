@@ -61,7 +61,11 @@ describe("export_animation", () => {
       send: async (command: string, params: any) => {
         commands.push({ command, params });
         if (command === "inspect_animation") return inspection;
-        if (command === "render_animation_gif") return { success: true, outputPath: params.outputPath };
+        if (command === "render_animation_gif") {
+          const durationsMs = params.frameNumbers.map(() => 125);
+          const gifDurationsMs = durationsMs.map((_: number, index: number) => index % 2 === 0 ? 130 : 120);
+          return { success: true, outputPath: params.outputPath, durationsMs, gifDurationsMs, totalDurationMs: 500, gifTotalDurationMs: 500 };
+        }
         if (command === "export_sprite_sheet") return { success: true, outputPath: params.outputPath, frameNumbers: params.frameNumbers };
         if (command === "save_sprite_as") return { success: true, filePath: params.filePath };
         if (command === "export_png") {
@@ -112,6 +116,7 @@ describe("export_animation", () => {
   it("exports GIF and sprite-sheet playback in the exact expanded tag order", async () => {
     const gif = await handler({ format: "gif", outputPath: "exports/walk.gif", tagName: "walk", scale: 2 });
     expect(gif.isError).toBeUndefined();
+    expect(parseText(gif).timingAdjusted).toMatchObject({ requestedMs: [125, 125, 125, 125], usedMs: [130, 120, 130, 120], totalDifferenceMs: 0 });
     expect(commands.at(-1)).toMatchObject({
       command: "render_animation_gif",
       params: {

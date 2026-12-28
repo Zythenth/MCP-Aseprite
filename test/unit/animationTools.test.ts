@@ -60,6 +60,9 @@ describe("animation inspection and preview tools", () => {
             success: true,
             gifBase64,
             durationsMs: durations,
+            totalDurationMs: 600,
+            gifDurationsMs: durations.map((duration: number) => duration + 1),
+            gifTotalDurationMs: 605,
             width: inspection.width * params.scale,
             height: inspection.height * params.scale,
           };
@@ -87,29 +90,33 @@ describe("animation inspection and preview tools", () => {
     expect(payload.layers[0]).toMatchObject({ name: "Body", celCount: 3 });
   });
 
-  it("returns a playable GIF and sequence-ordered contact sheet with a stable preview id", async () => {
-    const result = await tools.get("render_animation_preview")!.handler({
-      tagName: "walk",
-      scale: 2,
-      filmstripScale: 2,
-      columns: 2,
-      gap: 1,
-    });
+  it("returns a sequence-ordered contact sheet with a stable preview id and no GIF", async () => {
+    capabilities.animationGif = false;
+    const preview = tools.get("render_animation_preview")!.handler;
+    const result = await preview({ tagName: "walk", filmstripScale: 2, columns: 2, gap: 1 });
     const payload = textPayload(result);
     expect(result.isError).toBeUndefined();
-    expect(result.content.filter((item: any) => item.type === "image").map((item: any) => item.mimeType)).toEqual([
-      "image/gif",
-      "image/png",
-    ]);
+    expect(result.content.filter((item: any) => item.type === "image").map((item: any) => item.mimeType)).toEqual(["image/png"]);
+    expect(payload.contentOrder).toEqual(["contactSheet", "metadata"]);
+    expect(payload.gif).toBeUndefined();
     expect(payload.previewId).toMatch(/^[a-f0-9]{64}$/);
     expect(payload.playback.frameNumbers).toEqual([1, 2, 3, 2]);
     expect(payload.playback.loop).toBe(true);
     expect(payload.contactSheet).toMatchObject({ columns: 2, rows: 2, width: 9, height: 5 });
+    expect(commands.map((entry) => entry.command)).not.toContain("render_animation_gif");
     expect(commands.filter((entry) => entry.command === "get_canvas")).toHaveLength(3);
+    expect(textPayload(await preview({ tagName: "walk" })).previewId).toBe(payload.previewId);
+    expect(textPayload(await preview({ tagName: "walk", loop: false })).previewId).not.toBe(payload.previewId);
+  });
+
+  it("adds a playable GIF on request and reports the timing it could not keep", async () => {
+    const result = await tools.get("render_animation_preview")!.handler({ tagName: "walk", includeGif: true });
+    expect(result.content.filter((item: any) => item.type === "image").map((item: any) => item.mimeType)).toEqual(["image/png", "image/gif"]);
+    expect(textPayload(result).gif.timingAdjusted).toMatchObject({ totalDifferenceMs: 5 });
   });
 
   it("plays the tag in its own order", async () => {
-    const result = await tools.get("render_animation_preview")!.handler({ tagName: "walk", scale: 1, filmstripScale: 1 });
+    const result = await tools.get("render_animation_preview")!.handler({ tagName: "walk", includeGif: true, scale: 1, filmstripScale: 1 });
     expect(result.isError).toBeUndefined();
     const renderCommand = commands.find((entry) => entry.command === "render_animation_gif");
     expect(renderCommand?.params.frameNumbers).toEqual([1, 2, 3, 2]);
@@ -117,13 +124,13 @@ describe("animation inspection and preview tools", () => {
 
   it("fails closed when the bridge lacks capabilities or timing changes during rendering", async () => {
     capabilities.animationGif = false;
-    const unsupported = await tools.get("render_animation_preview")!.handler({ tagName: "walk" });
+    const unsupported = await tools.get("render_animation_preview")!.handler({ tagName: "walk", includeGif: true });
     expect(unsupported.isError).toBe(true);
     expect(textPayload(unsupported).error).toMatch(/animationGif/);
 
     capabilities.animationGif = true;
     corruptTiming = true;
-    const incoherent = await tools.get("render_animation_preview")!.handler({ tagName: "walk" });
+    const incoherent = await tools.get("render_animation_preview")!.handler({ tagName: "walk", includeGif: true });
     expect(incoherent.isError).toBe(true);
     expect(textPayload(incoherent).error).toMatch(/timing changed/i);
   });

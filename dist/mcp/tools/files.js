@@ -8,6 +8,7 @@ import { decodePngBase64Sync, decodePngBufferSync } from "../../image/png.js";
 import { analyzeImagePalette } from "../../image/pixelArt.js";
 import { resolveAnimationPlayback, } from "../animationSelection.js";
 import { bridgeToolError, bridgeToolResult } from "./common.js";
+import { gifTimingNote } from "./animation.js";
 const MAX_REFERENCE_FILE_BYTES = 64 * 1024 * 1024;
 const MAX_REFERENCE_DIMENSION = 4096;
 const MAX_REFERENCE_PIXELS = 16_777_216;
@@ -762,6 +763,7 @@ export function registerFileTools(server, dispatcher, stateTracker, workflowStat
                 }, 60_000);
                 return { content: [{ type: "text", text: JSON.stringify({
                                 ...result,
+                                ...gifTimingNote(result),
                                 format: params.format,
                                 playback,
                                 ...(completionEvidence ? { completionEvidence } : {}),

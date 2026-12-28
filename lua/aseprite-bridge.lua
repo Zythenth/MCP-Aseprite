@@ -842,6 +842,15 @@ local function exportImagePngBase64(image, sprite)
   return base64Encode(bytes)
 end
 
+-- GIF counts time in hundredths of a second, and players slow down anything under two of
+-- them. Rounding the elapsed time keeps the whole animation in step with the sprite.
+local function nextGifDuration(clock, durationMs)
+  clock.source = clock.source + durationMs
+  local rounded = math.max(20, math.floor((clock.source - clock.gif) / 10 + 0.5) * 10)
+  clock.gif = clock.gif + rounded
+  return rounded
+end
+
 local function renderAnimationGif(params)
   local sourceSprite = app.sprite
   if not sourceSprite then error("No active sprite.") end
@@ -896,7 +905,8 @@ local function renderAnimationGif(params)
     local previewLayer = previewSprite.layers[1]
     previewLayer.name = "Animation Preview"
     local durationsMs = {}
-    local totalDurationMs = 0
+    local gifDurationsMs = {}
+    local clock = { source = 0, gif = 0 }
 
     for sequenceIndex, rawFrameNumber in ipairs(params.frameNumbers) do
       if type(rawFrameNumber) ~= "number" or math.floor(rawFrameNumber) ~= rawFrameNumber
@@ -922,10 +932,12 @@ local function renderAnimationGif(params)
       else
         previewSprite:newCel(previewLayer, targetFrame, frameImage, Point(0, 0))
       end
-      targetFrame.duration = sourceFrame.duration
+      -- A duration that GIF cannot hold would open a warning and leave this document active.
       local durationMs = frameDurationMs(sourceFrame)
+      local gifDurationMs = nextGifDuration(clock, durationMs)
+      targetFrame.duration = gifDurationMs / 1000
       table.insert(durationsMs, durationMs)
-      totalDurationMs = totalDurationMs + durationMs
+      table.insert(gifDurationsMs, gifDurationMs)
     end
 
     if not temporary and params.overwrite ~= true then
@@ -952,15 +964,17 @@ local function renderAnimationGif(params)
 
     local result = {
       success = true,
-      outputPath = temporary and nil or outputPath,
       frameNumbers = params.frameNumbers,
       durationsMs = durationsMs,
-      totalDurationMs = totalDurationMs,
+      totalDurationMs = clock.source,
+      gifDurationsMs = gifDurationsMs,
+      gifTotalDurationMs = clock.gif,
       width = outputWidth,
       height = outputHeight,
       scale = scale,
       loop = params.loop == true
     }
+    if not temporary then result.outputPath = outputPath end
     -- Restore the editor before reading the temporary file. Aseprite can pause
     -- file reads behind its script-security dialog; the source sprite must
     -- remain active even while that dialog is awaiting a user decision.

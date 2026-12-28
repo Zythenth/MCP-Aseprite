@@ -349,7 +349,8 @@ O conjunto completo contém **138 ferramentas únicas**. Para reduzir o contexto
 - Frames/tags: `list_frames`, `select_frame`, `create_frame`, `duplicate_frame`, `move_frame`, `delete_frame`, `set_frame_duration`, `set_frame_durations`, `create_tag`, `list_tags`, `update_tag`, `delete_tag`.
 - Revisão: `get_onion_skin`, `get_filmstrip`, `compare_frames`, `inspect_animation`, `render_animation_preview`.
 - `inspect_animation` combina frames, durações, tags, repetição, ordem efetiva de playback, camadas e cobertura de cels em uma resposta estruturada.
-- `render_animation_preview` retorna primeiro um GIF reproduzível e depois um contact sheet PNG na mesma ordem temporal, com `previewId`, timing, FPS médio e revisão observada.
+- `render_animation_preview` retorna um contact sheet PNG na ordem de playback, com `previewId`, timing, FPS médio e revisão observada, sem abrir nada no editor. Com `includeGif: true`, traz também um GIF reproduzível.
+- GIF só guarda durações em passos de 10 ms, a partir de 20 ms. O servidor ajusta a cópia exportada, distribui o arredondamento para manter o tempo total e informa a diferença em `timingAdjusted`. As durações do sprite não mudam.
 - Tags aceitam `forward`, `reverse`, `pingpong` e `pingpong_reverse`; `repeats: 0` representa loop contínuo.
 
 ### Cels, slices e seleções

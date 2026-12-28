@@ -138,6 +138,46 @@ function animationSelectionSchema(): Record<string, z.ZodTypeAny> {
   };
 }
 
+/** What a GIF had to change in the timing of the sprite, or nothing when it kept it. */
+export function gifTimingNote(gif: { durationsMs: number[]; gifDurationsMs: number[]; totalDurationMs: number; gifTotalDurationMs: number }): Record<string, unknown> {
+  if (gif.durationsMs.every((duration, index) => duration === gif.gifDurationsMs[index])) return {};
+  return {
+    timingAdjusted: {
+      reason: "GIF only holds steps of 10 ms, of at least 20 ms. The durations of the sprite did not change.",
+      requestedMs: gif.durationsMs,
+      usedMs: gif.gifDurationsMs,
+      totalDifferenceMs: gif.gifTotalDurationMs - gif.totalDurationMs,
+    },
+  };
+}
+
+async function renderPlaybackGif(
+  dispatcher: CommandDispatcher,
+  playback: ReturnType<typeof resolveAnimationPlayback>,
+  scale: number,
+  loop: boolean
+): Promise<{ base64: string; metadata: Record<string, unknown> }> {
+  const gif = await dispatcher.send<any>("render_animation_gif", {
+    frameNumbers: playback.frameNumbers,
+    tagName: playback.tagName ?? undefined,
+    scale,
+    loop,
+  }, 30_000);
+  if (typeof gif.gifBase64 !== "string" || gif.gifBase64.length === 0) throw new Error("Aseprite did not return a GIF preview.");
+  const bytes = Buffer.from(gif.gifBase64, "base64");
+  if (!["GIF87a", "GIF89a"].includes(bytes.subarray(0, 6).toString("ascii")) || bytes.length > MAX_GIF_PREVIEW_BYTES) {
+    throw new Error("Aseprite returned an invalid or oversized GIF preview.");
+  }
+  const expected = playback.frames.map((frame) => frame.durationMs);
+  if (JSON.stringify(gif.durationsMs) !== JSON.stringify(expected)) {
+    throw new Error("Animation timing changed while the preview was being rendered; inspect and render again.");
+  }
+  return {
+    base64: gif.gifBase64,
+    metadata: { width: gif.width, height: gif.height, scale, sizeBytes: bytes.length, ...gifTimingNote(gif) },
+  };
+}
+
 export function registerAnimationInspectionTools(
   server: McpServer,
   dispatcher: CommandDispatcher,
@@ -178,12 +218,13 @@ export function registerAnimationInspectionTools(
 
   server.tool(
     "render_animation_preview",
-    "Returns a playable GIF plus a PNG contact sheet for mandatory temporal and structural review of a tag or frame range. Preview scaling affects only the returned media and never the source canvas; do not call resize_canvas to match preview dimensions.",
+    "Returns a PNG contact sheet of a tag or frame range in playback order, with its timing, for temporal and structural review. Set includeGif to also get a playable GIF. Preview scaling affects only the returned media and never the source canvas; do not call resize_canvas to match preview dimensions.",
     {
       ...animationSelectionSchema(),
       loop: z.boolean().optional().describe("Override continuous looping; defaults to the selected tag repeat setting"),
-      scale: z.number().int().min(1).max(8).optional().default(2).describe("Nearest-neighbor output scale; never changes the source canvas"),
-      filmstripScale: z.number().int().min(1).max(8).optional().default(2),
+      includeGif: z.boolean().optional().default(false).describe("Also render a playable GIF. GIF timing is rounded to 10 ms steps of at least 20 ms, and the difference is reported"),
+      scale: z.number().int().min(1).max(8).optional().default(2).describe("Nearest-neighbor scale of the GIF; never changes the source canvas"),
+      filmstripScale: z.number().int().min(1).max(8).optional().default(2).describe("Nearest-neighbor scale of the contact sheet"),
       columns: z.number().int().min(1).max(16).optional().default(8),
       gap: z.number().int().min(0).max(8).optional().default(1),
     },
@@ -193,13 +234,14 @@ export function registerAnimationInspectionTools(
       toFrame?: number;
       direction?: AnimationDirection;
       loop?: boolean;
+      includeGif?: boolean;
       scale?: number;
       filmstripScale?: number;
       columns?: number;
       gap?: number;
     }) => {
       try {
-        requireAnimationCapability(state, "animationGif");
+        if (params.includeGif) requireAnimationCapability(state, "animationGif");
         const inspection = await fetchAnimationInspection(dispatcher, state);
         const playback = resolveAnimationPlayback(inspection, params);
         if (playback.frameNumbers.length > MAX_FILMSTRIP_FRAMES) {
@@ -210,7 +252,7 @@ export function registerAnimationInspectionTools(
         const columns = Math.min(params.columns ?? 8, playback.frameNumbers.length);
         const rows = Math.ceil(playback.frameNumbers.length / columns);
         const gap = params.gap ?? 1;
-        assertAnimationPixelBudget(inspection.width, inspection.height, playback.frameNumbers.length, scale);
+        if (params.includeGif) assertAnimationPixelBudget(inspection.width, inspection.height, playback.frameNumbers.length, scale);
         assertAnimationPixelBudget(inspection.width, inspection.height, playback.frameNumbers.length, filmstripScale);
         const filmstripWidth = columns * inspection.width * filmstripScale + (columns - 1) * gap;
         const filmstripHeight = rows * inspection.height * filmstripScale + (rows - 1) * gap;
@@ -218,27 +260,7 @@ export function registerAnimationInspectionTools(
           throw new Error(`Rendered filmstrip exceeds the ${MAX_RENDERED_PIXELS.toLocaleString()} pixel safety limit.`);
         }
         const loop = params.loop ?? playback.loopsContinuously;
-        const gif = await dispatcher.send<any>("render_animation_gif", {
-          frameNumbers: playback.frameNumbers,
-          tagName: playback.tagName ?? undefined,
-          scale,
-          loop,
-        }, 30_000);
-        if (typeof gif.gifBase64 !== "string" || gif.gifBase64.length === 0) {
-          throw new Error("Aseprite did not return a GIF preview.");
-        }
-        const gifBytes = Buffer.from(gif.gifBase64, "base64");
-        const signature = gifBytes.subarray(0, 6).toString("ascii");
-        if ((signature !== "GIF87a" && signature !== "GIF89a") || gifBytes.length > MAX_GIF_PREVIEW_BYTES) {
-          throw new Error("Aseprite returned an invalid or oversized GIF preview.");
-        }
-        if (
-          !Array.isArray(gif.durationsMs)
-          || gif.durationsMs.length !== playback.frames.length
-          || gif.durationsMs.some((duration: unknown, index: number) => duration !== playback.frames[index].durationMs)
-        ) {
-          throw new Error("Animation timing changed while the preview was being rendered; inspect and render again.");
-        }
+        const gif = params.includeGif ? await renderPlaybackGif(dispatcher, playback, scale, loop) : undefined;
         const frames = await fetchPlaybackFrames(dispatcher, state, playback.frameNumbers);
         const verification = await fetchAnimationInspection(dispatcher, state);
         if (typeof inspection.revision === "number" && verification.revision !== inspection.revision) {
@@ -246,7 +268,6 @@ export function registerAnimationInspectionTools(
         }
         const filmstrip = composeFilmstrip(frames.map((frame) => scaledImage(frame, filmstripScale)), columns, gap);
         const encodedFilmstrip = encodeRgbaToPngBase64(filmstrip.data, filmstrip.width, filmstrip.height);
-        const previewId = createHash("sha256").update(gifBytes).digest("hex");
         const effectiveRevision = inspection.revision ?? state.getRevision();
         const temporalHash = computeCanonicalTemporalHash(
           inspection.width,
@@ -255,6 +276,7 @@ export function registerAnimationInspectionTools(
           playback.frames.map((f) => f.durationMs),
           frames
         );
+        const previewId = createHash("sha256").update(JSON.stringify([temporalHash, playback.tagName ?? null, loop])).digest("hex");
 
         if (workflowState) {
           workflowState.registerPreview({
@@ -271,15 +293,15 @@ export function registerAnimationInspectionTools(
         }
 
         return { content: [
-          { type: "image" as const, data: gif.gifBase64, mimeType: "image/gif" },
           { type: "image" as const, data: encodedFilmstrip.base64, mimeType: "image/png" },
+          ...(gif ? [{ type: "image" as const, data: gif.base64, mimeType: "image/gif" }] : []),
           { type: "text" as const, text: JSON.stringify({
             success: true,
             previewId,
             temporalHash,
-            contentOrder: ["playableGif", "contactSheet", "metadata"],
+            contentOrder: ["contactSheet", ...(gif ? ["playableGif"] : []), "metadata"],
             playback: { ...playback, loop },
-            gif: { width: gif.width, height: gif.height, scale, sizeBytes: gifBytes.length },
+            ...(gif ? { gif: gif.metadata } : {}),
             contactSheet: { width: filmstrip.width, height: filmstrip.height, columns, rows, gap, scale: filmstripScale },
             revision: effectiveRevision,
           }, null, 2) },

@@ -29,6 +29,7 @@ import {
 import { bridgeToolError, bridgeToolResult } from "./common.js";
 import type { AnimationWorkflowState, CompactCompletionEvidence } from "../animationWorkflowState.js";
 import type { ApprovalState } from "../approvalState.js";
+import { gifTimingNote } from "./animation.js";
 
 const MAX_REFERENCE_FILE_BYTES = 64 * 1024 * 1024;
 const MAX_REFERENCE_DIMENSION = 4096;
@@ -892,6 +893,7 @@ export function registerFileTools(
           }, 60_000);
           return { content: [{ type: "text" as const, text: JSON.stringify({
             ...result,
+            ...gifTimingNote(result),
             format: params.format,
             playback,
             ...(completionEvidence ? { completionEvidence } : {}),

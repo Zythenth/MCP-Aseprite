@@ -815,7 +815,7 @@ describe("Animation Workflow State and Tools - Full Contract Verification", () =
       // Render animation preview
       const previewRes = await registeredTools.get("render_animation_preview")({});
       expect(previewRes.isError).toBeUndefined();
-      const metadata = JSON.parse(previewRes.content[2].text);
+      const metadata = JSON.parse(previewRes.content.at(-1).text);
       expect(metadata.previewId).toBeDefined();
       expect(metadata.temporalHash).toBeDefined();
 

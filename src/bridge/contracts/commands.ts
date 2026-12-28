@@ -228,8 +228,8 @@ export const COMMAND_CONTRACTS = {
   render_animation_gif: command("file", {
     frameNumbers: "array!", tagName: "string", scale: "int", loop: "bool", outputPath: "string", overwrite: "bool",
   }, {
-    success: "bool!", outputPath: "string", frameNumbers: "array!", durationsMs: "array!", totalDurationMs: "int!", width: "int!", height: "int!",
-    scale: "int!", loop: "bool!", gifBase64: "string", sizeBytes: "int",
+    success: "bool!", outputPath: "string", frameNumbers: "array!", durationsMs: "array!", totalDurationMs: "int!", gifDurationsMs: "array!", gifTotalDurationMs: "int!",
+    width: "int!", height: "int!", scale: "int!", loop: "bool!", gifBase64: "string", sizeBytes: "int",
   }),
   load_reference_image: command("read", { filePath: "string!" }, { success: "bool!", width: "int!", height: "int!", colorMode: "string!", pngBase64: "string!" }),
   show_human_approval: command("read", { title: "string", summary: "string", frameNumber: "int" }, {
