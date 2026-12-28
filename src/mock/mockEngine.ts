@@ -2937,12 +2937,17 @@ export class MockAsepriteEngine {
         this.savedRevision = 1;
         this.revision = 1;
         this.changeJournal = [{ revision: 1, pixelsChanged: 0, bounds: { x: 0, y: 0, width: this.width, height: this.height }, scope: "sprite", fullRefreshRequired: true, reason: "open_sprite" }];
-        return { success: true, filename: this.filename, revision: this.revision };
+        return { success: true, filename: this.filename, frames: this.frames.length, revision: this.revision };
 
       case "save_sprite_copy":
         this.refuseExistingFile(params.filePath, false);
         if (params.expectedFilePath && params.expectedFilePath.replace(/\\/g, "/") !== this.filename.replace(/\\/g, "/")) {
           throw this.refusal("SPRITE_CHANGED", `Sprite filename mismatch: expected '${params.expectedFilePath}', but active sprite is '${this.filename}'.`);
+        }
+        if (/\.png$/i.test(params.filePath)) {
+          const counts = [[this.layers.filter((layer) => !layer.isGroup).length, 1, "layers"], [this.frames.length, 1, "frames"], [this.tags.length, 0, "tags"]] as const;
+          const lost = counts.filter(([count, limit]) => count > limit).map(([count, , name]) => `${count} ${name}`);
+          if (lost.length > 0) throw this.refusal("FORMAT_LOSES_DATA", `A PNG cannot hold the ${lost.join(", ")} of this sprite.`);
         }
         this.writeFile(params.filePath, { width: this.width, height: this.height, frames: this.frames.length, pixels: this.getCompositeBuffer(1) });
         this.keepSavedCopy(params.filePath);

@@ -1337,7 +1337,7 @@ local COMMAND_CONTRACT = {
   get_sprite_info = { access = "read", params = { } },
   get_changes_since = { access = "read", params = { sinceRevision = "any", sessionId = "string" } },
   new_sprite = { access = "document", params = { width = "int", height = "int", colorMode = "enum:rgb,grayscale,indexed", returnPreview = "bool" } },
-  open_sprite = { access = "document", params = { filePath = "string!" } },
+  open_sprite = { access = "document", params = { filePath = "string!", asAnimation = "bool" } },
   resize_canvas = { access = "document", params = { width = "int!", height = "int!", anchor = "enum:top_left,center,top_right,bottom_left,bottom_right", returnPreview = "bool" } },
   get_canvas = { access = "read", params = { frameNumber = "int", layerName = "string" } },
   get_pixel_grid = { access = "read", params = { layerName = "string", layerIndex = "int", frameNumber = "int", format = "enum:hex,rgba,indexed,compact", region = "rect" } },
@@ -4294,13 +4294,16 @@ handlers.new_sprite = function(params)
 end
 
 handlers.open_sprite = function(params)
-  local spr = app.open(params.filePath)
-  if not spr then error("Failed to open sprite: " .. tostring(params.filePath)) end
-  app.sprite = spr
+  local alreadyOpen = {}
+  for _, open in ipairs(app.sprites) do alreadyOpen[open.id] = true end
+  -- Without an answer here, a numbered image opens a window that asks for the whole sequence.
+  app.command.OpenFile{ ui = false, filename = params.filePath, sequence = params.asAnimation and "yes" or "no" }
+  local spr = app.sprite
+  if not spr or alreadyOpen[spr.id] then fail("OPEN_FAILED", "The editor could not open '" .. params.filePath .. "'. The file may be damaged or of an unsupported version.") end
   state.revision = 1
   resetChangeJournal()
   recordChange(state.revision, "sprite", 0, rectToTable(spr.bounds), true, "open_sprite")
-  return { success = true, filename = spr.filename, revision = state.revision }
+  return { success = true, filename = spr.filename, frames = #spr.frames, revision = state.revision }
 end
 
 local function refuseExistingFile(path, overwrite)
@@ -4318,6 +4321,19 @@ handlers.save_sprite_copy = function(params)
   refuseExistingFile(params.filePath, false)
   if params.expectedFilePath and params.expectedFilePath:gsub("\\", "/") ~= (spr.filename or ""):gsub("\\", "/") then
     fail("SPRITE_CHANGED", "Sprite filename mismatch: expected '" .. params.expectedFilePath .. "', but active sprite is '" .. tostring(spr.filename) .. "'.")
+  end
+  if params.filePath:lower():match("%.png$") then
+    local imageLayers, allLayers = 0, {}
+    collectLayersRecursive(spr, allLayers)
+    for _, layer in ipairs(allLayers) do if not layer.isGroup then imageLayers = imageLayers + 1 end end
+    local lost = {}
+    if imageLayers > 1 then table.insert(lost, imageLayers .. " layers") end
+    if #spr.frames > 1 then table.insert(lost, #spr.frames .. " frames") end
+    if #spr.tags > 0 then table.insert(lost, #spr.tags .. " tags") end
+    -- The editor would open a window to warn about it, and wait for a click.
+    if #lost > 0 then
+      fail("FORMAT_LOSES_DATA", "A PNG cannot hold the " .. table.concat(lost, ", ") .. " of this sprite. Save it as .aseprite with save_project, and use export_png for the image.")
+    end
   end
   spr:saveCopyAs(params.filePath)
   return {

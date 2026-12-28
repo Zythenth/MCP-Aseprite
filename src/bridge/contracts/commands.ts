@@ -69,7 +69,7 @@ export const COMMAND_CONTRACTS = {
   new_sprite: command("document", { width: "int", height: "int", colorMode: "enum:rgb,grayscale,indexed", ...preview }, {
     success: "bool!", width: "int!", height: "int!", colorMode: "string!", revision: "int!", preview: "object",
   }),
-  open_sprite: command("document", { filePath: "string!" }, { success: "bool!", filename: "string!", revision: "int!" }),
+  open_sprite: command("document", { filePath: "string!", asAnimation: "bool" }, { success: "bool!", filename: "string!", frames: "int!", revision: "int!" }),
   resize_canvas: command("document", {
     width: "int!", height: "int!", anchor: "enum:top_left,center,top_right,bottom_left,bottom_right", ...preview,
   }, {

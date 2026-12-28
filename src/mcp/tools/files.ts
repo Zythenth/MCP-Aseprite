@@ -226,11 +226,12 @@ export function registerFileTools(
     "Opens an existing sprite file (.ase, .aseprite, .png) from disk. Accepts relative (project-root based) or absolute path.",
     {
       filePath: z.string().describe("File path to open in Aseprite (relative to project root or absolute)"),
+      asAnimation: z.boolean().optional().default(false).describe("For a numbered image such as walk1.png: true opens the whole sequence as frames, false opens only this file"),
     },
     async (params) => {
       try {
         const canonicalPath = validateOpenPath(params.filePath, undefined, true);
-        const res = await dispatcher.send<any>("open_sprite", { filePath: canonicalPath }, 15000);
+        const res = await dispatcher.send<any>("open_sprite", { filePath: canonicalPath, asAnimation: params.asAnimation ?? false }, 15000);
         if (typeof res.revision === "number") {
           stateTracker.setRevision(res.revision);
         }
@@ -251,10 +252,14 @@ export function registerFileTools(
     async () => {
       try {
         const status = await dispatcher.send<any>("aseprite_status", {}, 5000);
-        if (!status || !status.filename || typeof status.filename !== "string" || status.filename.trim() === "") {
-          throw new Error("Cannot save sprite: active sprite has no filename (use save_sprite_as first).");
+        if (!status?.hasActiveSprite) throw new Error("There is no open sprite to save.");
+        // A sprite that was never saved has a title, such as "Sprite-0001", instead of a path.
+        if (typeof status.filename !== "string" || !path.isAbsolute(status.filename)) {
+          throw new Error("This sprite was never saved, so it has no file yet. Use save_project or save_sprite_as to choose one.");
         }
-        const canonicalPath = validateOpenPath(status.filename);
+        const canonicalPath = fs.existsSync(status.filename)
+          ? validateOpenPath(status.filename)
+          : validateSaveAsPath(status.filename, true);
         const res = await saveActiveSprite(dispatcher, { path: canonicalPath, overwrite: true }, { filename: status.filename });
         return {
           content: [{ type: "text" as const, text: JSON.stringify(res, null, 2) }],
@@ -270,7 +275,7 @@ export function registerFileTools(
     "save_sprite_as",
     "Saves the active sprite to a specific target file path on disk. Accepts relative (project-root based) or absolute path.",
     {
-      filePath: z.string().describe("Target file path (.aseprite, .ase, or .png; relative or absolute)"),
+      filePath: z.string().describe("Target file path (.aseprite or .ase; .png only for a sprite with one layer, one frame and no tags); relative or absolute"),
       overwrite: z.boolean().optional().default(false).describe("Whether to overwrite existing target file"),
     },
     async (params) => {

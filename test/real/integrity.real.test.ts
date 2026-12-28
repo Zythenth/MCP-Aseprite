@@ -315,6 +315,46 @@ describe.skipIf(!hasRealEditor)("artwork integrity in the real editor", () => {
     });
   });
 
+  it.each<[string, string, Record<string, unknown>]>([
+    ["two layers", "create_layer", { name: "Top" }], ["two frames", "create_frame", {}], ["a tag", "create_tag", { name: "one", fromFrame: 1, toFrame: 1 }],
+  ])("saving %s as PNG is refused without opening a window", async (_what, tool, args) => {
+    await editor.ok(tool, args);
+    const refused = await editor.call("save_sprite_as", { filePath: path.join(editor.workspace, "flat.png") });
+    expect(refused.json).toMatchObject({ success: false, code: "FORMAT_LOSES_DATA" });
+    expect(refused.json.error).toContain("export_png");
+    expect(refused.ms).toBeLessThan(1000);
+  });
+
+  it("opening a numbered image asks nothing, and the sequence is an explicit choice", async () => {
+    for (const number of [1, 2, 3]) await editor.ok("export_png", { outputPath: path.join(editor.workspace, `walk${number}.png`), overwrite: true });
+    const first = path.join(editor.workspace, "walk1.png");
+    expect(await editor.ok("open_sprite", { filePath: first })).toMatchObject({ filename: first, frames: 1 });
+    expect(await editor.ok("open_sprite", { filePath: first, asAnimation: true })).toMatchObject({ filename: first, frames: 3 });
+    fs.writeFileSync(path.join(editor.workspace, "broken.png"), "not an image");
+    const active = (await editor.sprite()).filename;
+    expect((await editor.call("open_sprite", { filePath: path.join(editor.workspace, "broken.png") })).json).toMatchObject({ code: "OPEN_FAILED" });
+    expect((await editor.sprite()).filename).toBe(active);
+  });
+
+  it("a new sprite explains how to be saved, and one opened through a link saves its real file", async () => {
+    expect((await editor.call("save_sprite")).json.error).toMatch(/never saved.*save_project/);
+    const file = path.join(editor.workspace, "linked.aseprite");
+    await editor.ok("save_sprite_as", { filePath: file });
+    const link = path.join(editor.workspace, "shortcut.aseprite");
+    fs.symlinkSync(file, link);
+    await editor.lua(`app.open(${JSON.stringify(link)}) return ""`);
+    await editor.ok("set_pixel", { x: 3, y: 3, color: RED });
+    await editor.ok("save_sprite");
+    expect(fs.lstatSync(link).isSymbolicLink()).toBe(true);
+    expect(celPixels(editor.readFile(file), "Layer 1")).toEqual({ "3,3": RED });
+    fs.rmSync(file);
+    fs.rmSync(link);
+    await editor.ok("save_sprite_as", { filePath: file });
+    fs.rmSync(file);
+    await editor.ok("save_sprite");
+    expect(fs.existsSync(file)).toBe(true);
+  });
+
   it("saving marks the sprite as saved, keeps its history and leaves only the file", async () => {
     const folder = path.join(editor.workspace, "saving");
     fs.mkdirSync(folder);
