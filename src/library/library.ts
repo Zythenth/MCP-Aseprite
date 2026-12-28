@@ -10,6 +10,7 @@ import {
   describeIssues, LIBRARY_FORMAT, LibraryError, loadLibraryConfig, nameSchema, SUBJECT_FIELDS, type LibraryConfig,
 } from "./libraryConfig.js";
 import { shrink } from "./contactSheet.js";
+import { ArtProduction } from "./production.js";
 import { compareWithStandards, type StandardEntry } from "./standards.js";
 import { cardText, LibraryStorage, sha256 } from "./storage.js";
 
@@ -332,6 +333,7 @@ export class ArtLibrary {
       const name = this.storage.relative(leftover);
       if (repair && Date.now() - fs.lstatSync(leftover).mtimeMs > 10 * 60_000) { fs.rmSync(leftover, { recursive: true, force: true }); repaired.push(name); } else problems.push({ code: "cut_write", path: name, detail: "Left by a write that did not finish. It is ignored." });
     }
+    new ArtProduction(this).list(problems);
     contents = this.scan();
     if (this.readIndex() !== this.indexText(contents)) {
       if (repair) { await this.refreshIndex(); repaired.push(this.config.paths.index); } else problems.push({ code: "stale_index", path: this.config.paths.index, detail: "The index is missing or differs from the cards." });
@@ -401,7 +403,7 @@ export class ArtLibrary {
   /** Every folder that holds versions, and whether it is a trial one. */
   private itemFolders(problems: LibraryProblem[]): Map<string, boolean> {
     const found = new Map<string, boolean>();
-    const { references, standards, trials } = this.config.paths;
+    const { references, standards, trials, production } = this.config.paths;
     const visit = (folder: string, trial: boolean, depth: number): void => {
       let names: string[];
       try { names = this.storage.folders(folder); } catch (error) { problems.push(this.problem(error, folder)); return; }
@@ -409,7 +411,7 @@ export class ArtLibrary {
       if (depth >= MAX_DEPTH) return;
       for (const name of names) {
         const child = folder ? `${folder}/${name}` : name;
-        if (!trial && [references, standards, trials].includes(child)) continue;
+        if (!trial && [references, standards, trials, production].includes(child)) continue;
         visit(child, trial, depth + 1);
       }
     };
@@ -483,6 +485,13 @@ export class ArtLibrary {
     } catch (error: any) { return { ...entry, state: "altered", detail: error?.message ?? String(error) }; }
   }
 
+  /** What a piece needs for being submitted later, without writing anything. Gives back its subject. */
+  public checkNewItem(assetId: string, subject: Subject): Subject {
+    const checked = this.checkSubject(subject);
+    this.itemFolder(this.checkAssetId(assetId), checked, false);
+    return checked;
+  }
+
   private checkAssetId(assetId: string): string {
     const parsed = nameSchema.safeParse(assetId);
     if (!parsed.success) throw new LibraryError("BAD_NAME", `assetId: ${parsed.error.issues[0].message}`);
@@ -517,14 +526,14 @@ export class ArtLibrary {
   }
 
   private itemFolder(assetId: string, subject: Subject, trial: boolean): string {
-    const { items, trials, references, standards } = this.config.paths;
+    const { items, trials, references, standards, production } = this.config.paths;
     if (trial) return `${trials}/${assetId}`;
     const values: Record<string, string | undefined> = { project: this.config.project, ...subject, assetId };
     const missing = [...items.matchAll(/\{([^{}]*)\}/g)].map((match) => match[1]).filter((field) => !values[field]);
     if (missing.length) throw new LibraryError("SUBJECT_INCOMPLETE", `The folder of an item needs: ${[...new Set(missing)].join(", ")}.`);
     const folder = items.replace(/\{([^{}]*)\}/g, (_, field: string) => values[field]!);
     if (folder.split("/").some((part) => !nameSchema.safeParse(part).success)) throw new LibraryError("BAD_NAME", `'${folder}' has a folder name that is too long or not valid.`);
-    if ([references, standards, trials].some((fixed) => `${folder}/`.toLowerCase().startsWith(`${fixed}/`.toLowerCase()))) throw new LibraryError("BAD_NAME", `'${folder}' is inside a folder that the library uses for something else.`);
+    if ([references, standards, trials, production].some((fixed) => `${folder}/`.toLowerCase().startsWith(`${fixed}/`.toLowerCase()))) throw new LibraryError("BAD_NAME", `'${folder}' is inside a folder that the library uses for something else.`);
     if (folder.split("/").includes("versions")) throw new LibraryError("BAD_NAME", "'versions' cannot be the name of a folder of an item.");
     return folder;
   }

@@ -64,6 +64,12 @@ export function approvalFolder(env: NodeJS.ProcessEnv = process.env): string | n
   return work === null ? null : env.ASEPRITE_MCP_WORK_DIR === undefined ? path.join(path.dirname(work), "approvals") : path.join(work, "approvals");
 }
 
+/** Folder of what the batch exports have already written. */
+export function batchFolder(env: NodeJS.ProcessEnv = process.env): string | null {
+  const approvals = approvalFolder(env);
+  return approvals === null ? null : path.join(path.dirname(approvals), "batches");
+}
+
 export class DocumentWork {
   /** These always answer for the active sprite. */
   public readonly livePainting = ofActive(() => this.current().livePainting);

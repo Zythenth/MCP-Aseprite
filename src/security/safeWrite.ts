@@ -80,7 +80,9 @@ async function publish(temporary: string, target: WriteTarget): Promise<void> {
 export async function writeFilesSafely<T>(
   targets: WriteTarget[],
   write: (temporaries: string[]) => Promise<T>,
-  expected: (result: T, index: number) => ExpectedContent = () => ({})
+  expected: (result: T, index: number) => ExpectedContent = () => ({}),
+  /** Called when every file is whole and none has taken its place yet. */
+  ready: (temporaries: string[], result: T) => void = () => undefined
 ): Promise<{ result: T; files: FileSummary[] }> {
   for (const target of targets) {
     if (!target.byLibrary && belongsToLibrary(target.path)) throw new FileWriteError("ART_LIBRARY", `Nothing was written to '${target.path}': ${OWNED_BY_LIBRARY}`);
@@ -102,6 +104,7 @@ export async function writeFilesSafely<T>(
         throw new FileWriteError("WRITE_INCOMPLETE", `Could not write '${target.path}': ${reasonOf(error)}. Check the free disk space and the permissions of the folder. The previous file, if any, was not changed.`);
       }
     });
+    ready(temporaries, result);
     for (const [index, target] of targets.entries()) {
       await publish(temporaries[index], target);
       if (!target.overwrite) published.push(target.path);

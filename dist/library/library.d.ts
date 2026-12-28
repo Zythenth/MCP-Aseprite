@@ -157,6 +157,8 @@ export declare class ArtLibrary {
     private versionNumbers;
     private readItem;
     private readVersion;
+    /** What a piece needs for being submitted later, without writing anything. Gives back its subject. */
+    checkNewItem(assetId: string, subject: Subject): Subject;
     private checkAssetId;
     private checkSubject;
     private checkConsulted;

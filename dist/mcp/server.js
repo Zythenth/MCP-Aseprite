@@ -28,7 +28,7 @@ import { registerLivePaintingTools } from "./tools/livePainting.js";
 import { registerDirectionalActionTools } from "./tools/directionalActions.js";
 import { registerLibraryTools } from "./tools/library.js";
 import { registerProjectProfileTools } from "./tools/projectProfile.js";
-import { approvalFolder, DocumentWork, workFolder } from "./documentWork.js";
+import { approvalFolder, batchFolder, DocumentWork, workFolder } from "./documentWork.js";
 import { ApprovalWindow } from "../approval/approvalWindow.js";
 import { ApprovalState } from "./approvalState.js";
 import { DocumentSession } from "./documentSession.js";
@@ -72,7 +72,7 @@ export function createMcpServer(dispatcher, stateTracker, options = {}) {
     if (enabledToolsets.has("files"))
         registerEngineExportTools(toolRegistrar, activeDispatcher, activeStateTracker, approvalState);
     if (enabledToolsets.has("files"))
-        registerBatchExportTools(toolRegistrar, activeDispatcher);
+        registerBatchExportTools(toolRegistrar, activeDispatcher, batchFolder(options.workFolder === undefined ? process.env : { ASEPRITE_MCP_WORK_DIR: options.workFolder ?? "" }));
     if (enabledToolsets.has("shapes"))
         registerShapeTools(toolRegistrar, activeDispatcher, activeStateTracker);
     if (enabledToolsets.has("layers"))

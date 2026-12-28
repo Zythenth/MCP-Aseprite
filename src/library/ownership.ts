@@ -3,7 +3,7 @@ import path from "node:path";
 
 export const OWNED_BY_LIBRARY = "it belongs to the art library, where a version never changes. Save it somewhere else, and send it to the library with library_submit.";
 
-const DEFAULT_FOLDERS = { references: "references", standards: "standards", trials: "trials", index: "library-index.json" };
+const DEFAULT_FOLDERS = { references: "references", standards: "standards", trials: "trials", production: "production", index: "library-index.json" };
 const VERSION_FOLDER = /^v\d{3,4}$/i;
 
 const isFile = (target: string): boolean => fs.statSync(target, { throwIfNoEntry: false })?.isFile() ?? false;
@@ -23,7 +23,7 @@ function fixedPlaces(folder: string): string[] | null {
 }
 
 /**
- * Whether a file is one that the art library keeps: a frozen version, an official copy, a reference, a rule or its index.
+ * Whether a file is one that the art library keeps: a frozen version, an official copy, a reference, a rule, the list of what is to be made or its index.
  * The library is recognized by its own files, so this holds for every program that asks, whatever its settings.
  * Other folders beside it, such as the ones with work in progress, stay free. Expects a path without links.
  */

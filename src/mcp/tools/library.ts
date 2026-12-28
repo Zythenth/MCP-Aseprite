@@ -7,7 +7,8 @@ import type { CommandDispatcher } from "../../bridge/dispatcher.js";
 import { decodePngBase64Sync, decodePngBufferSync, type ImageBuffer } from "../../image/png.js";
 import { captureActiveSprite, measureCapture } from "../../library/capture.js";
 import { decideWaiting, listWaiting, nameWaiting, type Decided } from "../../library/decisions.js";
-import { ArtLibrary, type VersionEntry } from "../../library/library.js";
+import { ArtLibrary, type LibraryProblem, type VersionEntry } from "../../library/library.js";
+import { ArtProduction, countProduction, PRODUCTION_STATES, type ProductionState } from "../../library/production.js";
 import { LibraryError, loadLibraryConfig, nameSchema, resolveLibraryRoot } from "../../library/libraryConfig.js";
 import { limitSchema } from "../../library/cards.js";
 import { LibraryQuery, type QueryAnswer } from "../../library/query.js";
@@ -215,6 +216,60 @@ export function registerLibraryTools(server: McpServer, dispatcher: CommandDispa
           ...(skipped.length ? { skipped: skipped.map(({ what, why }) => ({ item: nameWaiting(what), code: why.code, error: why.message })) } : {}),
           next: left === 0 ? "Nothing else waits. Look at the comments before drawing again." : stopped === "later" ? "The user closed the window without deciding. Do not open it again until they ask."
             : stopped === "open" ? "The window is still open in Aseprite. Tell the user, and call again to hear the answer." : stopped === "waiting" ? "Another request is on the screen. Call again later." : "Call again to go on with the next one.",
+        } });
+      } catch (error) { return failure(error); }
+    }
+  );
+
+  server.tool(
+    "library_expect",
+    "Files the pieces that the project needs, so that the work can go on after a cut and be shared by several agents. Each one is only a name and a subject. Sending the same list again adds what is missing and changes nothing else.",
+    { pieces: z.array(z.object({ assetId: nameSchema, ...subject, note: z.string().max(600).optional().describe("What to know before drawing it") }).strict()).min(1).max(500) },
+    async ({ pieces }) => {
+      try {
+        const profile = loadProfile();
+        // Before drawing there are only names to compare.
+        const names = profile && { ...profile, types: profile.types && Object.fromEntries(Object.keys(profile.types).map((type) => [type, { directions: [], anchors: [] }])) };
+        const outside = names ? pieces.flatMap(({ assetId, note: _, ...about }) => checkAgainstProfile(names, { assetId, subject: about, width: 0, height: 0, frames: [], tags: [] }).map((one) => ({ assetId, says: describeDeviation(one) }))) : [];
+        const result = await new ArtProduction(open()).expect(pieces.map(({ assetId, note, ...about }) => ({ assetId, note, subject: about })));
+        return answer({ pictures: [], body: { success: true, ...result, ...(outside.length ? { outsideProfile: outside.slice(0, 50), moreOutsideProfile: Math.max(0, outside.length - 50) || undefined } : {}) } });
+      } catch (error) { return failure(error); }
+    }
+  );
+
+  server.tool(
+    "library_take_next",
+    "Gives you the next piece to draw and marks it as yours, so that nobody else draws it. If you had taken one and did not submit it, gives that one again: after a cut, call this first. The piece leaves your hands when library_submit freezes its version. One that was refused comes back with the reason.",
+    {
+      worker: nameSchema.describe("Your name. It is the same after a restart, and another agent at work has another one"),
+      assetId: nameSchema.optional().describe("This piece, instead of the next one"),
+      ...subject,
+      setAside: z.object({ assetId: nameSchema, why: z.string().min(1).max(600) }).strict().optional().describe("A piece that cannot be made now. It stops coming, until somebody asks for it by name"),
+    },
+    async ({ worker, setAside, ...filter }) => {
+      try {
+        const production = new ArtProduction(open());
+        if (setAside) production.setAside(worker, setAside.assetId, setAside.why);
+        const taken = production.take(worker, filter);
+        return answer({ pictures: [], body: taken
+          ? { success: true, piece: taken.entry, resumed: taken.resumed, next: `Call library_query about it, draw it, and send it with library_submit under this assetId and subject.${taken.resumed ? " You had already taken it: look for a file that you were working on." : ""}` }
+          : { success: true, piece: null, next: "Nothing is free. See library_progress." } });
+      } catch (error) { return failure(error); }
+    }
+  );
+
+  server.tool(
+    "library_progress",
+    "How far the expected pieces are: how many are expected, in progress, submitted, returned, approved or set aside, in all and by entity. With 'state' or a subject, lists them. Read from the files each time.",
+    { state: z.enum(PRODUCTION_STATES as [ProductionState, ...ProductionState[]]).optional(), ...subject, offset: z.number().int().min(0).optional().default(0) },
+    async ({ state, offset, ...about }) => {
+      try {
+        const problems: LibraryProblem[] = [], fields = Object.entries(about).filter(([, value]) => value !== undefined) as Array<[keyof typeof about, string]>;
+        const some = new ArtProduction(open()).list(problems).filter((entry) => (state === undefined || entry.state === state) && fields.every(([field, value]) => entry.subject[field] === value));
+        const { total, entities, finished } = countProduction(some), listed = state !== undefined || fields.length > 0;
+        return answer({ pictures: [], body: {
+          pieces: some.length, total, finishedEntities: finished, ...(listed ? { list: some.slice(offset, offset + 50), more: Math.max(0, some.length - offset - 50) || undefined } : { openEntities: entities.slice(offset, offset + 50), more: Math.max(0, entities.length - offset - 50) || undefined }),
+          ...(problems.length ? { problems: problems.slice(0, 20) } : {}),
         } });
       } catch (error) { return failure(error); }
     }

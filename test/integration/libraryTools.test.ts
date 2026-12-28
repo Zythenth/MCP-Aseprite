@@ -67,13 +67,28 @@ describe("library tools", () => {
 
   it("has no parameter that decides, in any tool", async () => {
     const { tools } = await harness.client.listTools();
-    expect(tools.filter((tool) => tool.name.startsWith("library_")).map((tool) => tool.name).sort()).toEqual(["library_add_reference", "library_propose_standard", "library_query", "library_repair", "library_request_decision", "library_submit", "library_verify"]);
+    expect(tools.filter((tool) => tool.name.startsWith("library_")).map((tool) => tool.name).sort()).toEqual(["library_add_reference", "library_expect", "library_progress", "library_propose_standard", "library_query", "library_repair", "library_request_decision", "library_submit", "library_take_next", "library_verify"]);
     const names = (schema: any): string[] => schema && typeof schema === "object"
       ? [...Object.keys(schema.properties ?? {}), ...(schema.enum ?? []).map(String), ...Object.values(schema).flatMap(names)] : [];
-    for (const tool of tools.filter((candidate) => candidate.name.startsWith("library_"))) {
+    // library_progress only reads, and its field chooses what to list.
+    for (const tool of tools.filter((candidate) => candidate.name.startsWith("library_") && candidate.name !== "library_progress")) {
       expect(names(tool.inputSchema).filter((name) => name !== "approved_art" && /approv|decision|decide|accept|reject|state|confirm/i.test(name)), tool.name).toEqual([]);
     }
     expect((await call("library_submit", { ...crab, approved: true })).body.error).toMatch(/unknown parameter 'approved'/);
+  });
+
+  it("shares a list of pieces and tells how far it is", async () => {
+    const pieces = ["crab", "shrimp", "snail"].map((entity) => ({ assetId: `${entity}-idle`, type: "unit", entity, animation: "idle", note: "Seen from the side." }));
+    expect((await call("library_expect", { pieces })).body).toMatchObject({ success: true, added: 3, already: 0 });
+    expect((await call("library_take_next", { worker: "ana" })).body).toMatchObject({ resumed: false, piece: { assetId: "crab-idle", note: "Seen from the side.", state: "in_progress" } });
+    expect((await call("library_take_next", { worker: "bia", setAside: { assetId: "shrimp-idle", why: "no palette" } })).body).toMatchObject({ piece: { assetId: "snail-idle" } });
+    await harness.callTool("new_sprite", { width: 8, height: 8 });
+    await harness.callTool("draw_rectangle", { x: 1, y: 1, width: 5, height: 5, color: "#C2503F", filled: true });
+    await call("library_submit", crab);
+    expect((await call("library_progress")).body).toEqual(expect.objectContaining({ pieces: 3, total: { in_progress: 1, submitted: 1, set_aside: 1 }, finishedEntities: 0 }));
+    expect((await call("library_progress", { state: "set_aside" })).body.list).toMatchObject([{ assetId: "shrimp-idle", because: "no palette" }]);
+    expect((await call("library_take_next", { worker: "ana" })).body).toMatchObject({ piece: null });
+    expect((await call("library_take_next", { worker: "ana", assetId: "crab-idle" })).body).toMatchObject({ success: false, code: "NOT_FREE" });
   });
 
   it("does not count as the stroke of a live painting stage", async () => {
@@ -210,7 +225,7 @@ describe("library tools", () => {
 
   it("offers only consulting and checking in read-only mode, and nothing without a library folder", async () => {
     const names = (server: any): string[] => Object.keys(server._registeredTools).filter((name) => name.startsWith("library_")).sort();
-    expect(names(createMcpServer(undefined, undefined, { readOnly: true }))).toEqual(["library_query", "library_verify"]);
+    expect(names(createMcpServer(undefined, undefined, { readOnly: true }))).toEqual(["library_progress", "library_query", "library_verify"]);
     expect(names(createMcpServer(undefined, undefined, { toolsets: ["core", "visual"] }))).toEqual([]);
     process.env.ASEPRITE_LIBRARY_ROOT = "";
     expect(names(createMcpServer())).toEqual([]);

@@ -35,6 +35,11 @@ export function approvalFolder(env = process.env) {
     const work = workFolder(env);
     return work === null ? null : env.ASEPRITE_MCP_WORK_DIR === undefined ? path.join(path.dirname(work), "approvals") : path.join(work, "approvals");
 }
+/** Folder of what the batch exports have already written. */
+export function batchFolder(env = process.env) {
+    const approvals = approvalFolder(env);
+    return approvals === null ? null : path.join(path.dirname(approvals), "batches");
+}
 export class DocumentWork {
     state;
     folder;

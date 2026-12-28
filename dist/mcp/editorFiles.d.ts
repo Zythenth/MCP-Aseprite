@@ -14,7 +14,9 @@ export interface EditorExport {
 export declare function exportFromEditor(dispatcher: CommandDispatcher, exports: EditorExport[], texts?: Array<{
     target: WriteTarget;
     text: string | ((exported: string[]) => string);
-}>): Promise<Array<Record<string, any>>>;
+}>, 
+/** Called with the finished files right before they take their places. */
+onReady?: (exported: string[], results: Array<Record<string, any>>) => void): Promise<Array<Record<string, any>>>;
 export interface SavedSprite {
     success: true;
     filename: string;

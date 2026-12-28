@@ -41,6 +41,7 @@ const TOOLS_BY_CLASS = {
         "save_sprite", "save_sprite_as", "save_project", "export_png", "export_sprite_sheet", "export_animation",
         "export_engine_assets", "batch_export_sprites",
         "library_repair", "library_add_reference", "library_submit", "library_propose_standard", "library_request_decision",
+        "library_expect", "library_take_next",
     ],
     /** Changes only what is selected in the editor. */
     context: [
@@ -66,7 +67,7 @@ const TOOLS_BY_CLASS = {
         "assess_directional_mirroring", "lint_pixel_art", "analyze_palette", "find_perceptual_palette_color",
         "generate_palette_ramp", "create_review_checkpoint", "list_review_checkpoints", "compare_review_checkpoint",
         "delete_review_checkpoint", "add_lint_waiver", "list_lint_waivers", "delete_lint_waiver",
-        "library_verify", "library_query", "check_project_profile",
+        "library_verify", "library_query", "library_progress", "check_project_profile",
     ],
 };
 const CLASS_OF_TOOL = new Map(Object.entries(TOOLS_BY_CLASS).flatMap(([kind, names]) => names.map((name) => [name, kind])));
@@ -85,7 +86,7 @@ export function isReadOnlyTool(name) {
 /** These choose the sprites they work on, and the control of live painting has its own checks. */
 const CHOOSES_DOCUMENT = new Set(["new_sprite", "open_sprite", "select_document", "batch_export_sprites"]);
 /** These write in the art library and have nothing to do with the open sprite. */
-const ABOUT_NO_SPRITE = new Set(["library_repair", "library_add_reference", "library_propose_standard", "library_request_decision"]);
+const ABOUT_NO_SPRITE = new Set(["library_repair", "library_add_reference", "library_propose_standard", "library_request_decision", "library_expect", "library_take_next"]);
 /** Whether a tool leaves the open sprite alone, although it writes something. */
 export const isAboutNoSprite = (name) => ABOUT_NO_SPRITE.has(name);
 /** Whether a tool changes or saves the sprite that the client has been working on. */

@@ -5,6 +5,7 @@
     "references": "library/references",
     "standards": "library/standards",
     "trials": "library/trials",
+    "production": "library/production",
     "index": "library/index.json",
     "items": "art/{faction}/{type}/{entity}/{assetId}"
   },

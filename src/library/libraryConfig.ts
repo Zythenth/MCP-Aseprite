@@ -40,6 +40,8 @@ export const libraryConfigSchema = z.object({
     standards: plainFolderSchema.default("standards"),
     /** Trial pieces live apart and are never sent to the official folder. */
     trials: plainFolderSchema.default("trials"),
+    /** What the project needs and who is making it. */
+    production: plainFolderSchema.default("production"),
     /** Summary for people and other programs. It is rebuilt from the cards and nothing is decided from it. */
     index: z.string().regex(/^(?:[A-Za-z0-9][A-Za-z0-9_-]{0,79}\/)*[A-Za-z0-9][A-Za-z0-9_-]{0,79}\.json$/, "Use a relative path that ends in .json.").default("library-index.json"),
     items: folderSchema.default("items/{faction}/{type}/{entity}/{assetId}")
@@ -63,7 +65,7 @@ export const libraryConfigSchema = z.object({
   }),
   rejectionReasons: z.array(nameSchema).min(1).max(40).default([...DEFAULT_REJECTION_REASONS]),
 }).strict().superRefine((config, context) => {
-  const fixed = [config.paths.references, config.paths.standards, config.paths.trials].map((folder) => folder.toLowerCase());
+  const fixed = [config.paths.references, config.paths.standards, config.paths.trials, config.paths.production].map((folder) => folder.toLowerCase());
   const itemsRoot = config.paths.items.toLowerCase().split("{")[0];
   const clash = fixed.find((folder, index) => fixed.some((other, position) => position !== index && `${other}/`.startsWith(`${folder}/`))
     || itemsRoot.startsWith(`${folder}/`));

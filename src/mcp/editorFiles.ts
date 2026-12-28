@@ -19,7 +19,9 @@ export interface EditorExport {
 export async function exportFromEditor(
   dispatcher: CommandDispatcher,
   exports: EditorExport[],
-  texts: Array<{ target: WriteTarget; text: string | ((exported: string[]) => string) }> = []
+  texts: Array<{ target: WriteTarget; text: string | ((exported: string[]) => string) }> = [],
+  /** Called with the finished files right before they take their places. */
+  onReady?: (exported: string[], results: Array<Record<string, any>>) => void
 ): Promise<Array<Record<string, any>>> {
   const { result, files } = await writeFilesSafely(
     [...exports, ...texts].map((item) => item.target),
@@ -31,7 +33,8 @@ export async function exportFromEditor(
       for (const [index, { text }] of texts.entries()) fs.writeFileSync(temporaries[exports.length + index], typeof text === "string" ? text : text(temporaries.slice(0, exports.length)), "utf8");
       return results;
     },
-    (results, index) => ({ width: results[index]?.width, height: results[index]?.height })
+    (results, index) => ({ width: results[index]?.width, height: results[index]?.height }),
+    onReady && ((temporaries, results) => onReady(temporaries.slice(0, exports.length), results))
   );
   return result.map((item, index) => ({ ...item, outputPath: exports[index].target.path, sizeBytes: files[index].sizeBytes }));
 }

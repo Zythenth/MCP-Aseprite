@@ -13,6 +13,8 @@ export declare const libraryConfigSchema: z.ZodEffects<z.ZodObject<{
         standards: z.ZodDefault<z.ZodEffects<z.ZodEffects<z.ZodString, string, string>, string, string>>;
         /** Trial pieces live apart and are never sent to the official folder. */
         trials: z.ZodDefault<z.ZodEffects<z.ZodEffects<z.ZodString, string, string>, string, string>>;
+        /** What the project needs and who is making it. */
+        production: z.ZodDefault<z.ZodEffects<z.ZodEffects<z.ZodString, string, string>, string, string>>;
         /** Summary for people and other programs. It is rebuilt from the cards and nothing is decided from it. */
         index: z.ZodDefault<z.ZodString>;
         items: z.ZodEffects<z.ZodDefault<z.ZodEffects<z.ZodString, string, string>>, string, string | undefined>;
@@ -21,12 +23,14 @@ export declare const libraryConfigSchema: z.ZodEffects<z.ZodObject<{
         references: string;
         standards: string;
         trials: string;
+        production: string;
         items: string;
     }, {
         index?: string | undefined;
         references?: string | undefined;
         standards?: string | undefined;
         trials?: string | undefined;
+        production?: string | undefined;
         items?: string | undefined;
     }>>;
     /** When a list is given, other values are refused. */
@@ -59,6 +63,7 @@ export declare const libraryConfigSchema: z.ZodEffects<z.ZodObject<{
         references: string;
         standards: string;
         trials: string;
+        production: string;
         items: string;
     };
     vocabulary: {
@@ -79,6 +84,7 @@ export declare const libraryConfigSchema: z.ZodEffects<z.ZodObject<{
         references?: string | undefined;
         standards?: string | undefined;
         trials?: string | undefined;
+        production?: string | undefined;
         items?: string | undefined;
     } | undefined;
     vocabulary?: {
@@ -99,6 +105,7 @@ export declare const libraryConfigSchema: z.ZodEffects<z.ZodObject<{
         references: string;
         standards: string;
         trials: string;
+        production: string;
         items: string;
     };
     vocabulary: {
@@ -119,6 +126,7 @@ export declare const libraryConfigSchema: z.ZodEffects<z.ZodObject<{
         references?: string | undefined;
         standards?: string | undefined;
         trials?: string | undefined;
+        production?: string | undefined;
         items?: string | undefined;
     } | undefined;
     vocabulary?: {

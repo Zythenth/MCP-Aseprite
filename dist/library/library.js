@@ -5,6 +5,7 @@ import { buildFrameSheet, cutFrameSheet, hashArtwork } from "./artHash.js";
 import { candidateCardSchema, decisionCardSchema, referenceCardSchema, standardAnswerSchema, standardCardSchema, } from "./cards.js";
 import { describeIssues, LIBRARY_FORMAT, LibraryError, loadLibraryConfig, nameSchema, SUBJECT_FIELDS, } from "./libraryConfig.js";
 import { shrink } from "./contactSheet.js";
+import { ArtProduction } from "./production.js";
 import { compareWithStandards } from "./standards.js";
 import { cardText, LibraryStorage, sha256 } from "./storage.js";
 const CANDIDATE = "candidate.json";
@@ -323,6 +324,7 @@ export class ArtLibrary {
             else
                 problems.push({ code: "cut_write", path: name, detail: "Left by a write that did not finish. It is ignored." });
         }
+        new ArtProduction(this).list(problems);
         contents = this.scan();
         if (this.readIndex() !== this.indexText(contents)) {
             if (repair) {
@@ -397,7 +399,7 @@ export class ArtLibrary {
     /** Every folder that holds versions, and whether it is a trial one. */
     itemFolders(problems) {
         const found = new Map();
-        const { references, standards, trials } = this.config.paths;
+        const { references, standards, trials, production } = this.config.paths;
         const visit = (folder, trial, depth) => {
             let names;
             try {
@@ -415,7 +417,7 @@ export class ArtLibrary {
                 return;
             for (const name of names) {
                 const child = folder ? `${folder}/${name}` : name;
-                if (!trial && [references, standards, trials].includes(child))
+                if (!trial && [references, standards, trials, production].includes(child))
                     continue;
                 visit(child, trial, depth + 1);
             }
@@ -513,6 +515,12 @@ export class ArtLibrary {
             return { ...entry, state: "altered", detail: error?.message ?? String(error) };
         }
     }
+    /** What a piece needs for being submitted later, without writing anything. Gives back its subject. */
+    checkNewItem(assetId, subject) {
+        const checked = this.checkSubject(subject);
+        this.itemFolder(this.checkAssetId(assetId), checked, false);
+        return checked;
+    }
     checkAssetId(assetId) {
         const parsed = nameSchema.safeParse(assetId);
         if (!parsed.success)
@@ -549,7 +557,7 @@ export class ArtLibrary {
         }
     }
     itemFolder(assetId, subject, trial) {
-        const { items, trials, references, standards } = this.config.paths;
+        const { items, trials, references, standards, production } = this.config.paths;
         if (trial)
             return `${trials}/${assetId}`;
         const values = { project: this.config.project, ...subject, assetId };
@@ -559,7 +567,7 @@ export class ArtLibrary {
         const folder = items.replace(/\{([^{}]*)\}/g, (_, field) => values[field]);
         if (folder.split("/").some((part) => !nameSchema.safeParse(part).success))
             throw new LibraryError("BAD_NAME", `'${folder}' has a folder name that is too long or not valid.`);
-        if ([references, standards, trials].some((fixed) => `${folder}/`.toLowerCase().startsWith(`${fixed}/`.toLowerCase())))
+        if ([references, standards, trials, production].some((fixed) => `${folder}/`.toLowerCase().startsWith(`${fixed}/`.toLowerCase())))
             throw new LibraryError("BAD_NAME", `'${folder}' is inside a folder that the library uses for something else.`);
         if (folder.split("/").includes("versions"))
             throw new LibraryError("BAD_NAME", "'versions' cannot be the name of a folder of an item.");

@@ -2,7 +2,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { hasRealEditor, RealEditor } from "./harness/editor.js";
+import { hasRealEditor, RealEditor, sleep } from "./harness/editor.js";
 
 const RED = "#FF0000FF";
 const VIEW = `local open = {} for _, s in ipairs(app.sprites) do table.insert(open, s.id .. s.filename .. tostring(s.isModified)) end
@@ -59,6 +59,26 @@ describe.skipIf(!hasRealEditor)("exporting many files", () => {
     fs.writeFileSync(path.join(input, "zzz.aseprite"), fs.readFileSync(path.join(input, "art01.aseprite")).subarray(0, -30));
     expect((await editor.call("batch_export_sprites", { inputDirectory: input, outputDirectory: output, scales: [4] })).json.error).toContain("zzz.aseprite");
     expect(fs.readdirSync(output)).toHaveLength(2);
+  });
+
+  it("goes on in another server when the first one is killed in the middle", async () => {
+    await sources(40);
+    const args = { inputDirectory: input, outputDirectory: output, scales: [1, 2] }, first = await editor.connectClient();
+    await editor.waitConnected(first);
+    const cut = editor.call("batch_export_sprites", args, first).catch(() => "cut");
+    while (fs.readdirSync(output).length < 15) await sleep(5);
+    process.kill((first.transport as any).pid, "SIGKILL");
+    expect(await cut).toBe("cut");
+    const written = (): Map<string, number> => new Map(fs.readdirSync(output).filter((name) => /^art/.test(name)).map((name) => [name, fs.statSync(path.join(output, name)).mtimeMs]));
+    const before = written();
+    expect(before.size).toBeLessThan(80);
+
+    const second = await editor.connectClient();
+    await editor.waitConnected(second);
+    const result = await editor.ok("batch_export_sprites", args, second), after = written();
+    expect(result).toMatchObject({ success: true, alreadyDone: before.size });
+    expect([after.size, result.outputs.length]).toEqual([80, 80]);
+    expect([...before].filter(([name, time]) => after.get(name) !== time), "files made twice").toEqual([]);
   });
 
   it("50 files leave the memory of the editor as it was", async () => {
