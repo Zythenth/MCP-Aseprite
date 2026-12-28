@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { MAX_PIXELS_BATCH } from "../../config.js";
 import { decodeBridgeCanvas } from "../../image/bridgeCanvas.js";
-import { analyzeImagePalette, deltaE2000, generateDitherPixels, generatePaletteRamp, lintPixelArt, parseHexColor, rgbToLab, } from "../../image/pixelArt.js";
+import { analyzeImagePalette, deltaE2000, generateDitherPixels, generatePaletteRamp, lintPixelArt, parseHexColor, rgbToLab, rgbaToHex, } from "../../image/pixelArt.js";
 import { bridgeToolError, bridgeToolResult } from "./common.js";
 import { hexColor, layerName, layerIndex } from "../parameters.js";
 async function fetchCanvas(dispatcher, params) {
@@ -10,6 +10,21 @@ async function fetchCanvas(dispatcher, params) {
         layerName: params.layerName,
     });
     return { image: decodeBridgeCanvas(result), revision: result.revision, frameNumber: result.frameNumber, layer: result.layer };
+}
+/** Whether each pixel of the region is one that the dither may go over. */
+async function pixelsUnder(dispatcher, { over, region, layerName, layerIndex, frameNumber }) {
+    if (over === "everything")
+        return undefined;
+    const result = await dispatcher.send("get_pixel_grid", { layerName, layerIndex, frameNumber, region, format: "hex" });
+    const { x: left, y: top } = result.region ?? region;
+    const wanted = over === undefined || over === "shape" ? null : rgbaToHex(parseHexColor(over));
+    return (x, y) => {
+        const color = result.grid[y - top]?.[x - left];
+        if (typeof color !== "string")
+            return false;
+        const found = rgbaToHex(parseHexColor(color));
+        return wanted ? found === wanted : !found.endsWith("00");
+    };
 }
 export function registerPixelArtTools(server, dispatcher, reviews) {
     server.tool("lint_pixel_art", "Runs deterministic pixel-art checks for orphan pixels, one-pixel gaps, banding, possible pillow shading, symmetry drift, and tile seams. Heuristic findings include confidence and are never applied automatically.", {
@@ -102,25 +117,32 @@ export function registerPixelArtTools(server, dispatcher, reviews) {
             return bridgeToolError(error);
         }
     });
-    server.tool("generate_palette_ramp", "Generates a deterministic lightness ramp around a base color with optional opposing shadow/highlight hue shifts. It does not modify the sprite.", {
+    server.tool("generate_palette_ramp", "Shades from dark to light around a base color, which is always one of them, exactly as given: baseIndex says which. With palette, every shade is a color of it. It does not modify the sprite.", {
         baseColor: hexColor(),
         steps: z.number().int().min(2).max(16).optional().default(5),
         shadowLightness: z.number().min(0).max(1).optional().default(0.18),
         highlightLightness: z.number().min(0).max(1).optional().default(0.82),
         hueShift: z.number().min(-90).max(90).optional().default(12).describe("Degrees applied in opposite directions toward shadow and highlight"),
+        palette: z.array(hexColor()).min(2).max(256).optional().describe("The only colors allowed, such as those of get_palette"),
     }, async (params) => {
         try {
             if ((params.shadowLightness ?? 0.18) >= (params.highlightLightness ?? 0.82)) {
                 throw new Error("shadowLightness must be lower than highlightLightness.");
             }
-            const colors = generatePaletteRamp(params.baseColor, params.steps ?? 5, params.shadowLightness ?? 0.18, params.highlightLightness ?? 0.82, params.hueShift ?? 12);
-            return { content: [{ type: "text", text: JSON.stringify({ colors }, null, 2) }] };
+            const ramp = generatePaletteRamp(params.baseColor, params.steps ?? 5, params.shadowLightness ?? 0.18, params.highlightLightness ?? 0.82, params.hueShift ?? 12, params.palette);
+            const warnings = [], steps = params.steps ?? 5;
+            if (ramp.colors.length < steps)
+                warnings.push(`The palette has only ${ramp.colors.length} different colors for these ${steps} shades.`);
+            const base = rgbaToHex(parseHexColor(params.baseColor));
+            if (ramp.colors[ramp.baseIndex] !== base)
+                warnings.push(`The palette does not have ${base}: ${ramp.colors[ramp.baseIndex]} is the closest.`);
+            return { content: [{ type: "text", text: JSON.stringify({ ...ramp, ...(warnings.length > 0 ? { warnings } : {}) }, null, 2) }] };
         }
         catch (error) {
             return bridgeToolError(error);
         }
     });
-    server.tool("apply_ordered_dither", "Applies a bounded 2x2, 4x4, or 8x8 Bayer dither as one atomic set_pixels operation. Returns exact bounds and an optional updated preview.", {
+    server.tool("apply_ordered_dither", "Applies a bounded 2x2, 4x4, or 8x8 Bayer dither as one undo step, over what is already painted in the region.", {
         region: z.object({
             x: z.number().int().min(0),
             y: z.number().int().min(0),
@@ -133,6 +155,7 @@ export function registerPixelArtTools(server, dispatcher, reviews) {
         colorB: hexColor(),
         amount: z.number().min(0).max(1).optional().default(0.5).describe("Approximate share of colorB"),
         matrixSize: z.union([z.literal(2), z.literal(4), z.literal(8)]).optional().default(4),
+        over: z.union([z.enum(["shape", "everything"]), hexColor()]).optional().default("shape").describe("shape: only pixels that are not transparent; everything: also the empty ones; or only the pixels of this color"),
         layerName: layerName().optional(),
         layerIndex: layerIndex().optional(),
         frameNumber: z.number().int().positive().optional(),
@@ -141,7 +164,9 @@ export function registerPixelArtTools(server, dispatcher, reviews) {
         try {
             parseHexColor(params.colorA);
             parseHexColor(params.colorB);
-            const pixels = generateDitherPixels(params.region, params.colorA, params.colorB, params.amount ?? 0.5, params.matrixSize ?? 4);
+            const pixels = generateDitherPixels(params.region, params.colorA, params.colorB, params.amount ?? 0.5, params.matrixSize ?? 4, await pixelsUnder(dispatcher, params));
+            if (pixels.length === 0)
+                throw new Error(`The region has nothing to dither${params.over === "shape" ? ". To fill an empty region, use over: everything" : ` of the color ${params.over}`}.`);
             const result = await dispatcher.send("set_pixels", {
                 pixels,
                 layerName: params.layerName,

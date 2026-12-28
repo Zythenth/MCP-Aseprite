@@ -8,7 +8,7 @@ import { analyzeAnimationTemporalPure, type ContactPointInput } from "../../imag
 import { resolveAnimationPlayback, type AnimationInspection, type AnimationLayerInspection } from "../animationSelection.js";
 import { buildDirectionalActionPlan, directionsFor, evaluateMirrorability, type DirectionalActionInput, type FacingDirection } from "../directionalActions.js";
 import { bridgeToolError, changedPixels, runTogether, type Step } from "./common.js";
-import { proposalOr, type ProposedFrame } from "./proposal.js";
+import { holesWarning, proposalOr, type ProposedFrame } from "./proposal.js";
 
 const MAX_TIMELINE_FRAMES = 128;
 const MAX_POSE_PIXELS_PER_LAYER = 100_000;
@@ -302,7 +302,7 @@ export function registerDirectionalActionTools(server: McpServer, dispatcher: Co
           outputByDirection.set(tag.direction, frames);
         }
 
-        const generatedInBetweens: Array<{ direction: FacingDirection; frameNumber: number; betweenKeyPoseIndices: [number, number]; movedClusters: number; unmatchedClusters: number }> = [];
+        const generatedInBetweens: Array<{ direction: FacingDirection; frameNumber: number; betweenKeyPoseIndices: [number, number]; movedClusters: number; unmatchedClusters: number; newHoles: number }> = [];
         for (const tag of plan.tags) {
           const frames = outputByDirection.get(tag.direction)!;
           const grids = sourceGrids.get(tag.direction)!;
@@ -315,16 +315,18 @@ export function registerDirectionalActionTools(server: McpServer, dispatcher: Co
             const layers: PixelGrid[] = [];
             let movedClusters = 0;
             let unmatchedClusters = 0;
+            let newHoles = 0;
             steps.push(newFrame(frames[outputIndex], plan.frameDurationMs, suppliedKeyPoses.get(tag.direction)![leftKeyIndex]));
             for (const layerId of exactKeyIndex >= 0 ? [] : layerNames.keys()) {
               const left = grids[leftKeyIndex].get(layerId)!;
               const tween = buildClusterTween(left, grids[rightKeyIndex].get(layerId)!, progress, "ease_in_out");
               movedClusters += tween.movedClusters;
               unmatchedClusters += tween.unmatchedClusters;
+              newHoles += tween.newHoles;
               steps.push(...paintFrame(frames[outputIndex], layerId, left, tween.grid));
               layers.push(tween.grid);
             }
-            if (layers.length > 0) proposed.push({ frameNumber: frames[outputIndex], layers });
+            if (layers.length > 0) proposed.push({ frameNumber: frames[outputIndex], layers, newHoles });
             if (exactKeyIndex < 0) {
               generatedInBetweens.push({
                 direction: tag.direction,
@@ -332,6 +334,7 @@ export function registerDirectionalActionTools(server: McpServer, dispatcher: Co
                 betweenKeyPoseIndices: [leftKeyIndex, rightKeyIndex],
                 movedClusters,
                 unmatchedClusters,
+                newHoles,
               });
             }
           }
@@ -354,6 +357,7 @@ export function registerDirectionalActionTools(server: McpServer, dispatcher: Co
           generatedTags,
           sourceKeyPoses: Object.fromEntries([...suppliedKeyPoses.entries()]),
           generatedInBetweens,
+          warnings: holesWarning(generatedInBetweens),
           frameDurationMs: plan.frameDurationMs,
           algorithm: "same-color 4-connected cluster interpolation with crisp half-way shape handoff",
           reviewRequired: true,

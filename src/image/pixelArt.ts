@@ -143,21 +143,46 @@ function hslToRgb(hue: number, saturation: number, lightness: number, alpha = 25
   return { r: channel(1 / 3) * 255, g: channel(0) * 255, b: channel(-1 / 3) * 255, a: alpha };
 }
 
+export interface PaletteRamp {
+  /** From the darkest to the lightest. */
+  colors: string[];
+  /** Where the base color is, or the closest one when the palette does not have it. */
+  baseIndex: number;
+}
+
+/**
+ * Shades around a base color, which is always one of them, as it was given. It is at the step that its own
+ * lightness asks for, and the others go from it to the darkest and to the lightest. With a palette, all of
+ * them are colors of it, and there may be fewer than asked for.
+ */
 export function generatePaletteRamp(
   baseColor: string,
   steps: number,
   shadowLightness: number,
   highlightLightness: number,
-  hueShift: number
-): string[] {
+  hueShift: number,
+  palette?: string[]
+): PaletteRamp {
   const base = parseHexColor(baseColor);
   const hsl = rgbToHsl(base);
-  return Array.from({ length: steps }, (_, index) => {
-    const progress = steps === 1 ? 0.5 : index / (steps - 1);
-    const lightness = shadowLightness + (highlightLightness - shadowLightness) * progress;
-    const hue = hsl.h + hueShift * (progress * 2 - 1);
-    return rgbaToHex(hslToRgb(hue, hsl.s, lightness, base.a));
+  const darkest = Math.min(shadowLightness, hsl.l), lightest = Math.max(highlightLightness, hsl.l);
+  const place = lightest > darkest ? (hsl.l - darkest) / (lightest - darkest) : 0.5;
+  const baseIndex = Math.round(place * (steps - 1));
+  const colors = Array.from({ length: steps }, (_, index) => {
+    if (index === baseIndex) return rgbaToHex(base);
+    const [end, distance] = index < baseIndex ? [darkest, (baseIndex - index) / baseIndex] : [lightest, (index - baseIndex) / (steps - 1 - baseIndex)];
+    return rgbaToHex(hslToRgb(hsl.h + hueShift * distance * Math.sign(index - baseIndex), hsl.s, hsl.l + (end - hsl.l) * distance, base.a));
   });
+  if (!palette) return { colors, baseIndex };
+
+  const known = new Map(palette.map((color) => [rgbaToHex(parseHexColor(color)), rgbToLab(parseHexColor(color))]));
+  const closest = (color: string): string => {
+    const wanted = rgbToLab(parseHexColor(color));
+    return [...known].reduce((best, entry) => (deltaE2000(wanted, entry[1]) < deltaE2000(wanted, best[1]) ? entry : best))[0];
+  };
+  const kept = closest(colors[baseIndex]);
+  const chosen = [...new Set([kept, ...colors.map(closest)])].sort((left, right) => known.get(left)!.l - known.get(right)!.l);
+  return { colors: chosen, baseIndex: chosen.indexOf(kept) };
 }
 
 export function analyzeImagePalette(image: ImageBuffer, nearDuplicateThreshold = 3): Record<string, unknown> {
@@ -356,13 +381,15 @@ export function generateDitherPixels(
   colorA: string,
   colorB: string,
   amount: number,
-  matrixSize: 2 | 4 | 8
+  matrixSize: 2 | 4 | 8,
+  /** Whether a pixel takes the dither. All do when it is not given. */
+  takes: (x: number, y: number) => boolean = () => true
 ): Array<{ x: number; y: number; color: string }> {
   const matrix = BAYER_MATRICES[matrixSize];
   const threshold = Math.max(0, Math.min(1, amount)) * matrixSize * matrixSize;
   const pixels: Array<{ x: number; y: number; color: string }> = [];
   for (let y = region.y; y < region.y + region.height; y++) for (let x = region.x; x < region.x + region.width; x++) {
-    pixels.push({ x, y, color: matrix[y % matrixSize][x % matrixSize] < threshold ? colorB : colorA });
+    if (takes(x, y)) pixels.push({ x, y, color: matrix[y % matrixSize][x % matrixSize] < threshold ? colorB : colorA });
   }
   return pixels;
 }

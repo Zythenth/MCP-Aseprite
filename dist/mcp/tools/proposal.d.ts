@@ -3,7 +3,13 @@ import type { PixelGrid } from "../../image/pixelMotion.js";
 export interface ProposedFrame {
     frameNumber: number;
     layers: PixelGrid[];
+    newHoles?: number;
 }
+/** What a rule moved is not a drawing yet, and this is where it shows. */
+export declare function holesWarning(frames: Array<{
+    frameNumber: number;
+    newHoles?: number;
+}>): string[] | undefined;
 /**
  * While the sprite is painted in steps, a tool that generates whole frames shows what it would do and
  * leaves the painting to who looks at it. Any other error is told as it is.

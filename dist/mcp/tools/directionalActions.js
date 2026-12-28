@@ -5,7 +5,7 @@ import { analyzeAnimationTemporalPure } from "../../image/temporalAnalysis.js";
 import { resolveAnimationPlayback } from "../animationSelection.js";
 import { buildDirectionalActionPlan, directionsFor, evaluateMirrorability } from "../directionalActions.js";
 import { bridgeToolError, changedPixels, runTogether } from "./common.js";
-import { proposalOr } from "./proposal.js";
+import { holesWarning, proposalOr } from "./proposal.js";
 const MAX_TIMELINE_FRAMES = 128;
 const MAX_POSE_PIXELS_PER_LAYER = 100_000;
 const actionSchema = z.enum(["walk", "run", "idle", "attack", "hit", "death", "dash", "cast", "interaction"]);
@@ -289,17 +289,19 @@ export function registerDirectionalActionTools(server, dispatcher, state) {
                     const layers = [];
                     let movedClusters = 0;
                     let unmatchedClusters = 0;
+                    let newHoles = 0;
                     steps.push(newFrame(frames[outputIndex], plan.frameDurationMs, suppliedKeyPoses.get(tag.direction)[leftKeyIndex]));
                     for (const layerId of exactKeyIndex >= 0 ? [] : layerNames.keys()) {
                         const left = grids[leftKeyIndex].get(layerId);
                         const tween = buildClusterTween(left, grids[rightKeyIndex].get(layerId), progress, "ease_in_out");
                         movedClusters += tween.movedClusters;
                         unmatchedClusters += tween.unmatchedClusters;
+                        newHoles += tween.newHoles;
                         steps.push(...paintFrame(frames[outputIndex], layerId, left, tween.grid));
                         layers.push(tween.grid);
                     }
                     if (layers.length > 0)
-                        proposed.push({ frameNumber: frames[outputIndex], layers });
+                        proposed.push({ frameNumber: frames[outputIndex], layers, newHoles });
                     if (exactKeyIndex < 0) {
                         generatedInBetweens.push({
                             direction: tag.direction,
@@ -307,6 +309,7 @@ export function registerDirectionalActionTools(server, dispatcher, state) {
                             betweenKeyPoseIndices: [leftKeyIndex, rightKeyIndex],
                             movedClusters,
                             unmatchedClusters,
+                            newHoles,
                         });
                     }
                 }
@@ -330,6 +333,7 @@ export function registerDirectionalActionTools(server, dispatcher, state) {
                             generatedTags,
                             sourceKeyPoses: Object.fromEntries([...suppliedKeyPoses.entries()]),
                             generatedInBetweens,
+                            warnings: holesWarning(generatedInBetweens),
                             frameDurationMs: plan.frameDurationMs,
                             algorithm: "same-color 4-connected cluster interpolation with crisp half-way shape handoff",
                             reviewRequired: true,

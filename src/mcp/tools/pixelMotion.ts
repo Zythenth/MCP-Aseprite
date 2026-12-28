@@ -5,7 +5,7 @@ import type { CommandDispatcher } from "../../bridge/dispatcher.js";
 import type { BridgeState } from "../../bridge/state.js";
 import { buildClusterTween, buildSmearFrame, type PixelGrid } from "../../image/pixelMotion.js";
 import { changedPixels, runTogether, type Step } from "./common.js";
-import { proposalOr, type ProposedFrame } from "./proposal.js";
+import { holesWarning, proposalOr, type ProposedFrame } from "./proposal.js";
 
 const MAX_GENERATED_FRAMES = 16;
 const MAX_GENERATED_PIXELS = 100_000;
@@ -55,11 +55,13 @@ export function registerPixelMotionTools(server: McpServer, dispatcher: CommandD
   const layerSchema = {
     layerName: layerName().optional(),
     layerIndex: layerIndex().optional(),
+    region: z.object({ x: z.number().int().min(0), y: z.number().int().min(0), width: z.number().int().positive(), height: z.number().int().positive() })
+      .optional().describe("Where the moving piece is, in both poses. The rest stays as in fromFrame. Default: all of the layer"),
   };
 
   server.tool(
     "create_pixel_art_tween",
-    "Inserts crisp in-between frames between two key poses on one image layer. It moves same-color connected clusters as whole pixel groups; it never alpha-blends, rescales, or anti-aliases the artwork. Review the generated frames with the animation QA tools before final export.",
+    "Inserts crisp in-between frames between two key poses on one image layer. It only slides same-color shapes, so it is good for a rigid piece, such as a floating blade or a door, and opens holes in a body that bends: newHoles says how many. For a pose, use duplicate_frame and draw over it.",
     {
       fromFrame: z.number().int().positive(),
       toFrame: z.number().int().positive(),
@@ -76,13 +78,13 @@ export function registerPixelMotionTools(server: McpServer, dispatcher: CommandD
         const source = await loadKeyGrid(dispatcher, params.fromFrame, layer);
         const target = await loadKeyGrid(dispatcher, params.toFrame, layer);
         const steps: Step[] = [];
-        const generated: Array<{ frameNumber: number; movedClusters: number; unmatchedClusters: number }> = [];
+        const generated: Array<{ frameNumber: number; movedClusters: number; unmatchedClusters: number; newHoles: number }> = [];
         for (let index = 1; index <= params.inBetweenFrames; index += 1) {
           const frameNumber = params.fromFrame + index;
-          const tween = buildClusterTween(source, target, index / (params.inBetweenFrames + 1), params.easing);
+          const tween = buildClusterTween(source, target, index / (params.inBetweenFrames + 1), params.easing, params.region);
           steps.push(...insertFrame(source, params.fromFrame, frameNumber, params.durationMs, layer, tween.grid));
-          proposed.push({ frameNumber, layers: [tween.grid] });
-          generated.push({ frameNumber, movedClusters: tween.movedClusters, unmatchedClusters: tween.unmatchedClusters });
+          proposed.push({ frameNumber, layers: [tween.grid], newHoles: tween.newHoles });
+          generated.push({ frameNumber, movedClusters: tween.movedClusters, unmatchedClusters: tween.unmatchedClusters, newHoles: tween.newHoles });
         }
         await runTogether(dispatcher, "tween", steps);
         return { content: [{ type: "text" as const, text: JSON.stringify({
@@ -91,6 +93,7 @@ export function registerPixelMotionTools(server: McpServer, dispatcher: CommandD
           targetFrameAfterInsertion: params.toFrame + params.inBetweenFrames,
           algorithm: "whole same-color 4-connected clusters with crisp half-way shape handoff",
           reviewRequired: true,
+          warnings: holesWarning(generated),
           nextSteps: ["get_canvas for every generated frame", "render_animation_preview", "analyze_animation_temporal"],
           revision: state.getRevision(),
         }, null, 2) }] };
@@ -102,11 +105,11 @@ export function registerPixelMotionTools(server: McpServer, dispatcher: CommandD
 
   server.tool(
     "create_smear_frame",
-    "Inserts one deliberately stretched smear frame between two normal key poses. It derives movement from occupied bounds, draws crisp raster trails along that direction, and leaves both original key poses unchanged.",
+    "Inserts one smear frame between two key poses: the piece half way, with a trail of its own colors behind it, without the outline. Both key poses stay as they are. Give the region of the piece that is fast, such as the blade; a smear of the whole body is rarely what you want.",
     {
       fromFrame: z.number().int().positive(),
       toFrame: z.number().int().positive(),
-      stretch: z.number().int().min(1).max(32).optional().default(6),
+      stretch: z.number().int().min(1).max(32).optional().default(6).describe("Length of the trail in pixels"),
       durationMs: frameDuration().optional().default(50),
       ...layerSchema,
     },
@@ -117,7 +120,7 @@ export function registerPixelMotionTools(server: McpServer, dispatcher: CommandD
         const layer = selectors(params);
         const source = await loadKeyGrid(dispatcher, params.fromFrame, layer);
         const target = await loadKeyGrid(dispatcher, params.toFrame, layer);
-        const smear = buildSmearFrame(source, target, params.stretch);
+        const smear = buildSmearFrame(source, target, params.stretch, params.region);
         const frameNumber = params.fromFrame + 1;
         proposed.push({ frameNumber, layers: [smear.grid] });
         await runTogether(dispatcher, "smear frame", insertFrame(source, params.fromFrame, frameNumber, params.durationMs, layer, smear.grid));
@@ -127,7 +130,7 @@ export function registerPixelMotionTools(server: McpServer, dispatcher: CommandD
           targetFrameAfterInsertion: params.toFrame + 1,
           motion: smear.motion,
           stretch: params.stretch,
-          sourcePixelsStretched: smear.pixelsStretched,
+          trailPixels: smear.trailPixels,
           keyframesPreserved: true,
           reviewRequired: true,
           revision: state.getRevision(),

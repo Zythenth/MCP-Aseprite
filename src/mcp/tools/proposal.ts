@@ -7,7 +7,7 @@ import { parseHexColor } from "../../image/pixelArt.js";
 import { bridgeToolError } from "./common.js";
 
 /** A generated frame, as the layers that it would have, from the bottom to the top. */
-export interface ProposedFrame { frameNumber: number; layers: PixelGrid[] }
+export interface ProposedFrame { frameNumber: number; layers: PixelGrid[]; newHoles?: number }
 
 const SIDE = 256;
 
@@ -26,6 +26,13 @@ function draw(layers: PixelGrid[]): ImageBuffer {
   return { width, height, data };
 }
 
+/** What a rule moved is not a drawing yet, and this is where it shows. */
+export function holesWarning(frames: Array<{ frameNumber: number; newHoles?: number }>): string[] | undefined {
+  const open = frames.filter(({ newHoles }) => newHoles);
+  return open.length === 0 ? undefined
+    : [`The shapes that moved left holes in the drawing: ${open.map(({ frameNumber, newHoles }) => `${newHoles} pixels in frame ${frameNumber}`).join(", ")}. Close them by hand, or give the region of a single rigid piece.`];
+}
+
 /**
  * While the sprite is painted in steps, a tool that generates whole frames shows what it would do and
  * leaves the painting to who looks at it. Any other error is told as it is.
@@ -37,7 +44,7 @@ export function proposalOr(error: unknown, frames: ProposedFrame[], instead: str
   return { content: [
     { type: "image" as const, data: pngBase64, mimeType: "image/png" },
     { type: "text" as const, text: JSON.stringify({
-      success: false, code: BridgeErrorCode.NOT_IN_STEPS, proposal: frames.map(({ frameNumber }) => ({ frameNumber })),
+      success: false, code: BridgeErrorCode.NOT_IN_STEPS, proposal: frames.map(({ frameNumber, newHoles }) => ({ frameNumber, newHoles })), warnings: holesWarning(frames),
       message: `Nothing was painted: this sprite is painted in steps, and this picture is only a proposal of the frames. ${instead} Use the picture as a reference, not as a result: the shapes in it were moved by a rule, and nobody looked at them.`,
     }, null, 2) },
   ] };

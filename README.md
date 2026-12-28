@@ -376,7 +376,7 @@ O conjunto completo contém **144 ferramentas únicas**. Para reduzir o contexto
 ### Pixel art, checkpoints e waivers
 
 - `lint_pixel_art`: encontra indícios de pixels órfãos, outline interrompido, banding, pillow shading, drift de simetria e seams. Resultados são heurísticos e nunca corrigidos automaticamente.
-- `analyze_palette`, `find_perceptual_palette_color`, `generate_palette_ramp`, `apply_ordered_dither`.
+- `analyze_palette`, `find_perceptual_palette_color`, `generate_palette_ramp`, `apply_ordered_dither`. A rampa sempre contém a cor pedida e aceita uma paleta fechada em `palette`. O pontilhado fica na silhueta, ou só sobre uma cor, conforme `over`.
 - `create_review_checkpoint`, `list_review_checkpoints`, `compare_review_checkpoint`, `delete_review_checkpoint`.
 - `add_lint_waiver`, `list_lint_waivers`, `delete_lint_waiver`. Checkpoints e waivers pertencem ao sprite ativo.
 
@@ -386,8 +386,8 @@ O conjunto completo contém **144 ferramentas únicas**. Para reduzir o contexto
 - O workflow estruturado registra a referência carregada e sua análise, plano e key poses, preview da revisão atual, revisão das poses, autoavaliação nas 22 categorias e QA independente (`reviewerId` diferente de `authorId`).
 - `analyze_animation_temporal` produz achados temporais determinísticos e limitados, com hash da seleção/revisão analisada.
 - Qualquer mutação invalida previews e revisões anteriores. Achados críticos abertos, achados altos não tratados, QA ausente/reprovada ou evidência obsoleta impedem a conclusão.
-- `create_pixel_art_tween` gera intermediários entre duas poses-chave movendo clusters 4-conectados da mesma cor; não mistura alfa, redimensiona ou suaviza pixels. Os frames produzidos exigem inspeção com `get_canvas`, preview temporal e QA.
-- `create_smear_frame` insere um único frame de smear nítido entre keyframes normais, calculando a direção a partir dos limites ocupados e preservando as poses original e final.
+- `create_pixel_art_tween` gera intermediários entre duas poses-chave deslizando formas de uma só cor, sem misturar nem suavizar pixels. Serve para uma peça rígida, que pode ser indicada em `region`. Num corpo que dobra, abre buracos, e `newHoles` diz quantos.
+- `create_smear_frame` insere um único frame de smear nítido entre keyframes normais, com a peça no meio do caminho e um rastro das cores dela, sem o contorno. `region` escolhe a peça, como a lâmina de uma espada.
 - `request_human_approval` abre um diálogo nativo no Aseprite com preview, `Aprovar`, `Pedir alterações` e `Rejeitar`. O recibo aprovado pode ser exigido antes de um export final.
 
 ### Ações direcionais

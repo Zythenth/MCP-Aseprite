@@ -19,6 +19,12 @@ function draw(layers) {
     }
     return { width, height, data };
 }
+/** What a rule moved is not a drawing yet, and this is where it shows. */
+export function holesWarning(frames) {
+    const open = frames.filter(({ newHoles }) => newHoles);
+    return open.length === 0 ? undefined
+        : [`The shapes that moved left holes in the drawing: ${open.map(({ frameNumber, newHoles }) => `${newHoles} pixels in frame ${frameNumber}`).join(", ")}. Close them by hand, or give the region of a single rigid piece.`];
+}
 /**
  * While the sprite is painted in steps, a tool that generates whole frames shows what it would do and
  * leaves the painting to who looks at it. Any other error is told as it is.
@@ -31,7 +37,7 @@ export function proposalOr(error, frames, instead) {
     return { content: [
             { type: "image", data: pngBase64, mimeType: "image/png" },
             { type: "text", text: JSON.stringify({
-                    success: false, code: BridgeErrorCode.NOT_IN_STEPS, proposal: frames.map(({ frameNumber }) => ({ frameNumber })),
+                    success: false, code: BridgeErrorCode.NOT_IN_STEPS, proposal: frames.map(({ frameNumber, newHoles }) => ({ frameNumber, newHoles })), warnings: holesWarning(frames),
                     message: `Nothing was painted: this sprite is painted in steps, and this picture is only a proposal of the frames. ${instead} Use the picture as a reference, not as a result: the shapes in it were moved by a rule, and nobody looked at them.`,
                 }, null, 2) },
         ] };

@@ -121,7 +121,7 @@ describe.skipIf(!hasRealEditor)("painting in steps, in the real editor", () => {
       ["set_pixel", { x: 1, y: 1, color: RED }], ["set_pixels", { pixels: [{ x: 1, y: 1, color: RED }] }], ["erase_pixels", { pixels: [{ x: 1, y: 1 }] }],
       ["draw_line", { x1: 0, y1: 0, x2: 5, y2: 5, color: RED }], ["draw_rectangle", { ...area, color: RED, filled: true }], ["draw_ellipse", { ...area, color: RED }],
       ["flood_fill", { x: 0, y: 0, color: RED }], ["replace_color", { fromColor: "#00000000", toColor: RED }],
-      ["paint_intervention", { strokes: row(1) }], ["apply_ordered_dither", { region: area, colorA: RED, colorB: BLUE }],
+      ["paint_intervention", { strokes: row(1) }], ["apply_ordered_dither", { region: area, colorA: RED, colorB: BLUE, over: "everything" }],
       ["set_tile_pixels", { tilesetIndex: 1, tileIndex: 1, pixels: [{ x: 1, y: 1, color: RED }] }], ["set_tiles", { tiles: [{ x: 0, y: 0, tileIndex: 1 }] }],
       ["batch_animation_edits", { operations: [{ op: "set_pixels", pixels: [{ x: 1, y: 1, color: RED }] }] }],
       ["create_pixel_art_tween", { fromFrame: 1, toFrame: 2, inBetweenFrames: 2 }], ["create_smear_frame", { fromFrame: 1, toFrame: 2 }],

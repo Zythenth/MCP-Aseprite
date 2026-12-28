@@ -56,10 +56,34 @@ describe("pixel-art color analysis", () => {
   });
 
   it("generates deterministic ramps with the requested length", () => {
-    const ramp = generatePaletteRamp("#8080C0FF", 5, 0.1, 0.9, 15);
-    expect(ramp).toHaveLength(5);
-    expect(new Set(ramp).size).toBe(5);
-    expect(ramp.every((color) => /^#[0-9A-F]{8}$/.test(color))).toBe(true);
+    const { colors, baseIndex } = generatePaletteRamp("#8080C0FF", 5, 0.1, 0.9, 15);
+    expect(colors).toHaveLength(5);
+    expect(new Set(colors).size).toBe(5);
+    expect(colors.every((color) => /^#[0-9A-F]{8}$/.test(color))).toBe(true);
+    expect(colors[baseIndex]).toBe("#8080C0FF");
+  });
+
+  it("the base color is always in the ramp, which goes from dark to light", () => {
+    for (const base of ["#2B3138FF", "#000000FF", "#FFFFFFFF", "#C41E3AFF", "#050505FF", "#FFE08080", "#7F7F7FFF"]) {
+      for (let steps = 2; steps <= 16; steps++) {
+        const { colors, baseIndex } = generatePaletteRamp(base, steps, 0.18, 0.82, 12);
+        expect(colors).toHaveLength(steps);
+        expect(colors[baseIndex]).toBe(base);
+        const lightness = colors.map((color) => { const { r, g, b } = parseHexColor(color); return Math.max(r, g, b) + Math.min(r, g, b); });
+        expect(lightness.every((value, index) => index === 0 || value >= lightness[index - 1] - 1), `${base} in ${steps}: ${colors}`).toBe(true);
+      }
+    }
+  });
+
+  it("with a palette, the ramp has only colors of it", () => {
+    const palette = ["#101820FF", "#2B3138FF", "#56616EFF", "#8E9BA8FF", "#D9E2EAFF", "#C41E3AFF"];
+    const { colors, baseIndex } = generatePaletteRamp("#2B3138", 5, 0.05, 0.9, 0, palette);
+    expect(colors[baseIndex]).toBe("#2B3138FF");
+    expect(colors.every((color) => palette.includes(color))).toBe(true);
+    expect(colors).not.toContain("#C41E3AFF");
+    expect(new Set(colors).size).toBe(colors.length);
+    const other = generatePaletteRamp("#30353C", 5, 0.05, 0.9, 0, palette);
+    expect(other.colors[other.baseIndex], "the closest one").toBe("#2B3138FF");
   });
 });
 
