@@ -6,6 +6,9 @@ import { BridgeState } from "../../bridge/state.js";
 import { bridgeToolError, bridgeToolResult } from "./common.js";
 import { hexColor, layerName, layerIndex } from "../parameters.js";
 
+const TOLERANCE = "How far each channel, from 0 to 255, may be from the color. Transparent pixels are close only to transparent ones";
+const withinSelection = () => z.boolean().optional().default(false).describe("Paint only what is selected");
+
 export function registerShapeTools(
   server: McpServer,
   dispatcher: CommandDispatcher,
@@ -25,6 +28,7 @@ export function registerShapeTools(
       layerName: layerName().optional(),
       layerIndex: layerIndex().optional(),
       frameNumber: z.number().int().positive().optional(),
+      withinSelection: withinSelection(),
       returnPreview: z.boolean().optional().default(false),
     },
     async (params) => {
@@ -51,6 +55,7 @@ export function registerShapeTools(
       layerName: layerName().optional(),
       layerIndex: layerIndex().optional(),
       frameNumber: z.number().int().positive().optional(),
+      withinSelection: withinSelection(),
       returnPreview: z.boolean().optional().default(false),
     },
     async (params) => {
@@ -66,7 +71,7 @@ export function registerShapeTools(
   // 3. draw_ellipse
   server.tool(
     "draw_ellipse",
-    "Draws an ellipse (outline or filled) within a bounding box in a single undo transaction.",
+    "Draws an ellipse within a bounding box in a single undo transaction: filled, or an outline of one pixel without gaps.",
     {
       x: z.number().int().describe("Bounding box top-left X"),
       y: z.number().int().describe("Bounding box top-left Y"),
@@ -77,6 +82,7 @@ export function registerShapeTools(
       layerName: layerName().optional(),
       layerIndex: layerIndex().optional(),
       frameNumber: z.number().int().positive().optional(),
+      withinSelection: withinSelection(),
       returnPreview: z.boolean().optional().default(false),
     },
     async (params) => {
@@ -97,10 +103,11 @@ export function registerShapeTools(
       x: z.number().int().describe("Seed point X"),
       y: z.number().int().describe("Seed point Y"),
       color: hexColor().describe("New fill color (hex)"),
-      tolerance: z.number().int().min(0).max(255).optional().default(0).describe("Color tolerance (0-255)"),
+      tolerance: z.number().int().min(0).max(255).optional().default(0).describe(TOLERANCE),
       layerName: layerName().optional(),
       layerIndex: layerIndex().optional(),
       frameNumber: z.number().int().positive().optional(),
+      withinSelection: withinSelection(),
       returnPreview: z.boolean().optional().default(false),
     },
     async (params) => {
@@ -120,9 +127,10 @@ export function registerShapeTools(
     {
       fromColor: hexColor().describe("Source color to replace (hex)"),
       toColor: hexColor().describe("Replacement color (hex)"),
-      tolerance: z.number().int().min(0).max(255).optional().default(0),
+      tolerance: z.number().int().min(0).max(255).optional().default(0).describe(TOLERANCE),
       layerName: layerName().optional(),
       frameNumber: z.number().int().positive().optional(),
+      withinSelection: withinSelection(),
       returnPreview: z.boolean().optional().default(false),
     },
     async (params) => {

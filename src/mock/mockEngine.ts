@@ -129,6 +129,33 @@ export function packRgba(r: number, g: number, b: number, a: number): number {
   return (((a & 0xff) << 24) | ((b & 0xff) << 16) | ((g & 0xff) << 8) | (r & 0xff)) >>> 0;
 }
 
+type Rgba = { r: number; g: number; b: number; a: number };
+
+/** Where each row of an ellipse starts in the box around it. The same algorithm as in the bridge. */
+function ellipseStarts(width: number, height: number): number[] {
+  const starts: number[] = [];
+  const across = width - 1, down = height - 1, odd = (height - 1) % 2;
+  let x = 0, last = width - 1, lower = Math.floor(height / 2), upper = lower - odd;
+  let dx = 4 * (1 - across) * down * down, dy = 4 * (odd + 1) * across * across;
+  let miss = dx + dy + odd * across * across;
+  const stepX = 8 * down * down, stepY = 8 * across * across;
+  const reach = (start: number) => { if (starts[lower] === undefined) starts[lower] = starts[upper] = start; };
+  do {
+    reach(x);
+    const double = 2 * miss;
+    if (double <= dy) { lower++; upper--; dy += stepY; miss += dy; }
+    if (double >= dx || 2 * miss > dy) { x++; last--; dx += stepX; miss += dx; }
+  } while (x <= last);
+  for (; lower - upper <= height - 1; lower++, upper--) reach(x - 1);
+  return starts;
+}
+
+/** No channel is farther than the tolerance. What is transparent is close only to what is transparent. */
+function isClose(left: Rgba, right: Rgba, tolerance: number): boolean {
+  if (left.a === 0 || right.a === 0) return left.a === right.a;
+  return (["r", "g", "b", "a"] as const).every((channel) => Math.abs(left[channel] - right[channel]) <= tolerance);
+}
+
 export function unpackRgba(color: number): { r: number; g: number; b: number; a: number } {
   return {
     r: color & 0xff,
@@ -985,14 +1012,22 @@ export class MockAsepriteEngine {
   }
 
   /** Paints the points of a shape that fall inside the canvas, however large the shape is. */
+  /** What `withinSelection` lets a command paint. */
+  private maskOf(params: Record<string, any>): (point: { x: number; y: number }) => boolean {
+    if (!params.withinSelection) return () => true;
+    if (this.selectionPixels.size === 0) throw this.refusal("NO_SELECTION", "Nothing was done: nothing is selected. Use set_selection first, or leave withinSelection out.");
+    return ({ x, y }) => this.selectionPixels.has(y * this.width + x);
+  }
+
   private paintShape(params: Record<string, any>, names: string[], draw: (add: (x: number, y: number) => void) => void): any {
     if (!this.hasActiveSprite) throw new Error("No active sprite open in Aseprite.");
     for (const name of names) {
       if (Math.abs(params[name]) > 1_000_000) throw this.refusal("INVALID_PARAMS", `'${name}' must be between -1000000 and 1000000.`);
     }
     const pixels = new Map<number, { x: number; y: number; color: string }>();
+    const takes = this.maskOf(params);
     draw((x, y) => {
-      if (x < 0 || y < 0 || x >= this.width || y >= this.height) return;
+      if (x < 0 || y < 0 || x >= this.width || y >= this.height || !takes({ x, y })) return;
       pixels.set(y * this.width + x, { x, y, color: params.color });
     });
     const { layerName, layerIndex, frameNumber, returnPreview, color } = params;
@@ -1619,12 +1654,13 @@ export class MockAsepriteEngine {
 
       case "draw_ellipse": {
         const { x, y, width, height, filled = false } = params;
-        const [rx, ry] = [width / 2, height / 2];
+        const starts = ellipseStarts(width, height);
+        const inside = (px: number, py: number) => px >= x + starts[py - y] && px < x + width - starts[py - y];
         return this.paintShape(params, ["x", "y", "width", "height"], (add) => {
           for (let py = Math.max(0, y); py < Math.min(this.height, y + height); py++) {
             for (let px = Math.max(0, x); px < Math.min(this.width, x + width); px++) {
-              const distance = ((px + 0.5 - x - rx) / rx) ** 2 + ((py + 0.5 - y - ry) / ry) ** 2;
-              if (distance <= 1 && (filled || distance >= 0.6)) add(px, py);
+              const edge = !inside(px - 1, py) || !inside(px + 1, py) || !inside(px, py - 1) || !inside(px, py + 1);
+              if (inside(px, py) && (filled || edge)) add(px, py);
             }
           }
         });
@@ -1641,6 +1677,7 @@ export class MockAsepriteEngine {
         const cel = this.cels.get(`${targetLayer.index}:${targetFrame.frameNumber}`);
         const targetColor = (cel ? this.getCelPixel(cel, x, y) : 0);
         const newColor = this.encodeColor(color);
+        this.maskOf(params);
         if (targetColor === newColor && tolerance === 0) {
           return {
             pixelsModified: 0,
@@ -1657,8 +1694,7 @@ export class MockAsepriteEngine {
           for (let cy = 0; cy < this.height; cy++) {
             for (let cx = 0; cx < this.width; cx++) {
               const c = unpackRgba(cel ? this.getCelPixel(cel, cx, cy) : 0);
-              const diff = Math.abs(c.r - targetUnpacked.r) + Math.abs(c.g - targetUnpacked.g) + Math.abs(c.b - targetUnpacked.b) + Math.abs(c.a - targetUnpacked.a);
-              if (diff <= tolerance * 4) {
+              if (isClose(c, targetUnpacked, tolerance)) {
                 pixelsToPaint.push({ x: cx, y: cy, color });
               }
             }
@@ -1686,8 +1722,7 @@ export class MockAsepriteEngine {
                 if (!visited[idx]) {
                   visited[idx] = 1;
                   const c = unpackRgba(cel ? this.getCelPixel(cel, nx, ny) : 0);
-                  const diff = Math.abs(c.r - targetUnpacked.r) + Math.abs(c.g - targetUnpacked.g) + Math.abs(c.b - targetUnpacked.b) + Math.abs(c.a - targetUnpacked.a);
-                  if (diff <= tolerance * 4) {
+                  if (isClose(c, targetUnpacked, tolerance)) {
                     queue.push([nx, ny]);
                   }
                 }
@@ -1696,11 +1731,15 @@ export class MockAsepriteEngine {
           }
         }
 
+        const chosen = pixelsToPaint.filter(this.maskOf(params));
+        if (chosen.length === 0) {
+          return { pixelsModified: 0, pixelsChanged: 0, bounds: { x: 0, y: 0, width: 0, height: 0 }, ...this.wroteTo(targetLayer, targetFrame.frameNumber, false) };
+        }
         return this.paintArea({
           ...params,
           layerIndex: targetLayer.index + 1,
           frameNumber: targetFrame.frameNumber,
-          pixels: pixelsToPaint,
+          pixels: chosen,
         });
       }
 
@@ -1718,14 +1757,14 @@ export class MockAsepriteEngine {
           for (let x = 0; x < this.width; x++) {
             const current = cel ? this.getCelPixel(cel, x, y) : 0;
             const c = unpackRgba(current);
-            const diff = Math.abs(c.r - fromUnpacked.r) + Math.abs(c.g - fromUnpacked.g) + Math.abs(c.b - fromUnpacked.b) + Math.abs(c.a - fromUnpacked.a);
-            if (diff <= tolerance * 4) {
+            if (isClose(c, fromUnpacked, tolerance)) {
               pixelsToPaint.push({ x, y, color: toColor });
             }
           }
         }
 
-        if (pixelsToPaint.length === 0) {
+        const chosen = pixelsToPaint.filter(this.maskOf(params));
+        if (chosen.length === 0) {
           return {
             pixelsModified: 0,
             pixelsChanged: 0,
@@ -1738,7 +1777,7 @@ export class MockAsepriteEngine {
           ...params,
           layerIndex: targetLayer.index + 1,
           frameNumber: targetFrame.frameNumber,
-          pixels: pixelsToPaint,
+          pixels: chosen,
         });
       }
 
@@ -2302,6 +2341,7 @@ export class MockAsepriteEngine {
           isEditable: layer.isEditable && !layer.isLocked,
           isLocked: layer.isLocked || !layer.isEditable,
           opacity: layer.opacity,
+          blendMode: layer.isGroup ? null : layer.blendMode,
           isGroup: layer.isGroup,
           isImage: !layer.isGroup,
           isTilemap: layer.isTilemap ?? false,
@@ -2748,6 +2788,7 @@ export class MockAsepriteEngine {
             path: layerPath,
             isVisible: layer.isVisible,
             opacity: layer.opacity,
+            blendMode: layer.isGroup ? null : layer.blendMode,
             isGroup: layer.isGroup,
             isImage: !layer.isGroup,
             isTilemap: layer.isTilemap ?? false,

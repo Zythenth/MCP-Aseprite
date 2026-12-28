@@ -286,6 +286,26 @@ export const SCENARIOS: Scenario[] = [
     ],
   },
   {
+    name: "ellipses of many sizes",
+    steps: [
+      canvas(100, 100), ...Array.from({ length: 81 }, (_, index) => [index % 9 + 1, Math.floor(index / 9) + 1]).map(([width, height]) =>
+        s("draw_ellipse", { x: width * 10 - 5, y: height * 10 - 5, width, height, color: RED, filled: (width + height) % 5 === 0 })), grid(),
+    ],
+  },
+  {
+    name: "painting only what is selected, and how close a color is",
+    steps: [
+      canvas(12, 12), s("flood_fill", { x: 0, y: 0, color: RED, withinSelection: true }), s("set_selection", { x: 3, y: 3, width: 2, height: 2 }), s("set_selection", { x: 6, y: 6, width: 3, height: 4, operation: "add" }),
+      s("flood_fill", { x: 0, y: 0, color: RED, withinSelection: true }), grid(), s("replace_color", { fromColor: RED, toColor: BLUE, withinSelection: true }), s("replace_color", { fromColor: GREEN, toColor: RED, withinSelection: true }),
+      s("draw_ellipse", { x: 0, y: 0, width: 12, height: 12, color: GREEN, filled: true, withinSelection: true }), s("draw_line", { x1: 0, y1: 0, x2: 11, y2: 11, color: RED, withinSelection: true }),
+      s("draw_rectangle", { x: 0, y: 0, width: 5, height: 5, color: BLUE, withinSelection: true }), grid(), s("draw_line", { x1: 0, y1: 5, x2: 11, y2: 5, color: BLUE }), grid(),
+      s("clear_selection"), s("draw_rectangle", { x: 0, y: 0, width: 5, height: 5, color: BLUE, withinSelection: true }), s("replace_color", { fromColor: BLUE, toColor: RED, withinSelection: true }),
+      ...["#FF0000FF", "#00FF00FF", "#F01010FF", "#FF000080", "#FF000001", "#808080FF"].map((color, x) => s("set_pixel", { x, y: 0, color })),
+      ...[0, 15, 16, 126, 127, 128, 254, 255].flatMap((tolerance) => [s("replace_color", { fromColor: "#FF0000", toColor: "#123456", tolerance }), grid(), s("undo")]),
+      s("replace_color", { fromColor: "#00000000", toColor: "#123456", tolerance: 255 }), grid(), s("undo"), s("flood_fill", { x: 0, y: 0, color: "#FFFFFF", tolerance: 200 }), grid(),
+    ],
+  },
+  {
     name: "batch edits",
     steps: [
       canvas(), s("create_frame", {}),

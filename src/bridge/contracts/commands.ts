@@ -54,6 +54,9 @@ const why = { intention: "string" } as const;
 /** With `intervalMs`, the pixels appear one after the other in the editor, and the answer comes in the end. */
 const brush = { ...target, ...permit, intervalMs: "int" } as const;
 
+/** Only what is selected changes. */
+const masked = { withinSelection: "bool" } as const;
+
 /** Present when the color mode of the sprite could not hold a color as asked: [{ requested, used, index }]. */
 const approximated = { approximatedColors: "array", approximatedColorCount: "int" } as const;
 
@@ -121,11 +124,11 @@ export const COMMAND_CONTRACTS = {
   set_pixels: command("paint", { pixels: "array!", ...brush }, painted),
   set_pixel: command("paint", { x: "int!", y: "int!", color: "color!", ...brush }, painted),
   erase_pixels: command("paint", { points: "array!", ...brush }, painted),
-  draw_line: command("paint", { x1: "int!", y1: "int!", x2: "int!", y2: "int!", color: "color!", thickness: "int", ...brush }, painted),
-  draw_rectangle: command("paint", { x: "int!", y: "int!", width: "int!", height: "int!", color: "color!", filled: "bool", ...brush }, painted),
-  draw_ellipse: command("paint", { x: "int!", y: "int!", width: "int!", height: "int!", color: "color!", filled: "bool", ...brush }, painted),
-  flood_fill: command("fill", { x: "int!", y: "int!", color: "color!", tolerance: "int", contiguous: "bool", ...brush }, painted),
-  replace_color: command("fill", { fromColor: "color!", toColor: "color!", tolerance: "int", ...brush }, painted),
+  draw_line: command("paint", { x1: "int!", y1: "int!", x2: "int!", y2: "int!", color: "color!", thickness: "int", ...masked, ...brush }, painted),
+  draw_rectangle: command("paint", { x: "int!", y: "int!", width: "int!", height: "int!", color: "color!", filled: "bool", ...masked, ...brush }, painted),
+  draw_ellipse: command("paint", { x: "int!", y: "int!", width: "int!", height: "int!", color: "color!", filled: "bool", ...masked, ...brush }, painted),
+  flood_fill: command("fill", { x: "int!", y: "int!", color: "color!", tolerance: "int", contiguous: "bool", ...masked, ...brush }, painted),
+  replace_color: command("fill", { fromColor: "color!", toColor: "color!", tolerance: "int", ...masked, ...brush }, painted),
   // Each stroke has one of pixels and erase (lists of [x, y]), line [x1, y1, x2, y2], rectangle and ellipse [x, y, width, height].
   paint_intervention: command("paint", { strokes: "array!", ...brush }, painted),
   // `resultId`, `evaluation` and `decision` are about the last intervention, and needed once after each one. Without `steps`, painting needs no authorization.

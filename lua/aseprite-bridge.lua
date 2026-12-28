@@ -1193,13 +1193,13 @@ local function planPixelEdit(spr, cel, pixels)
 end
 
 -- The same for an area of one color, given as an image where its points are 1.
-local function planAreaEdit(spr, cel, area, box, native)
+local function planAreaEdit(spr, cel, area, box, native, selection)
   local read = celPixelReader(spr, cel)
   local edit = { changes = {}, runs = {}, count = 0, native = native }
   for y = box.y, box.y + box.height - 1 do
     local from = nil
     for x = box.x, box.x + box.width do
-      local wanted = x < box.x + box.width and area:getPixel(x, y) == 1 and read(x, y) ~= native
+      local wanted = x < box.x + box.width and area:getPixel(x, y) == 1 and read(x, y) ~= native and (not selection or selection:contains(x, y))
       if wanted and not from then from = x
       elseif from and not wanted then
         edit.runs[#edit.runs + 1] = { x = from, y = y, width = x - from }
@@ -1678,17 +1678,11 @@ local function resolveTargetFrame(spr, rawFrame)
   return spr.frames[documents.impliedFrame(spr)]
 end
 
-local function colorDiff(c1, c2)
-  local rgba1 = type(c1) == "table" and c1 or parseHexRgba(c1)
-  local rgba2 = type(c2) == "table" and c2 or parseHexRgba(c2)
-  return math.abs(rgba1.r - rgba2.r) + math.abs(rgba1.g - rgba2.g) + math.abs(rgba1.b - rgba2.b) + math.abs(rgba1.a - rgba2.a)
-end
-
 -- ------------------------------------------------------------------------------
 -- Command Contract
 -- ------------------------------------------------------------------------------
 -- BEGIN GENERATED CONTRACT (npm run generate:contract; do not edit by hand)
-local BRIDGE_VERSION, BRIDGE_BUILD = "0.1.0", "4b46cc753990"
+local BRIDGE_VERSION, BRIDGE_BUILD = "0.1.0", "567dbe787fb6"
 local COMMAND_CONTRACT = {
   aseprite_status = { access = "read", readOnly = true, params = { } },
   get_sprite_info = { access = "read", readOnly = true, params = { } },
@@ -1703,11 +1697,11 @@ local COMMAND_CONTRACT = {
   set_pixels = { access = "paint", needsDocument = true, params = { pixels = "array!", layerName = "string", layerIndex = "int", frameNumber = "int", returnPreview = "bool", authorization = "string", intention = "string", pass = "string", intervalMs = "int" } },
   set_pixel = { access = "paint", needsDocument = true, params = { x = "int!", y = "int!", color = "color!", layerName = "string", layerIndex = "int", frameNumber = "int", returnPreview = "bool", authorization = "string", intention = "string", pass = "string", intervalMs = "int" } },
   erase_pixels = { access = "paint", needsDocument = true, params = { points = "array!", layerName = "string", layerIndex = "int", frameNumber = "int", returnPreview = "bool", authorization = "string", intention = "string", pass = "string", intervalMs = "int" } },
-  draw_line = { access = "paint", needsDocument = true, params = { x1 = "int!", y1 = "int!", x2 = "int!", y2 = "int!", color = "color!", thickness = "int", layerName = "string", layerIndex = "int", frameNumber = "int", returnPreview = "bool", authorization = "string", intention = "string", pass = "string", intervalMs = "int" } },
-  draw_rectangle = { access = "paint", needsDocument = true, params = { x = "int!", y = "int!", width = "int!", height = "int!", color = "color!", filled = "bool", layerName = "string", layerIndex = "int", frameNumber = "int", returnPreview = "bool", authorization = "string", intention = "string", pass = "string", intervalMs = "int" } },
-  draw_ellipse = { access = "paint", needsDocument = true, params = { x = "int!", y = "int!", width = "int!", height = "int!", color = "color!", filled = "bool", layerName = "string", layerIndex = "int", frameNumber = "int", returnPreview = "bool", authorization = "string", intention = "string", pass = "string", intervalMs = "int" } },
-  flood_fill = { access = "fill", needsDocument = true, params = { x = "int!", y = "int!", color = "color!", tolerance = "int", contiguous = "bool", layerName = "string", layerIndex = "int", frameNumber = "int", returnPreview = "bool", authorization = "string", intention = "string", pass = "string", intervalMs = "int" } },
-  replace_color = { access = "fill", needsDocument = true, params = { fromColor = "color!", toColor = "color!", tolerance = "int", layerName = "string", layerIndex = "int", frameNumber = "int", returnPreview = "bool", authorization = "string", intention = "string", pass = "string", intervalMs = "int" } },
+  draw_line = { access = "paint", needsDocument = true, params = { x1 = "int!", y1 = "int!", x2 = "int!", y2 = "int!", color = "color!", thickness = "int", withinSelection = "bool", layerName = "string", layerIndex = "int", frameNumber = "int", returnPreview = "bool", authorization = "string", intention = "string", pass = "string", intervalMs = "int" } },
+  draw_rectangle = { access = "paint", needsDocument = true, params = { x = "int!", y = "int!", width = "int!", height = "int!", color = "color!", filled = "bool", withinSelection = "bool", layerName = "string", layerIndex = "int", frameNumber = "int", returnPreview = "bool", authorization = "string", intention = "string", pass = "string", intervalMs = "int" } },
+  draw_ellipse = { access = "paint", needsDocument = true, params = { x = "int!", y = "int!", width = "int!", height = "int!", color = "color!", filled = "bool", withinSelection = "bool", layerName = "string", layerIndex = "int", frameNumber = "int", returnPreview = "bool", authorization = "string", intention = "string", pass = "string", intervalMs = "int" } },
+  flood_fill = { access = "fill", needsDocument = true, params = { x = "int!", y = "int!", color = "color!", tolerance = "int", contiguous = "bool", withinSelection = "bool", layerName = "string", layerIndex = "int", frameNumber = "int", returnPreview = "bool", authorization = "string", intention = "string", pass = "string", intervalMs = "int" } },
+  replace_color = { access = "fill", needsDocument = true, params = { fromColor = "color!", toColor = "color!", tolerance = "int", withinSelection = "bool", layerName = "string", layerIndex = "int", frameNumber = "int", returnPreview = "bool", authorization = "string", intention = "string", pass = "string", intervalMs = "int" } },
   paint_intervention = { access = "paint", needsDocument = true, params = { strokes = "array!", layerName = "string", layerIndex = "int", frameNumber = "int", returnPreview = "bool", authorization = "string", intention = "string", pass = "string", intervalMs = "int" } },
   observe_painting = { access = "read", readOnly = true, params = { layerName = "string", layerIndex = "int", frameNumber = "int", resultId = "string", evaluation = "string", decision = "enum:continue,correct" } },
   undo_intervention = { access = "history", needsDocument = true, params = { resultId = "string", evaluation = "string" } },
@@ -2225,6 +2219,8 @@ local function paintArea(params, color, draw)
   local layer = resolvePixelLayer(spr, params)
   local frame = resolveTargetFrame(spr, params.frameNumber)
   local cel = layer:cel(frame)
+  local selection = params.withinSelection and spr.selection or nil
+  if selection and selection.isEmpty then fail("NO_SELECTION", "Nothing was done: nothing is selected. Use set_selection first, or leave withinSelection out.") end
   local area, box = Image(spr.width, spr.height, ColorMode.INDEXED), Rectangle()
   draw(function(x, y, width, height)
     local rect = Rectangle(x, y, width, height):intersect(spr.bounds)
@@ -2234,7 +2230,7 @@ local function paintArea(params, color, draw)
   end, spr, area, cel)
   -- A color that paints nothing is not one that the sprite could not show.
   local native = box.isEmpty and 0 or nativePixels(spr, layer, { { x = 0, y = 0, color = color } })[1].native
-  return paintEdit(params, spr, layer, frame, cel, planAreaEdit(spr, cel, area, box, native))
+  return paintEdit(params, spr, layer, frame, cel, planAreaEdit(spr, cel, area, box, native, selection))
 end
 
 handlers.set_pixels = function(params)
@@ -2825,28 +2821,66 @@ handlers.draw_rectangle = function(params)
   return paintShape(params, { "x", "y", "width", "height" }, function(add) shapes.rectangle(params, add) end)
 end
 
-function shapes.ellipse(params, add, spr)
-  local width, height = spr.width, spr.height
-  local rx, ry = params.width / 2, params.height / 2
-  local cx, cy = params.x + rx, params.y + ry
-  for y = math.max(0, params.y), math.min(height - 1, params.y + params.height - 1) do
-    local dy = (y + 0.5 - cy) / ry
-    -- Inside this span every point is closer to the center than the outline.
-    local hollow = params.filled and 0 or math.floor(rx * math.sqrt(math.max(0, 0.6 - dy * dy))) - 1
-    local hollowStart, hollowEnd = math.ceil(cx - hollow), math.floor(cx + hollow) - 1
-    local x = math.max(0, params.x)
-    while x <= math.min(width - 1, params.x + params.width - 1) do
-      if hollow > 0 and x >= hollowStart and x < hollowEnd then x = hollowEnd end
-      local dx = (x + 0.5 - cx) / rx
-      local distance = dx * dx + dy * dy
-      if distance <= 1.0 and (params.filled or distance >= 0.6) then add(x, y, 1, 1) end
-      x = x + 1
+-- Where each row of an ellipse starts, counting from the box around it, which it fills. This is the
+-- algorithm of Alois Zingl for an ellipse in a rectangle, also when it is flat or has an even side.
+-- A shape may be far larger than the canvas, so only the rows from first to final are kept.
+local function ellipseStarts(width, height, first, final)
+  local starts = {}
+  local across, down = width - 1.0, height - 1.0
+  local odd = (height - 1) % 2
+  local x, last = 0, width - 1
+  local lower = height // 2
+  local upper = lower - odd
+  local dx, dy = 4 * (1.0 - across) * down * down, 4 * (odd + 1) * across * across
+  local miss = dx + dy + odd * across * across
+  local stepX, stepY = 8 * down * down, 8 * across * across
+  local reached = nil
+  local function reach(start)
+    if lower == reached then return end
+    reached = lower
+    if lower >= first and lower <= final then starts[lower] = start end
+    if upper >= first and upper <= final then starts[upper] = start end
+  end
+  repeat
+    reach(x)
+    local double = 2 * miss
+    if double <= dy then
+      lower, upper = lower + 1, upper - 1
+      dy = dy + stepY
+      miss = miss + dy
+    end
+    if double >= dx or 2 * miss > dy then
+      x, last = x + 1, last - 1
+      dx = dx + stepX
+      miss = miss + dx
+    end
+  until x > last
+  while lower - upper <= height - 1 do
+    reach(x - 1)
+    lower, upper = lower + 1, upper - 1
+  end
+  return starts
+end
+
+function shapes.ellipse(params, add)
+  local width, first, final = params.width, math.max(0, -params.y), math.min(params.height - 1, app.sprite.height - 1 - params.y)
+  local starts = ellipseStarts(params.width, params.height, first - 1, final + 1)
+  for row = first, final do
+    local from = starts[row]
+    local to, above, below = width - 1 - from, starts[row - 1], starts[row + 1]
+    -- The outline is what has no pixel of the shape on one of its sides, so it is one pixel wide and has no gap.
+    local left = (above and below) and math.max(from, above - 1, below - 1) or to
+    if params.filled or left >= to - (left - from) - 1 then
+      add(params.x + from, params.y + row, to - from + 1, 1)
+    else
+      add(params.x + from, params.y + row, left - from + 1, 1)
+      add(params.x + to - (left - from), params.y + row, left - from + 1, 1)
     end
   end
 end
 
 handlers.draw_ellipse = function(params)
-  return paintShape(params, { "x", "y", "width", "height" }, function(add, spr) shapes.ellipse(params, add, spr) end)
+  return paintShape(params, { "x", "y", "width", "height" }, function(add) shapes.ellipse(params, add) end)
 end
 
 -- Several strokes with one intention, which are one step of the undo history.
@@ -2894,19 +2928,25 @@ handlers.paint_intervention = function(params)
     else
       local x, y, width, height = numbers(stroke[kind], 4)
       if width < 1 or height < 1 then wrong("needs a width and a height of 1 or more") end
-      shapes[kind]({ x = x, y = y, width = width, height = height }, add, spr)
+      shapes[kind]({ x = x, y = y, width = width, height = height }, add)
     end
   end
   return paintEdit(params, spr, layer, frame, cel, planPixelEdit(spr, cel, pixels))
 end
 
 -- Whether a color is close enough to another one. Each color is only compared once.
+-- Close is when no channel is farther than the tolerance. What is transparent is close only to what is transparent.
 local function closeTo(spr, wanted, tolerance)
-  local known = {}
+  local known, most = {}, tolerance or 0
+  local function isClose(color)
+    if (color.a == 0) ~= (wanted.a == 0) then return false end
+    return color.a == 0 or (math.abs(color.r - wanted.r) <= most and math.abs(color.g - wanted.g) <= most
+      and math.abs(color.b - wanted.b) <= most and math.abs(color.a - wanted.a) <= most)
+  end
   return function(native)
     local close = known[native]
     if close == nil then
-      close = colorDiff(decodePixelToRgba(spr, native), wanted) <= (tolerance or 0) * 4
+      close = isClose(decodePixelToRgba(spr, native))
       known[native] = close
     end
     return close
@@ -3637,6 +3677,7 @@ handlers.list_layer_tree = function(params)
         isEditable = layer.isEditable,
         isLocked = layer.isEditable == false,
         opacity = layer.opacity or 255,
+        blendMode = blendModeName(layer.blendMode),
         isGroup = layer.isGroup,
         isImage = layer.isImage,
         isTilemap = layer.isTilemap,
@@ -3856,9 +3897,13 @@ handlers.update_slice = function(params)
   executeMcpMutation(function()
     if params.bounds then slice.bounds = Rectangle(params.bounds.x, params.bounds.y, params.bounds.width, params.bounds.height) end
     if params.center ~= nil then
-      slice.center = params.center == JSON_NULL and nil or Rectangle(params.center.x, params.center.y, params.center.width, params.center.height)
+      -- `a and nil or b` is always b.
+      if params.center == JSON_NULL then slice.center = nil
+      else slice.center = Rectangle(params.center.x, params.center.y, params.center.width, params.center.height) end
     end
-    if params.pivot ~= nil then slice.pivot = params.pivot == JSON_NULL and nil or Point(params.pivot.x, params.pivot.y) end
+    -- What the editor keeps for no pivot. It takes nil as (0, 0).
+    if params.pivot == JSON_NULL then slice.pivot = Point(-2147483648, -2147483648)
+    elseif params.pivot ~= nil then slice.pivot = Point(params.pivot.x, params.pivot.y) end
     if params.newName then slice.name = params.newName end
     if params.color then local c = parseHexRgba(params.color); slice.color = Color{ r = c.r, g = c.g, b = c.b, a = c.a } end
     if params.data ~= nil then slice.data = params.data end
@@ -4229,6 +4274,7 @@ handlers.inspect_animation = function(params)
         path = layerPath,
         isVisible = layer.isVisible,
         opacity = layer.opacity or 255,
+        blendMode = blendModeName(layer.blendMode),
         isGroup = layer.isGroup,
         isImage = layer.isImage,
         isTilemap = layer.isTilemap,

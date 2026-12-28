@@ -343,8 +343,9 @@ O conjunto completo contém **144 ferramentas únicas**. Para reduzir o contexto
 - `set_pixels`: Aplicação de pixels em lote com Undo atômico.
 - `set_pixel`: Aplicação de pixel único.
 - `erase_pixels`: Limpeza de pixels para transparência (`#00000000`).
-- `draw_line`, `draw_rectangle`, `draw_ellipse`: Rasterização de formas geométricas.
-- `flood_fill`, `replace_color`: Preenchimento por tolerância e substituição de cores.
+- `draw_line`, `draw_rectangle`, `draw_ellipse`: linhas, retângulos e elipses. A elipse enche exatamente a caixa pedida, com contorno fechado de um pixel.
+- `flood_fill`, `replace_color`: balde e troca de cor. `tolerance` é a maior diferença aceita em cada canal, de 0 a 255, e transparente só combina com transparente.
+- Com `withinSelection: true`, essas cinco pintam só dentro da seleção do Aseprite, e são recusadas quando não há seleção.
 - `undo`, `redo`: desfaz e refaz só o que esta conversa fez, um passo por ferramenta (`steps` para vários). Se um dos passos for seu ou de outra conversa, nada é desfeito, a não ser que você peça (`includeOthers`).
 
 ### Camadas, grupos e composição
