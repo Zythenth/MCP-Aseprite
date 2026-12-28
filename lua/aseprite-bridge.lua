@@ -1358,6 +1358,7 @@ local function executeMcpMutation(fn, label)
     if not done then error("undo what was done so far") end
   end)
   state.isExecutingMcp = nested
+  if not committed and result == nil then error(commitError, 0) end
   if not done then error(result, 0) end
   if not committed then error(commitError, 0) end
   return result
@@ -1616,7 +1617,7 @@ end
 -- Command Contract
 -- ------------------------------------------------------------------------------
 -- BEGIN GENERATED CONTRACT (npm run generate:contract; do not edit by hand)
-local BRIDGE_VERSION, BRIDGE_BUILD = "0.1.0", "4ab81cae40a0"
+local BRIDGE_VERSION, BRIDGE_BUILD = "0.1.0", "2113606fb111"
 local COMMAND_CONTRACT = {
   aseprite_status = { access = "read", readOnly = true, params = { } },
   get_sprite_info = { access = "read", readOnly = true, params = { } },
@@ -1774,6 +1775,21 @@ function documents.clientLeft(client)
   end
 end
 
+-- Whether the user is in the middle of a stroke or of moving pixels. The editor does not say it, but
+-- a transaction that fails is not taken back inside the one of a stroke, and does not even start
+-- while pixels are being moved. Otherwise it leaves nothing, not even a step to undo.
+function documents.userIsDrawing(spr)
+  local started, data = false, spr.data
+  pcall(app.transaction, "MCP", function()
+    started = true
+    spr.data = data .. "."
+    error("take it back")
+  end)
+  if spr.data == data then return not started end
+  spr.data = data
+  return true
+end
+
 -- Whether a command may run now. The active sprite may have changed since it was written.
 function documents.check(command, params, wanted)
   local active = documents.active()
@@ -1807,6 +1823,14 @@ function documents.check(command, params, wanted)
     fail("REVISION_CHANGED", "Nothing was done: the sprite is at revision " .. active.revision .. ", and this was for revision "
       .. tostring(wanted.revision) .. ". Someone changed it. Read it again and decide with what it shows now.",
       { documentId = active.id, expectedRevision = wanted.revision, revision = active.revision })
+  end
+end
+
+-- A change in the middle of a stroke would join it, and undoing one would take the other.
+function documents.waitForUser(command, access)
+  if access ~= "read" and access ~= "file" and command ~= "reserve_document" and command ~= "release_document"
+    and app.sprite and documents.userIsDrawing(app.sprite) then
+    fail("USER_DRAWING", "Nothing was done: the user is in the middle of a stroke or of moving pixels in Aseprite. Wait for them to finish, and read the sprite again.")
   end
 end
 
@@ -5290,6 +5314,7 @@ runCommand = function(command, params, access, wanted, client, whileWaiting)
   checkCommandParams(command, params)
   requireAccess(command, params, access)
   documents.check(command, params, wanted)
+  if not whileWaiting then documents.waitForUser(command, COMMAND_CONTRACT[command].access) end
   approximations = { reported = {}, seen = {}, count = 0 }
   state.runningCommands = state.runningCommands + 1
   documents.wanted = type(wanted) == "table" and wanted or nil
@@ -5316,7 +5341,8 @@ runCommand = function(command, params, access, wanted, client, whileWaiting)
   if document then
     result.active = {
       layer = activeLayerId(), layerName = activeLayerName(document.sprite), frame = documents.activeFrame(),
-      moved = activeLayerId() ~= layer or documents.activeFrame() ~= frame
+      moved = activeLayerId() ~= layer or documents.activeFrame() ~= frame,
+      userDrawing = not whileWaiting and documents.userIsDrawing(document.sprite) or nil
     }
   end
   return result

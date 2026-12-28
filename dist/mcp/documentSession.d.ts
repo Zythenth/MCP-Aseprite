@@ -24,6 +24,7 @@ export declare class DocumentSession {
     run<T>(document: BridgeDocumentRef | null, action: () => Promise<T>): Promise<{
         result: T;
         document: BridgeDocumentRef | null;
+        userDrawing?: boolean;
     }>;
     /**
      * Called with what an answer is about, once the client is going to get it. Answers with the

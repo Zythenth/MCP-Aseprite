@@ -15,6 +15,8 @@ import { ensureBridgeToken } from "./token.js";
 import { MAX_ACCESS_BYTES, combineAccessRules, daemonAccessRules, parseAccessRules, refuseCommand } from "./accessRules.js";
 /** Refusals because of the token before the user is told to restart Aseprite. */
 const REFUSALS_TO_ADVISE = 3;
+/** How long a command waits for the user to finish a stroke. */
+const USER_STROKE_MS = 3_000;
 /** Everything that a connection may send until it proves the token. */
 const MAX_HANDSHAKE_BYTES = MAX_ACCESS_BYTES + 4 * MAX_HANDSHAKE_MESSAGE_LENGTH;
 const TOKEN_UNAVAILABLE = {
@@ -509,8 +511,7 @@ export class BridgeWebSocketServer {
             this.sendPeerResponse(socket, { id: request.id, success: false, error: { code: refusal.code, message: refusal.message } });
             return;
         }
-        void this.dispatcher
-            .send(request.command, request.params, request.timeoutMs, { access, document: request.document, client: this.peerIds.get(socket) })
+        void this.sendWhenUserIsFree(request.command, request.params, request.timeoutMs, { access, document: request.document, client: this.peerIds.get(socket) })
             .then((result) => {
             this.sendPeerResponse(socket, { id: request.id, success: true, result });
         })
@@ -528,6 +529,21 @@ export class BridgeWebSocketServer {
                 },
             });
         });
+    }
+    /** A stroke takes a moment: waiting for it spares the client an answer that only says so. */
+    async sendWhenUserIsFree(...[command, params, timeoutMs, extras]) {
+        const started = Date.now();
+        const patience = Math.min(USER_STROKE_MS, (timeoutMs ?? 2 * USER_STROKE_MS) / 2);
+        for (;;) {
+            try {
+                return await this.dispatcher.send(command, params, timeoutMs && timeoutMs - (Date.now() - started), extras);
+            }
+            catch (error) {
+                if (!(error instanceof BridgeError) || error.code !== BridgeErrorCode.USER_DRAWING || Date.now() - started >= patience)
+                    throw error;
+                await new Promise((resolve) => setTimeout(resolve, 100));
+            }
+        }
     }
     /** What the client had reserved in the editor is free for the others at once. */
     forgetPeer(socket) {

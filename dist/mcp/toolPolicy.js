@@ -75,7 +75,7 @@ export function createPolicyToolRegistrar(server, readOnly, work, documents) {
             if (ownDocument && args.documentId === undefined)
                 args = { ...args, documentId: documents.lastDocumentId ?? undefined };
             const previous = documents.lastDocumentId;
-            const { result, document } = await documents.run(target, () => handler(args, extra));
+            const { result, document, userDrawing } = await documents.run(target, () => handler(args, extra));
             if (!result?.isError)
                 guarded?.recordSpriteMutation(name);
             work.save();
@@ -84,6 +84,8 @@ export function createPolicyToolRegistrar(server, readOnly, work, documents) {
             if (document && previous !== null && document.id !== previous && toolClass(name) === "read") {
                 warnings.push("Another sprite is active now, not the one of your last answer. The next changes will be for this one.");
             }
+            if (userDrawing)
+                warnings.push("The user is in the middle of a stroke or of moving pixels in Aseprite. What is being moved may be missing here: read it again when they finish.");
             const active = document && documents.remember(document);
             if (active && toolClass(name) === "read" && document.id === previous) {
                 warnings.push(`The user is on another layer or frame now: '${active.activeLayer}', frame ${active.activeFrame}. The next changes that name no layer or frame go there.`);

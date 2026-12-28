@@ -30,6 +30,8 @@ export class DocumentSession {
             if (!answer || typeof answer !== "object" || Array.isArray(answer))
                 return answer;
             const { active, ...result } = answer;
+            if (active?.userDrawing)
+                call.userDrawing = true;
             const { documentId, revision } = result;
             if (documentId === null)
                 call.document = null;
@@ -69,7 +71,7 @@ export class DocumentSession {
     async run(document, action) {
         const call = { document, changes: document !== null };
         const result = await this.calls.run(call, action);
-        return { result, document: call.document };
+        return { result, document: call.document, userDrawing: call.userDrawing };
     }
     /**
      * Called with what an answer is about, once the client is going to get it. Answers with the

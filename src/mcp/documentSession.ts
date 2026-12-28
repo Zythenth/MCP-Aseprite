@@ -21,6 +21,8 @@ interface Call {
   document: Seen | null;
   /** A tool that changes something keeps the layer and the frame that the client knows. */
   readonly changes: boolean;
+  /** The user was drawing while it ran. */
+  userDrawing?: boolean;
 }
 
 export class DocumentSession {
@@ -44,7 +46,8 @@ export class DocumentSession {
       }
       const answer = await dispatcher.send<any>(command, params, timeoutMs, { ...extras, document });
       if (!answer || typeof answer !== "object" || Array.isArray(answer)) return answer;
-      const { active, ...result } = answer as { documentId?: string | null; revision?: number; active?: { layer: string; layerName: string; frame: number; moved: boolean } };
+      const { active, ...result } = answer as { documentId?: string | null; revision?: number; active?: { layer: string; layerName: string; frame: number; moved: boolean; userDrawing?: boolean } };
+      if (active?.userDrawing) call.userDrawing = true;
       const { documentId, revision } = result;
       if (documentId === null) call.document = null;
       else if (documentId !== undefined && (choosesDocument || !call.document || call.document.id === documentId)) {
@@ -82,10 +85,10 @@ export class DocumentSession {
   }
 
   /** Runs a tool. `document` is null for tools that only read: they are about the active sprite. */
-  public async run<T>(document: BridgeDocumentRef | null, action: () => Promise<T>): Promise<{ result: T; document: BridgeDocumentRef | null }> {
+  public async run<T>(document: BridgeDocumentRef | null, action: () => Promise<T>): Promise<{ result: T; document: BridgeDocumentRef | null; userDrawing?: boolean }> {
     const call: Call = { document, changes: document !== null };
     const result = await this.calls.run(call, action);
-    return { result, document: call.document };
+    return { result, document: call.document, userDrawing: call.userDrawing };
   }
 
   /**

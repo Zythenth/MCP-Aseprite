@@ -451,6 +451,9 @@ Ferramentas destrutivas exigem `confirm: true`; gravações em caminho existente
    `parts` mostra a versão e o código do servidor, do daemon e da extensão, e `warnings` avisa quando eles diferem.
 4. Se você definiu `ASEPRITE_BRIDGE_TOKEN`, confirme que o valor é o mesmo para o Aseprite e para o cliente MCP, ou remova a variável dos dois e reinicie-os.
 
+### O MCP responde `USER_DRAWING`
+Você está no meio de um traço ou movendo pixels no Aseprite. O MCP espera até três segundos por você e, se não der tempo, não altera nada, para que o traço e a alteração dele continuem sendo passos separados. Se houver pixels flutuando de uma seleção movida, aplique com `Enter`.
+
 ### Erro de acesso negado em operações de arquivo
 - Se receber `Access denied: path is outside allowed roots`, `No folder is allowed yet` ou `PATH_NOT_ALLOWED`, adicione o diretório do arquivo à variável `ASEPRITE_ALLOWED_PATHS`.
 - Certifique-se de que os caminhos em `ASEPRITE_ALLOWED_PATHS` sejam absolutos e usem `;` como separador no Windows.

@@ -33,6 +33,7 @@ export var BridgeErrorCode;
     BridgeErrorCode["REVISION_CHANGED"] = "REVISION_CHANGED";
     BridgeErrorCode["DOCUMENT_RESERVED"] = "DOCUMENT_RESERVED";
     BridgeErrorCode["EDITOR_WAITING"] = "EDITOR_WAITING";
+    BridgeErrorCode["USER_DRAWING"] = "USER_DRAWING";
     BridgeErrorCode["NOTHING_TO_UNDO"] = "NOTHING_TO_UNDO";
     BridgeErrorCode["NOTHING_TO_REDO"] = "NOTHING_TO_REDO";
     BridgeErrorCode["STEP_OF_OTHERS"] = "STEP_OF_OTHERS";

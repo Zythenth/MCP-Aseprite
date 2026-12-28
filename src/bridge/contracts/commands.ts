@@ -32,7 +32,8 @@ export interface CommandContract {
 
 /**
  * Every answer says which sprite was active at the end, and its revision. Both are of no sprite when none is open.
- * `active` has its active layer and frame, and `moved` when the command itself changed them.
+ * `active` has its active layer and frame, `moved` when the command itself changed them, and `userDrawing`
+ * in the middle of a stroke of the user.
  */
 const about = { documentId: "string|null!", revision: "int!", active: "object" } as const;
 

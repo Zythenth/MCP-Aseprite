@@ -476,9 +476,10 @@ describe("Lua Bridge Contract Parity Tests (100% Parity)", () => {
       // Verifying Cel.frame
       expect(body).toMatch(/\.frame\s*=/);
 
-      // One mutation is one undo step, because only executeMcpMutation opens transactions
+      // One mutation is one undo step, because only executeMcpMutation opens transactions, besides
+      // the one of userIsDrawing that always fails
       expect(body.match(/executeMcpMutation\(/g)).toHaveLength(1);
-      expect(luaContent.match(/app\.transaction/g)).toHaveLength(1);
+      expect(luaContent.match(/app\.transaction/g)).toHaveLength(2);
 
       // Temporary frame and deleteFrame
       expect(body).toMatch(/newEmptyFrame|newFrame/);
