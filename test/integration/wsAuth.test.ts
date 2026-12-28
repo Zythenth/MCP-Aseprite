@@ -262,10 +262,15 @@ describe("authentication of the local connection", () => {
       for (let round = 0; round < 3; round++) {
         const arriving = Array.from({ length: 300 }, () => net.connect(server.getPort(), "127.0.0.1"));
         silent.push(...arriving);
-        // They hold the port once the system has taken them all. Windows refuses whoever comes while too many are still on the way.
+        // They hold the port once the system has taken them all.
         await Promise.all(arriving.map((socket) => new Promise<void>((resolve) => { socket.on("connect", resolve).on("error", () => resolve()); })));
         const started = performance.now();
-        expect(await (await connect()).authenticate("client", TOKEN, clientIdentity())).toMatchObject({ event: "peer_ack" });
+        // Windows refuses whoever comes while many are still waiting to be received, and programs of this server try again.
+        const enter = async (): Promise<RawConnection> => connect().catch((error) => {
+          if (error.code !== "ECONNREFUSED" || performance.now() - started > 1500) throw error;
+          return new Promise((resolve) => { setTimeout(resolve, 50); }).then(enter);
+        });
+        expect(await (await enter()).authenticate("client", TOKEN, clientIdentity())).toMatchObject({ event: "peer_ack" });
         expect(performance.now() - started).toBeLessThan(1500);
       }
       expect(server.getPeerCount(), "nobody who had proved it was dropped").toBe(4);

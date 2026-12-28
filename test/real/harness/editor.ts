@@ -86,6 +86,15 @@ async function freePort(): Promise<number> {
   });
 }
 
+let profileFolders: string[] | undefined;
+
+/** Windows keeps the place of its folders relative to USERPROFILE, and Aseprite ends at once when they are not there. */
+function makeUserFolder(home: string): void {
+  if (process.platform !== "win32") return;
+  profileFolders ??= [...execFileSync("reg", ["query", "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\User Shell Folders"], { encoding: "utf8" }).matchAll(/%USERPROFILE%\\([^\r\n]+)/gi)].map(([, folder]) => folder.trim());
+  for (const folder of ["AppData\\Local\\Temp", "AppData\\LocalLow", "AppData\\Roaming", "Desktop", "Documents", ...profileFolders]) fs.mkdirSync(path.join(home, folder), { recursive: true });
+}
+
 const sha1 = (value: string) => createHash("sha1").update(value).digest("hex");
 
 /** Pixels of one cel as a "x,y" -> color map, in canvas coordinates. */
@@ -118,6 +127,7 @@ export class RealEditor {
   private constructor(private readonly options: EditorOptions) {
     this.home = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "ase-real-home-")));
     this.workspace = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "ase-real-work-")));
+    makeUserFolder(this.home);
     this.probeDir = path.join(this.home, "probe");
     this.framebuffer = path.join(this.home, "fb");
   }
@@ -412,6 +422,7 @@ export class RealEditor {
     }
     const reader = path.join(this.home, "reader");
     fs.mkdirSync(reader, { recursive: true });
+    makeUserFolder(reader);
     const answer = path.join(reader, `answer-${++this.probeCount}.json`);
     const output = execFileSync(ASEPRITE_BIN, ["-b", "--script-param", `f=${file}`, "--script-param", `o=${answer}`, "--script", script], {
       env: { ...process.env, HOME: reader, USERPROFILE: reader, XDG_CONFIG_HOME: reader, ASEPRITE_USER_FOLDER: path.join(reader, "aseprite") },
