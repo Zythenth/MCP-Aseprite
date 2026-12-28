@@ -44,7 +44,7 @@ const TOOLS_BY_CLASS: Record<ToolClass, readonly string[]> = {
   file: [
     "save_sprite", "save_sprite_as", "save_project", "export_png", "export_sprite_sheet", "export_animation",
     "export_engine_assets", "batch_export_sprites",
-    "library_repair",
+    "library_repair", "library_add_reference",
   ],
   /** Changes only what is selected in the editor. */
   context: [
@@ -70,7 +70,7 @@ const TOOLS_BY_CLASS: Record<ToolClass, readonly string[]> = {
     "assess_directional_mirroring", "lint_pixel_art", "analyze_palette", "find_perceptual_palette_color",
     "generate_palette_ramp", "create_review_checkpoint", "list_review_checkpoints", "compare_review_checkpoint",
     "delete_review_checkpoint", "add_lint_waiver", "list_lint_waivers", "delete_lint_waiver",
-    "library_verify",
+    "library_verify", "library_query",
   ],
 };
 
@@ -97,7 +97,7 @@ export function isReadOnlyTool(name: string): boolean {
 const CHOOSES_DOCUMENT: ReadonlySet<string> = new Set(["new_sprite", "open_sprite", "select_document", "batch_export_sprites"]);
 
 /** These write in the art library and have nothing to do with the open sprite. */
-const ABOUT_NO_SPRITE: ReadonlySet<string> = new Set(["library_repair"]);
+const ABOUT_NO_SPRITE: ReadonlySet<string> = new Set(["library_repair", "library_add_reference"]);
 
 /** Whether a tool leaves the open sprite alone, although it writes something. */
 export const isAboutNoSprite = (name: string): boolean => ABOUT_NO_SPRITE.has(name);

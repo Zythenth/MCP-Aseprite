@@ -97,7 +97,7 @@ export function createMcpServer(
     registerDirectionalActionTools(toolRegistrar, activeDispatcher, activeStateTracker);
   }
   if (enabledToolsets.has("pixel-art")) registerPixelArtTools(toolRegistrar, activeDispatcher, activeStateTracker, reviewState);
-  if (enabledToolsets.has("library")) registerLibraryTools(toolRegistrar);
+  if (enabledToolsets.has("library")) registerLibraryTools(toolRegistrar, activeDispatcher);
   if (enabledToolsets.has("review")) registerReviewTools(toolRegistrar, activeDispatcher, activeStateTracker, reviewState);
 
   // Register MCP Resources

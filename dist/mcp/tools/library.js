@@ -1,16 +1,55 @@
 import fs from "node:fs";
 import path from "node:path";
+import { z } from "zod";
+import { decodePngBase64Sync, decodePngBufferSync } from "../../image/png.js";
 import { ArtLibrary } from "../../library/library.js";
-import { LibraryError, loadLibraryConfig, resolveLibraryRoot } from "../../library/libraryConfig.js";
+import { LibraryError, loadLibraryConfig, nameSchema, resolveLibraryRoot } from "../../library/libraryConfig.js";
+import { LibraryQuery } from "../../library/query.js";
+import { getAllowedRoots, resolveProjectRoot, validateReferencePath } from "../../security/fileAccess.js";
 import { bridgeToolError } from "./common.js";
-const answer = (body) => ({ content: [{ type: "text", text: JSON.stringify(body) }] });
+const MAX_REFERENCE_BYTES = 32 * 1024 * 1024;
+const MAX_REFERENCE_PIXELS = 16_777_216;
+const subject = {
+    faction: nameSchema.optional(),
+    type: nameSchema.optional().describe("unit, structure, effect, other, or what library.json lists"),
+    group: nameSchema.optional().describe("Family of entities, such as infantry"),
+    entity: nameSchema.optional(),
+    animation: nameSchema.optional(),
+    category: nameSchema.optional(),
+};
+const answer = ({ pictures, body }) => ({ content: [...pictures, { type: "text", text: JSON.stringify(body) }] });
 function failure(error) {
     if (!(error instanceof LibraryError))
         return bridgeToolError(error);
     return { content: [{ type: "text", text: JSON.stringify({ success: false, code: error.code, error: error.message }) }], isError: true };
 }
+/** Width and height from the header, so that a huge image is refused before it is decoded. */
+function pngSize(bytes) {
+    if (bytes.length < 24 || bytes.toString("latin1", 1, 4) !== "PNG" || bytes.toString("latin1", 12, 16) !== "IHDR")
+        throw new LibraryError("BAD_IMAGE", "The file is not a PNG image.");
+    return { width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20) };
+}
+/** Decodes PNG here. JPEG and WebP go through the editor, when it is connected. */
+async function decodeReference(dispatcher, file, bytes, extension) {
+    if (extension === ".png") {
+        const { width, height } = pngSize(bytes);
+        if (width * height > MAX_REFERENCE_PIXELS)
+            throw new LibraryError("TOO_LARGE", `The image has ${width}x${height} pixels, and the limit is ${MAX_REFERENCE_PIXELS.toLocaleString("en")}.`);
+        return decodePngBufferSync(bytes);
+    }
+    const isJpeg = bytes[0] === 0xff && bytes[1] === 0xd8, isWebp = bytes.toString("latin1", 0, 4) === "RIFF" && bytes.toString("latin1", 8, 12) === "WEBP";
+    if (extension === ".webp" ? !isWebp : !isJpeg)
+        throw new LibraryError("BAD_IMAGE", "The content of the file does not match its extension.");
+    try {
+        const { pngBase64 } = await dispatcher.send("load_reference_image", { filePath: file }, 15_000);
+        return typeof pngBase64 === "string" ? decodePngBase64Sync(pngBase64) : null;
+    }
+    catch {
+        return null;
+    }
+}
 /** The folder of the library comes from ASEPRITE_LIBRARY_ROOT. Without it, these tools are not offered. */
-export function registerLibraryTools(server, configuredRoot = process.env.ASEPRITE_LIBRARY_ROOT) {
+export function registerLibraryTools(server, dispatcher, configuredRoot = process.env.ASEPRITE_LIBRARY_ROOT) {
     if (!configuredRoot?.trim())
         return;
     let opened = null;
@@ -22,10 +61,67 @@ export function registerLibraryTools(server, configuredRoot = process.env.ASEPRI
             opened = { library: new ArtLibrary(root, loadLibraryConfig(root)), stamp };
         return opened.library;
     };
+    server.tool("library_query", "Look here before drawing. Lists approved art close to what you will draw, with a numbered sheet, and why earlier versions were refused. mode 'detail' enlarges one or two entries, and 'history' tells every version of an item. Outside references come only with includeExternal, always apart from the originals.", {
+        mode: z.enum(["browse", "detail", "history"]).optional().default("browse"),
+        assetId: nameSchema.optional().describe("Item to draw, or the one whose history you want"),
+        ...subject,
+        tags: z.array(nameSchema).max(8).optional().describe("Tags of outside references"),
+        ids: z.array(nameSchema).min(1).max(2).optional().describe("Entries to enlarge in mode 'detail'"),
+        version: z.number().int().positive().optional().describe("Version for mode 'detail'. Default: the one in force"),
+        includeExternal: z.boolean().optional().default(false),
+        limit: z.number().int().min(1).max(12).optional().default(12),
+    }, async ({ mode, ids, version, includeExternal, limit, assetId, tags, ...about }) => {
+        try {
+            const query = new LibraryQuery(open());
+            if (mode === "history") {
+                if (!assetId)
+                    throw new LibraryError("MISSING_PARAMETER", "mode 'history' needs assetId.");
+                return answer(query.history(assetId));
+            }
+            if (mode === "detail") {
+                if (!ids)
+                    throw new LibraryError("MISSING_PARAMETER", "mode 'detail' needs ids.");
+                return answer(query.detail(ids, version));
+            }
+            return answer(query.browse({ assetId, tags, ...about }, { limit, external: includeExternal }));
+        }
+        catch (error) {
+            return failure(error);
+        }
+    });
+    server.tool("library_add_reference", "Files an image that came from outside as a reference, with its origin and license. It starts as 'license not confirmed' and only for consulting, stays apart from the originals, and can never become approved art. Only a person confirms a license, in the card file.", {
+        filePath: z.string().min(1).describe("PNG, JPEG or WebP inside an allowed folder"),
+        id: nameSchema,
+        title: z.string().min(1).max(160),
+        author: z.string().max(160).optional(),
+        sourceUrl: z.string().max(500).optional().describe("Where the image came from"),
+        license: z.string().max(160).optional().describe("License as the source states it"),
+        allowedUse: z.enum(["consult", "palette", "none"]).optional().default("consult"),
+        ...subject,
+        tags: z.array(nameSchema).max(24).optional(),
+        note: z.string().max(600).optional(),
+    }, async ({ filePath, id, title, author, sourceUrl, license, allowedUse, tags, note, ...about }) => {
+        try {
+            const library = open(), roots = getAllowedRoots();
+            const file = validateReferencePath(filePath, roots, true, resolveProjectRoot(undefined, roots));
+            if (fs.statSync(file).size > MAX_REFERENCE_BYTES)
+                throw new LibraryError("TOO_LARGE", `The file is larger than ${MAX_REFERENCE_BYTES / 1024 / 1024} MB.`);
+            const bytes = fs.readFileSync(file), extension = path.extname(file).toLowerCase();
+            const image = await decodeReference(dispatcher, file, bytes, extension);
+            const { card } = await library.addReference({ id, title, author, sourceUrl, license, allowedUse, subject: about, tags, note, bytes, extension, image: image ?? undefined });
+            return answer({ pictures: [], body: {
+                    success: true, id: card.id, kind: card.kind, license: "not confirmed", use: card.allowedUse,
+                    ...(image ? {} : { warnings: ["This image cannot be shown in searches, because it is not a PNG and the editor did not decode it. Connect Aseprite and file it again under another id, or convert it."] }),
+                } });
+        }
+        catch (error) {
+            return failure(error);
+        }
+    });
     server.tool("library_verify", "Compares every file of the library with its card and lists what was edited, is missing or clashes. Changes nothing.", {}, async () => {
         try {
             const { checked, problems } = await open().verify();
-            return answer({ ok: problems.length === 0, checked, problems: problems.slice(0, 50), more: Math.max(0, problems.length - 50) || undefined });
+            return answer({ pictures: [], body: { ok: problems.length === 0, checked, problems: problems.slice(0, 50), more: Math.max(0, problems.length - 50) || undefined } });
         }
         catch (error) {
             return failure(error);
@@ -34,7 +130,7 @@ export function registerLibraryTools(server, configuredRoot = process.env.ASEPRI
     server.tool("library_repair", "Rebuilds the index, makes missing official copies again from the approved versions, and clears writes that were cut more than ten minutes ago. Never deletes a version and never writes over a copy that somebody edited.", {}, async () => {
         try {
             const { checked, problems, repaired } = await open().verify({ repair: true });
-            return answer({ ok: problems.length === 0, checked, repaired, problems: problems.slice(0, 50) });
+            return answer({ pictures: [], body: { ok: problems.length === 0, checked, repaired, problems: problems.slice(0, 50) } });
         }
         catch (error) {
             return failure(error);
