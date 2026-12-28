@@ -267,7 +267,7 @@ export class MockAsepriteEngine {
     if (!this.approvalOnScreen) throw new Error("No window waits for a person.");
     const { approvalId, contentHash } = this.approvalOnScreen;
     this.approvalOnScreen = null;
-    this.approvalAnswers.set(approvalId, decision ? { state: "decided", decision, feedback, reason, contentHash } : { state: "later", contentHash });
+    this.approvalAnswers.set(approvalId, decision ? { state: "decided", decision, feedback, reason, zoom: 8, contentHash } : { state: "later", contentHash });
   }
 
   public reset(width = 32, height = 32): void {

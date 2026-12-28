@@ -3,6 +3,7 @@ import { APPROVAL_FORMAT, createRequest } from "../approval/approvalRequest.js";
 import { ApprovalStore } from "../approval/approvalStore.js";
 import { agentText, ApprovalWindow, plainText } from "../approval/approvalWindow.js";
 import { hashPixels } from "../image/pixelHash.js";
+import { listNumbers } from "../image/numberRuns.js";
 import { decodePngBufferSync } from "../image/png.js";
 import { buildFrameSheet, cutFrameSheet, sheetColumns } from "../library/artHash.js";
 export class ApprovalError extends Error {
@@ -36,13 +37,13 @@ export class ApprovalState {
     async show(approvalId, startedAt = Date.now()) {
         const approval = this.find(approvalId);
         if (approval.answer)
-            return { approval, window: { state: "decided", answer: { ...approval.answer, reason: null } } };
+            return { approval, window: { state: "decided", answer: { ...approval.answer, reason: null, zoom: 1 } } };
         const { request } = approval;
         if (!showsWhatWasFrozen(approval))
             throw new ApprovalError("APPROVAL_DAMAGED", "The picture of this request is not of the art that was sent to be approved, so it was not shown. Ask again without an approvalId.");
         const window = await this.window.ask(reviewOf(approval), ({ decision, feedback }) => {
             this.store.answer({ format: APPROVAL_FORMAT, approvalId, contentHash: request.contentHash, decision, feedback, decidedAt: new Date().toISOString() });
-        }, startedAt);
+        }, this.window.deadline(startedAt));
         return { approval: this.find(approvalId), window };
     }
     list(document) {
@@ -90,16 +91,6 @@ export function receiptOf({ request, answer }) {
         approvalId, decision, feedback, decidedAt, contentHash,
         shown: { filename: request.document.filename, frames: listNumbers(request.frames.map(({ frameNumber }) => frameNumber)), animations: request.animations.map(({ name }) => name) },
     };
-}
-/** `1-4,7` */
-export function listNumbers(numbers) {
-    const runs = [];
-    for (const number of numbers)
-        if (runs.length && runs.at(-1)[1] === number - 1)
-            runs.at(-1)[1] = number;
-        else
-            runs.push([number, number]);
-    return runs.map(([from, to]) => from === to ? `${from}` : `${from}-${to}`).join(",");
 }
 /** The picture was on disk, where something else may have written. */
 function showsWhatWasFrozen({ request, sheet }) {

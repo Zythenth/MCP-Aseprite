@@ -1,8 +1,9 @@
 import path from "node:path";
 import { z } from "zod";
 import { decodeBridgeCanvas } from "../../image/bridgeCanvas.js";
+import { listNumbers } from "../../image/numberRuns.js";
 import { resolveAnimationPlayback } from "../animationSelection.js";
-import { ApprovalError, listNumbers, receiptOf } from "../approvalState.js";
+import { ApprovalError, receiptOf } from "../approvalState.js";
 import { bridgeToolError } from "./common.js";
 const MAX_ANIMATIONS = 16;
 /** All frames together. The sheet goes to the editor in one message. */

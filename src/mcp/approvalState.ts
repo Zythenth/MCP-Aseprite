@@ -4,6 +4,7 @@ import { APPROVAL_FORMAT, createRequest, type ApprovalRequest, type ArtToShow } 
 import { ApprovalStore, type StoredApproval } from "../approval/approvalStore.js";
 import { agentText, ApprovalWindow, plainText, type Review, type WindowState } from "../approval/approvalWindow.js";
 import { hashPixels } from "../image/pixelHash.js";
+import { listNumbers } from "../image/numberRuns.js";
 import { decodePngBufferSync, type ImageBuffer } from "../image/png.js";
 import { buildFrameSheet, cutFrameSheet, sheetColumns } from "../library/artHash.js";
 
@@ -57,12 +58,12 @@ export class ApprovalState {
   /** Shows again what still waits. What was decided is only told. */
   public async show(approvalId: string, startedAt = Date.now()): Promise<{ approval: StoredApproval; window: WindowState }> {
     const approval = this.find(approvalId);
-    if (approval.answer) return { approval, window: { state: "decided", answer: { ...approval.answer, reason: null } } };
+    if (approval.answer) return { approval, window: { state: "decided", answer: { ...approval.answer, reason: null, zoom: 1 } } };
     const { request } = approval;
     if (!showsWhatWasFrozen(approval)) throw new ApprovalError("APPROVAL_DAMAGED", "The picture of this request is not of the art that was sent to be approved, so it was not shown. Ask again without an approvalId.");
     const window = await this.window.ask(reviewOf(approval), ({ decision, feedback }) => {
       this.store.answer({ format: APPROVAL_FORMAT, approvalId, contentHash: request.contentHash, decision, feedback, decidedAt: new Date().toISOString() });
-    }, startedAt);
+    }, this.window.deadline(startedAt));
     return { approval: this.find(approvalId), window };
   }
 
@@ -107,13 +108,6 @@ export function receiptOf({ request, answer }: StoredApproval): ApprovalReceipt 
     approvalId, decision, feedback, decidedAt, contentHash,
     shown: { filename: request.document.filename, frames: listNumbers(request.frames.map(({ frameNumber }) => frameNumber)), animations: request.animations.map(({ name }) => name) },
   };
-}
-
-/** `1-4,7` */
-export function listNumbers(numbers: readonly number[]): string {
-  const runs: Array<[number, number]> = [];
-  for (const number of numbers) if (runs.length && runs.at(-1)![1] === number - 1) runs.at(-1)![1] = number; else runs.push([number, number]);
-  return runs.map(([from, to]) => from === to ? `${from}` : `${from}-${to}`).join(",");
 }
 
 /** The picture was on disk, where something else may have written. */

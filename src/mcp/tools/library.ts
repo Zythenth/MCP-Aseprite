@@ -2,9 +2,11 @@ import fs from "node:fs";
 import path from "node:path";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
+import type { ApprovalWindow } from "../../approval/approvalWindow.js";
 import type { CommandDispatcher } from "../../bridge/dispatcher.js";
 import { decodePngBase64Sync, decodePngBufferSync, type ImageBuffer } from "../../image/png.js";
 import { captureActiveSprite, measureCapture } from "../../library/capture.js";
+import { decideWaiting, listWaiting, nameWaiting, type Decided } from "../../library/decisions.js";
 import { ArtLibrary } from "../../library/library.js";
 import { LibraryError, loadLibraryConfig, nameSchema, resolveLibraryRoot } from "../../library/libraryConfig.js";
 import { limitSchema } from "../../library/cards.js";
@@ -31,6 +33,14 @@ function failure(error: unknown): any {
   return { content: [{ type: "text" as const, text: JSON.stringify({ success: false, code: error.code, error: error.message }) }], isError: true };
 }
 
+function describeDecision({ what, answer: { decision, feedback, reason }, publication }: Decided): Record<string, unknown> {
+  return {
+    item: nameWaiting(what), decision: what.kind === "standard" ? decision === "approved" ? "confirmed" : "refused" : decision,
+    ...(reason ? { reason } : {}), ...(feedback ? { comment: feedback } : {}),
+    ...(publication && decision === "approved" ? { officialCopy: publication.state, ...(publication.detail ? { detail: publication.detail } : {}) } : {}),
+  };
+}
+
 /** Width and height from the header, so that a huge image is refused before it is decoded. */
 function pngSize(bytes: Buffer): { width: number; height: number } {
   if (bytes.length < 24 || bytes.toString("latin1", 1, 4) !== "PNG" || bytes.toString("latin1", 12, 16) !== "IHDR") throw new LibraryError("BAD_IMAGE", "The file is not a PNG image.");
@@ -53,7 +63,7 @@ async function decodeReference(dispatcher: CommandDispatcher, file: string, byte
 }
 
 /** The folder of the library comes from ASEPRITE_LIBRARY_ROOT. Without it, these tools are not offered. */
-export function registerLibraryTools(server: McpServer, dispatcher: CommandDispatcher, configuredRoot: string | undefined = process.env.ASEPRITE_LIBRARY_ROOT): void {
+export function registerLibraryTools(server: McpServer, dispatcher: CommandDispatcher, window: ApprovalWindow, configuredRoot: string | undefined = process.env.ASEPRITE_LIBRARY_ROOT): void {
   if (!configuredRoot?.trim()) return;
   let opened: { library: ArtLibrary; stamp: number } | null = null;
   /** Opened on first use, so that a mistake in library.json is explained in the answer instead of stopping the server. */
@@ -144,7 +154,7 @@ export function registerLibraryTools(server: McpServer, dispatcher: CommandDispa
           assetId, subject: about, trial, consulted, measured, agentOpinion: opinion ?? null,
           frames: capture.frames, durationsMs: capture.durationsMs, tags: capture.tags, artFile: { extension: ".aseprite", bytes: capture.document },
         });
-        return answer({ pictures: [], body: { success: true, assetId, version, state: "candidate", basedOn: card!.basedOn, trial, artHash: card!.artHash, measured: card!.measured, next: "A person decides. Until then this version is not approved and is not an example to follow." } });
+        return answer({ pictures: [], body: { success: true, assetId, version, state: "candidate", basedOn: card!.basedOn, trial, artHash: card!.artHash, measured: card!.measured, next: "A person decides, in the window that library_request_decision opens. Until then this version is not approved and is not an example to follow." } });
       } catch (error) { return failure(error); }
     }
   );
@@ -164,7 +174,35 @@ export function registerLibraryTools(server: McpServer, dispatcher: CommandDispa
     async ({ id, rule, sourceKind, source, limit, replaces, ...about }) => {
       try {
         const { state, card } = await open().proposeStandard({ id, rule, limit, replaces, subject: about, source: { kind: sourceKind, text: source } });
-        return answer({ pictures: [], body: { success: true, id, state, about: card.subject, next: "A person confirms or refuses it. Until then it is not in force." } });
+        return answer({ pictures: [], body: { success: true, id, state, about: card.subject, next: "A person confirms or refuses it, in the window that library_request_decision opens. Until then it is not in force." } });
+      } catch (error) { return failure(error); }
+    }
+  );
+
+  server.tool(
+    "library_request_decision",
+    "Shows the user in Aseprite what waits for them in the library, one after the other: new versions, moving beside the one in force, and proposed rules. Only their press decides. Without fields it goes through everything that waits. Call it again while 'waiting' is not zero, unless they closed a window: then wait until they ask.",
+    {
+      assetId: nameSchema.optional(),
+      version: z.number().int().positive().optional().describe("With assetId. Default: the newest one that waits"),
+      standardId: nameSchema.optional().describe("A proposed rule"),
+      ...subject,
+      trial: z.boolean().optional().default(false).describe("Test pieces instead of the real ones"),
+    },
+    async (filter) => {
+      const deadline = window.deadline();
+      try {
+        const library = open(), waiting = listWaiting(library, filter);
+        if (waiting.length === 0) return answer({ pictures: [], body: { success: true, decided: [], waiting: 0, next: "Nothing here waits for a decision." } });
+        const { decided, skipped, stopped, at } = await decideWaiting(library, window, waiting, deadline);
+        if (decided.length === 0 && at === null) throw skipped[0].why;
+        const left = waiting.length - decided.length - skipped.length;
+        return answer({ pictures: [], body: {
+          success: true, decided: decided.map(describeDecision), waiting: left, ...(at ? { onScreen: nameWaiting(at) } : {}),
+          ...(skipped.length ? { skipped: skipped.map(({ what, why }) => ({ item: nameWaiting(what), code: why.code, error: why.message })) } : {}),
+          next: left === 0 ? "Nothing else waits. Look at the comments before drawing again." : stopped === "later" ? "The user closed the window without deciding. Do not open it again until they ask."
+            : stopped === "open" ? "The window is still open in Aseprite. Tell the user, and call again to hear the answer." : stopped === "waiting" ? "Another request is on the screen. Call again later." : "Call again to go on with the next one.",
+        } });
       } catch (error) { return failure(error); }
     }
   );

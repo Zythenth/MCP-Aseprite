@@ -3,15 +3,17 @@ import path from "node:path";
 import { PNG } from "pngjs";
 import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { Person } from "./harness/person.js";
 import { hasRealEditor, RealEditor, sleep, type ToolResult } from "./harness/editor.js";
 
 /** Buttons of the last row, from left to right. */
 const BUTTONS = { later: 0, reject: 1, changes: 2, approve: 3 };
 
 describe.skipIf(!hasRealEditor)("human approval in the real editor, with real clicks", () => {
-  let editor: RealEditor;
+  let editor: RealEditor, person: Person;
   beforeEach(async () => {
     editor = await RealEditor.start();
+    person = new Person(editor);
     await editor.lua(`
       local sprite = Sprite(16, 16)
       sprite:newEmptyFrame(2) sprite:newEmptyFrame(3)
@@ -26,35 +28,7 @@ describe.skipIf(!hasRealEditor)("human approval in the real editor, with real cl
   });
   afterEach(async () => { await editor?.stop(); });
 
-  const windowBounds = async (): Promise<number[] | null> => {
-    const text = await editor.lua(`
-      local window = _G.__ASEPRITE_MCP_BRIDGE.approvalWindow
-      if not window then return "" end
-      local b, scale = window.bounds, app.preferences.general.screen_scale
-      return table.concat({ b.x * scale, b.y * scale, b.width * scale, b.height * scale }, ",")`);
-    return text === "" ? null : text.split(",").map(Number);
-  };
-  async function waitWindow(): Promise<number[]> {
-    for (let attempt = 0; attempt < 100; attempt++) {
-      const bounds = await windowBounds();
-      if (bounds) { await sleep(1_100); return bounds; }
-      await sleep(50);
-    }
-    throw new Error("The window did not open.");
-  }
-  /** Where the editor is on the screen: the harness has no window manager, so it is in the middle. */
-  async function origin(): Promise<[number, number]> {
-    const [width, height] = (await editor.lua(`local s = app.preferences.general.screen_scale return (app.window.width * s) .. "," .. (app.window.height * s)`)).split(",").map(Number);
-    return [(1280 - width) / 2, (800 - height) / 2];
-  }
-  async function press(button: keyof typeof BUTTONS): Promise<void> {
-    const [x, y, width, height] = await waitWindow(), [left, top] = await origin();
-    editor.input(`move ${Math.round(left + x + 12 + (width - 24) * (BUTTONS[button] + 0.5) / 4)} ${Math.round(top + y + height - 30)}`, "sleep 0.1", "click");
-  }
-  async function pressX(): Promise<void> {
-    const [x, y, width] = await waitWindow(), [left, top] = await origin();
-    editor.input(`move ${left + x + width - 14} ${top + y + 14}`, "sleep 0.1", "click");
-  }
+  const press = (button: keyof typeof BUTTONS): Promise<void> => person.press(BUTTONS[button], 4);
   async function ask(answer: () => Promise<void>, args: Record<string, unknown> = {}, client?: Client): Promise<ToolResult> {
     const asked = editor.call("request_human_approval", { summary: "Look at the feet", ...args }, client);
     asked.catch(() => undefined);
@@ -88,7 +62,7 @@ describe.skipIf(!hasRealEditor)("human approval in the real editor, with real cl
     await editor.waitConnected(other);
     let magenta = 0, gray = 0;
     const { json, text } = await ask(async () => {
-      await waitWindow();
+      await person.waitWindow();
       for (const frameNumber of [1, 2]) await editor.ok("replace_color", { fromColor: "#787878FF", toColor: "#FF00FFFF", frameNumber }, other);
       await sleep(300);
       const { x, y, width, height } = await artArea();
@@ -108,12 +82,12 @@ describe.skipIf(!hasRealEditor)("human approval in the real editor, with real cl
     expect(exported()).toBe(false);
   });
   async function artArea(): Promise<{ x: number; y: number; width: number; height: number }> {
-    const [x, y, width] = (await windowBounds())!, [left, top] = await origin();
-    return { x: left + x + 14, y: top + y + 104, width: width - 28, height: 150 };
+    const { x, y, width } = (await person.window())!;
+    return { x: x + 14, y: y + 104, width: width - 28, height: 150 };
   }
 
   it("does not show a picture that was put in the place of the frozen one, and lets no tool put it there", async () => {
-    const { json: { approvalId } } = await ask(pressX), kept = path.join(editor.home, ".aseprite-mcp", "approvals", approvalId, "shown.png"), before = fs.readFileSync(kept);
+    const { json: { approvalId } } = await ask(() => person.pressX()), kept = path.join(editor.home, ".aseprite-mcp", "approvals", approvalId, "shown.png"), before = fs.readFileSync(kept);
     const other = await editor.connectClient({ ASEPRITE_ALLOWED_PATHS: [editor.workspace, editor.home].join(path.delimiter) });
     await editor.waitConnected(other);
     expect((await editor.call("export_png", { outputPath: kept, overwrite: true }, other)).text).toMatch(/keeps its own records/);
@@ -123,7 +97,7 @@ describe.skipIf(!hasRealEditor)("human approval in the real editor, with real cl
     for (let at = 0; at < magenta.data.length; at += 4) magenta.data.set([255, 0, 255, 255], at);
     fs.writeFileSync(kept, PNG.sync.write(magenta));
     expect((await editor.call("request_human_approval", { approvalId })).json).toMatchObject({ code: "APPROVAL_DAMAGED" });
-    expect(await windowBounds()).toBeNull();
+    expect(await person.window()).toBeNull();
   });
 
   it("keeps every button on the screen, whatever the width of the text", async () => {
@@ -136,9 +110,10 @@ describe.skipIf(!hasRealEditor)("human approval in the real editor, with real cl
     };
     for (const [name, summary] of Object.entries(texts)) {
       const { json, text } = await ask(async () => {
-        const [x, y, width, height] = await waitWindow();
+        const { x, y, width, height } = await person.waitWindow();
         const [wide, high] = (await editor.lua(`local s = app.preferences.general.screen_scale return (app.window.width * s) .. "," .. (app.window.height * s)`)).split(",").map(Number);
-        expect([x >= 0, y >= 0, x + width <= wide, y + height <= high], `${name}: ${[x, y, width, height]} in ${[wide, high]}`).toEqual([true, true, true, true]);
+        const left = (1280 - wide) / 2, top = (800 - high) / 2;
+        expect([x >= left, y >= top, x + width <= left + wide, y + height <= top + high], `${name}: ${[x, y, width, height]} in ${[wide, high]}`).toEqual([true, true, true, true]);
         await press("later");
       }, { summary, title: name === "wide" ? "W".repeat(128) : "" });
       expect(json.window, text).toBe("later");
@@ -165,15 +140,14 @@ describe.skipIf(!hasRealEditor)("human approval in the real editor, with real cl
   });
 
   it("takes the X of the window as 'later', and the same request comes back with the comment that was typed", async () => {
-    const closed = await ask(pressX);
+    const closed = await ask(() => person.pressX());
     expect(closed.json).toMatchObject({ success: true, decision: "pending", window: "later" });
     expect((await exportFinal(closed.json.approvalId)).json).toMatchObject({ code: "APPROVAL_PENDING" });
     const later = await ask(() => press("later"), { approvalId: closed.json.approvalId });
     expect(later.json).toMatchObject({ approvalId: closed.json.approvalId, decision: "pending", window: "later" });
 
     const refused = await ask(async () => {
-      const [x, y, , height] = await waitWindow(), [left, top] = await origin();
-      editor.input(`move ${left + x + 200} ${top + y + height - 68}`, "sleep 0.1", "click", "key f", "key o", "key o", "key t");
+      await person.write("foot");
       await press("reject");
     }, { approvalId: closed.json.approvalId });
     expect(refused.json).toMatchObject({ approvalId: closed.json.approvalId, decision: "rejected", feedback: "foot" });
@@ -185,15 +159,14 @@ describe.skipIf(!hasRealEditor)("human approval in the real editor, with real cl
 
   it("decides nothing with Enter, the space bar, Escape or a click that was already on its way", async () => {
     const { json, text } = await ask(async () => {
-      let bounds: number[] | null = null;
-      while (!(bounds = await windowBounds())) await sleep(10);
-      const [left, top] = await origin(), [x, y, width, height] = bounds;
-      editor.input(`move ${left + x + width - 80} ${top + y + height - 30}`, "click");
+      let bounds: Awaited<ReturnType<Person["window"]>> = null;
+      while (!(bounds = await person.window())) await sleep(10);
+      editor.input(`move ${bounds.x + bounds.width - 80} ${bounds.y + bounds.height - 30}`, "click");
       await sleep(1_200);
-      expect(await windowBounds(), "still open after the early click").not.toBeNull();
+      expect(await person.window(), "still open after the early click").not.toBeNull();
       editor.input("key Return", "sleep 0.1", "key space", "sleep 0.1", "key Escape", "sleep 0.1", "key Return");
       await sleep(500);
-      expect(await windowBounds(), "still open after the keys").not.toBeNull();
+      expect(await person.window(), "still open after the keys").not.toBeNull();
       await press("changes");
     });
     expect(json.decision).toBe("changes_requested");
@@ -206,7 +179,7 @@ describe.skipIf(!hasRealEditor)("human approval in the real editor, with real cl
     const first = await editor.connectClient();
     await editor.waitConnected(first);
     const lost = editor.call("request_human_approval", { summary: "x" }, first).catch(() => null);
-    await waitWindow();
+    await person.waitWindow();
     await first.close();
     await lost;
     const [pending] = (await editor.ok("list_human_approvals")).approvals;
@@ -217,7 +190,7 @@ describe.skipIf(!hasRealEditor)("human approval in the real editor, with real cl
 
     // The editor closes with a window open: nobody decided.
     const open = editor.call("request_human_approval", { summary: "y", frameNumber: 3 }).catch(() => null);
-    await waitWindow();
+    await person.waitWindow();
     editor.aseprite.kill("SIGKILL");
     await open;
     editor.startAseprite();
@@ -234,7 +207,7 @@ describe.skipIf(!hasRealEditor)("human approval in the real editor, with real cl
     const other = await editor.connectClient();
     await editor.waitConnected(other);
     const first = editor.call("request_human_approval", { summary: "first", frameNumber: 1 });
-    await waitWindow();
+    await person.waitWindow();
     const second = editor.call("request_human_approval", { summary: "second", frameNumber: 2 }, other);
     await sleep(800);
     await press("approve");

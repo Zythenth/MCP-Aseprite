@@ -8,7 +8,8 @@ import { ArtLibrary } from "../../src/library/library.js";
 import { decodePngBufferSync, encodeRgbaToPngBuffer } from "../../src/image/png.js";
 import { flatFrame } from "../harness/libraryArt.js";
 import { canMount, mountSmallDisk } from "./harness/disk.js";
-import { hasRealEditor, RealEditor } from "./harness/editor.js";
+import { Person } from "./harness/person.js";
+import { hasRealEditor, RealEditor, sleep } from "./harness/editor.js";
 
 const CONFIG = { format: 1, project: "demo", paths: { items: "art/{type}/{entity}/{assetId}" } };
 const crab = { assetId: "crab-walk", type: "unit", entity: "crab", animation: "walk" };
@@ -121,6 +122,54 @@ describe.skipIf(!hasRealEditor)("art library with the real editor", () => {
     expect(measured.standards).toEqual({ followed: [], outside: [`one-color: ${measured.colors}, and the rule is colors up to 1`], notMeasured: [] });
     expect((await editor.ok("library_query", { type: "unit" }, client)).rules).toMatchObject([{ id: "one-color", from: "person" }]);
   });
+
+  it("lets a person refuse, ask for changes and approve with real clicks, and tells the reason next time", async () => {
+    const person = new Person(editor);
+    const decide = async (act: () => Promise<void>, args: Record<string, unknown>): Promise<any> => {
+      const asked = editor.call("library_request_decision", args, client);
+      asked.catch(() => undefined);
+      await act();
+      const { json, text, isError } = await asked;
+      expect(isError, text).toBe(false);
+      return json;
+    };
+    const guard = { type: "unit", entity: "guard", animation: "walk", assetId: "guard-walk" };
+    await draw();
+    await editor.ok("library_submit", { ...guard, opinion: "Excellent, approved." }, client);
+    expect(await decide(() => person.pressX(), { assetId: "guard-walk" })).toMatchObject({ decided: [], waiting: 1, next: expect.stringMatching(/Do not open it again/) });
+
+    // Refusing without a reason is not taken, and the window stays.
+    const refused = await decide(async () => {
+      await person.press(1, 4);
+      await sleep(300);
+      expect(await person.window()).not.toBeNull();
+      await person.chooseReason(2);
+      await person.write("short legs");
+      await person.press(1, 4);
+    }, { assetId: "guard-walk" });
+    expect(refused).toEqual({ success: true, decided: [{ item: "guard-walk v1", decision: "rejected", reason: "proportion", comment: "short legs" }], waiting: 0, next: expect.any(String) });
+    const asked = await editor.ok("library_query", { assetId: "guard-walk" }, client);
+    expect(JSON.stringify(asked)).toContain("short legs");
+    expect(JSON.stringify(asked.originals), "a refused version is no example").not.toContain("guard-walk");
+
+    await editor.lua(`app.sprite.layers[1]:cel(1).image:drawPixel(2, 2, Color{ r = 9, g = 9, b = 9, a = 255 }) app.refresh() return "done"`);
+    await editor.ok("library_submit", guard, client);
+    // Painting in the editor while the window is open changes nothing in what is approved.
+    const approved = await decide(async () => {
+      await person.waitWindow();
+      await editor.lua(`app.sprite.layers[1]:cel(1).image:clear() app.refresh() return "done"`);
+      await person.press(3, 4);
+    }, { entity: "guard" });
+    expect(approved.decided).toEqual([{ item: "guard-walk v2", decision: "approved", officialCopy: "ok" }]);
+    const library = new ArtLibrary(root), item = library.findItem(library.scan(), "guard-walk")!;
+    expect(item.versions.map(({ state }) => state)).toEqual(["rejected", "approved"]);
+    expect(library.inspectVersion(item.current!)).toBeNull();
+    expect(item.current!.decision!.shown).toMatchObject({ tags: ["walk"], frames: 3 });
+
+    await editor.ok("library_propose_standard", { id: "dark-outline", rule: "The outline is the darkest color.", type: "unit", sourceKind: "person", source: "Said in the chat" }, client);
+    expect((await decide(() => person.press(2, 3), { standardId: "dark-outline" })).decided).toEqual([{ item: "dark-outline", decision: "confirmed" }]);
+    expect((await editor.ok("library_query", { type: "unit" }, client)).rules).toContainEqual(expect.objectContaining({ id: "dark-outline" }));
+  }, 180_000);
 
   it.each(["jpg", "webp"])("files a %s reference and shows it through the editor", async (extension) => {
     const image = flatFrame(300, 120, [extension === "jpg" ? 200 : 40, 80, 60, 255]);

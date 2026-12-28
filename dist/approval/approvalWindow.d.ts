@@ -14,9 +14,11 @@ export interface Review {
         text: string;
         most: number;
     }>;
+    /** `needsReason`: only with one of the reasons and a comment. */
     choices: Array<{
         decision: Decision;
         label: string;
+        needsReason?: boolean;
     }>;
     art?: {
         sheetPng: string;
@@ -30,7 +32,6 @@ export interface Review {
             durationsMs: number[];
         }>;
     };
-    /** With reasons, refusing needs one of them and a comment. */
     reasons?: Array<{
         id: string;
         label: string;
@@ -39,7 +40,8 @@ export interface Review {
 export interface PersonAnswer {
     decision: Decision;
     feedback: string;
-    reason: string | null;
+    reason: string | null; /** How much the art was enlarged. */
+    zoom: number;
 }
 /** `open`: the window waits. `later`: the person closed it without deciding. `waiting`: another request is on the screen. */
 export type WindowState = {
@@ -54,7 +56,6 @@ export declare const plainText: (text: string) => string;
 export declare function agentText(text: string, most?: number): Review["notes"];
 /**
  * Puts what waits for a person on the screen of the editor, one at a time, and hears what they pressed.
- * `startedAt` is when the client began to wait, which is before the frames were read.
  * `heard` runs once for each answer, also when it comes after the call that asked for it has ended.
  */
 export declare class ApprovalWindow {
@@ -62,7 +63,9 @@ export declare class ApprovalWindow {
     private readonly waitMs;
     private readonly followed;
     constructor(dispatcher: CommandDispatcher, waitMs?: number);
-    ask(review: Review, heard: (answer: PersonAnswer) => void | Promise<void>, startedAt?: number): Promise<WindowState>;
+    /** When a call that began at that moment has to answer its client. */
+    deadline(startedAt?: number): number;
+    ask(review: Review, heard: (answer: PersonAnswer) => void | Promise<void>, deadline?: number): Promise<WindowState>;
     private show;
     /** What became of a window that was on the screen. */
     private look;

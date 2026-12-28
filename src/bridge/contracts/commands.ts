@@ -268,7 +268,7 @@ export const COMMAND_CONTRACTS = {
   /** With `review`, opens the window. Without it, tells what became of it: `decided` only after a person pressed a button. */
   show_human_approval: command("read", { approvalId: "string!", contentHash: "string", review: "object" }, {
     state: "enum:open,busy,later,decided,unknown!", decision: "enum:approved,changes_requested,rejected", feedback: "string", reason: "string",
-    contentHash: "string", openApprovalId: "string",
+    contentHash: "string", zoom: "number", openApprovalId: "string",
   }),
 } satisfies Record<string, CommandContract>;
 

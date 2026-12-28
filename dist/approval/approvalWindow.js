@@ -12,7 +12,6 @@ export function agentText(text, most = MAX_NOTE_LINES) {
 }
 /**
  * Puts what waits for a person on the screen of the editor, one at a time, and hears what they pressed.
- * `startedAt` is when the client began to wait, which is before the frames were read.
  * `heard` runs once for each answer, also when it comes after the call that asked for it has ended.
  */
 export class ApprovalWindow {
@@ -23,8 +22,9 @@ export class ApprovalWindow {
         this.dispatcher = dispatcher;
         this.waitMs = waitMs;
     }
-    async ask(review, heard, startedAt = Date.now()) {
-        const deadline = startedAt + this.waitMs;
+    /** When a call that began at that moment has to answer its client. */
+    deadline(startedAt = Date.now()) { return startedAt + this.waitMs; }
+    async ask(review, heard, deadline = this.deadline()) {
         let shown = false;
         for (;;) {
             const result = shown ? await this.look(review) : await this.show(review);
@@ -64,7 +64,7 @@ export class ApprovalWindow {
         if (!review.choices.some(({ decision }) => decision === result.decision))
             throw new Error("The editor returned a decision that the window did not offer.");
         const reason = review.reasons?.some(({ id }) => id === result.reason) ? result.reason : null;
-        return { state: "decided", answer: { decision: result.decision, feedback: String(result.feedback ?? "").trim().slice(0, 2_000), reason } };
+        return { state: "decided", answer: { decision: result.decision, feedback: String(result.feedback ?? "").trim().slice(0, 2_000), reason, zoom: Number(result.zoom) || 1 } };
     }
     /** Keeps listening after the call ended, so that a late click is not lost if the editor is closed. */
     follow(review, heard) {

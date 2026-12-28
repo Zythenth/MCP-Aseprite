@@ -7,9 +7,10 @@ import type { WindowState } from "../../approval/approvalWindow.js";
 import type { CommandDispatcher } from "../../bridge/dispatcher.js";
 import type { BridgeState } from "../../bridge/state.js";
 import { decodeBridgeCanvas } from "../../image/bridgeCanvas.js";
+import { listNumbers } from "../../image/numberRuns.js";
 import type { ImageBuffer } from "../../image/png.js";
 import { resolveAnimationPlayback, type AnimationInspection } from "../animationSelection.js";
-import { ApprovalError, listNumbers, receiptOf, type ApprovalState } from "../approvalState.js";
+import { ApprovalError, receiptOf, type ApprovalState } from "../approvalState.js";
 import { bridgeToolError } from "./common.js";
 
 const MAX_ANIMATIONS = 16;

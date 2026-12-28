@@ -6,7 +6,8 @@ import { encodeRgbaToPngBuffer } from "../../src/image/png.js";
 import { ArtLibrary } from "../../src/library/library.js";
 import { createMcpServer } from "../../src/mcp/server.js";
 import { TestHarness } from "../harness/index.js";
-import { flatFrame } from "../harness/libraryArt.js";
+import { flatFrame, swapFile } from "../harness/libraryArt.js";
+import { whenAsked } from "../harness/person.js";
 
 const CONFIG = { format: 1, project: "demo", paths: { items: "art/{type}/{entity}/{assetId}" } };
 const crab = { assetId: "crab-idle", type: "unit", entity: "crab", animation: "idle" };
@@ -52,10 +53,10 @@ describe("library tools", () => {
     expect((await call("library_query", { assetId: "crab-idle" })).body.originals, "a waiting version was offered as an example").toEqual([]);
     expect((await call("library_submit", crab)).body).toMatchObject({ success: false, code: "SAME_ART" });
 
-    // What the approval window will do when the person clicks. No tool reaches this.
-    const library = new ArtLibrary(root);
-    const [entry] = library.findItem(library.scan(), "crab-idle")!.versions;
-    await library.recordPersonDecision("crab-idle", 1, { decision: "approved", shown: { tags: [], frames: 2, scale: 8 }, artHash: entry.card!.artHash, candidateHash: entry.candidateHash! });
+    const [decided, review] = await Promise.all([call("library_request_decision"), whenAsked(harness.bridge.engine, "approved")]);
+    expect(decided.body).toMatchObject({ success: true, decided: [{ item: "crab-idle v1", decision: "approved", officialCopy: "ok" }], waiting: 0 });
+    expect(review.notes, "the opinion is shown as the text of the agent").toEqual([{ text: "Excellent, approved.", most: 3 }]);
+    expect(review.facts.join()).not.toContain("Excellent");
     const found = await call("library_query", { assetId: "crab-idle" });
     expect(found.body.originals).toEqual(["1. crab-idle v1, same item, 16x16, 2 frame(s)"]);
     expect(found.pictures).toHaveLength(1);
@@ -66,7 +67,7 @@ describe("library tools", () => {
 
   it("has no parameter that decides, in any tool", async () => {
     const { tools } = await harness.client.listTools();
-    expect(tools.filter((tool) => tool.name.startsWith("library_")).map((tool) => tool.name).sort()).toEqual(["library_add_reference", "library_propose_standard", "library_query", "library_repair", "library_submit", "library_verify"]);
+    expect(tools.filter((tool) => tool.name.startsWith("library_")).map((tool) => tool.name).sort()).toEqual(["library_add_reference", "library_propose_standard", "library_query", "library_repair", "library_request_decision", "library_submit", "library_verify"]);
     const names = (schema: any): string[] => schema && typeof schema === "object"
       ? [...Object.keys(schema.properties ?? {}), ...(schema.enum ?? []).map(String), ...Object.values(schema).flatMap(names)] : [];
     for (const tool of tools.filter((candidate) => candidate.name.startsWith("library_"))) {
@@ -91,6 +92,76 @@ describe("library tools", () => {
     const { body } = await call("library_query", { type: "unit" });
     expect(body.rules).toBeUndefined();
     expect(body.proposedRules).toMatch(/^1 wait/);
+  });
+
+  it("goes through what waits, entity by entity, and stops when the person closes a window", async () => {
+    const paint = async (color: string): Promise<void> => { await harness.callTool("new_sprite", { width: 8, height: 8 }); await harness.callTool("draw_rectangle", { x: 1, y: 1, width: 5, height: 5, color, filled: true }); };
+    const submit = async (assetId: string, entity: string, color: string): Promise<void> => { await paint(color); expect((await call("library_submit", { assetId, type: "unit", entity })).isError).toBe(false); };
+    await submit("crab-walk", "crab", "#112233");
+    await submit("shrimp-idle", "shrimp", "#223344");
+    await submit("crab-idle", "crab", "#334455");
+    await submit("crab-idle", "crab", "#445566");
+    await call("library_propose_standard", { id: "few-colors", rule: "Few colors.", type: "unit", sourceKind: "person", source: "Said in the chat", limit: { measure: "colors", max: 8 } });
+    const { engine } = harness.bridge;
+
+    const seen: string[] = [];
+    const person = (async () => {
+      const rule = await whenAsked(engine, "approved");
+      expect(rule.art).toBeUndefined();
+      expect(rule).toMatchObject({ choices: [{ label: "Recusar" }, { label: "Confirmar" }], notes: [{ text: "Regra: Few colors." }, { text: "Origem, segundo a IA, algo que você disse: Said in the chat" }] });
+      expect(rule.facts).toEqual(['Regra "few-colors" para "unit"', "O programa vai conferir: número de cores até 8"]);
+      seen.push((await whenAsked(engine, "approved")).facts[0]);
+      seen.push((await whenAsked(engine)).facts[0]);
+    })();
+    const [first] = await Promise.all([call("library_request_decision"), person]);
+    expect(seen.map((fact) => fact.split(":")[0]), "only the newest version of an item").toEqual(['Peça "crab-idle" v2', 'Peça "crab-walk" v1']);
+    expect(first.body).toMatchObject({ decided: [{ item: "few-colors", decision: "confirmed" }, { item: "crab-idle v2", decision: "approved" }], waiting: 2, onScreen: "crab-walk v1", next: expect.stringMatching(/until they ask/) });
+
+    const [second] = await Promise.all([call("library_request_decision", { entity: "shrimp" }), whenAsked(engine, "changes_requested", "thicker claws", "weight")]);
+    expect(second.body.decided).toEqual([{ item: "shrimp-idle v1", decision: "changes_requested", reason: "weight", comment: "thicker claws" }]);
+    expect(JSON.stringify((await call("library_query", { assetId: "shrimp-idle" })).body)).toContain("thicker claws");
+    expect((await call("library_request_decision", { entity: "shrimp" })).body).toMatchObject({ decided: [], waiting: 0 });
+  });
+
+  it("shows the version in force beside the new one, and replaces it when the person approves", async () => {
+    await harness.callTool("new_sprite", { width: 8, height: 8 });
+    await harness.callTool("draw_rectangle", { x: 1, y: 1, width: 5, height: 5, color: "#112233", filled: true });
+    await call("library_submit", crab);
+    await Promise.all([call("library_request_decision"), whenAsked(harness.bridge.engine, "approved")]);
+    await harness.callTool("set_pixels", { pixels: [{ x: 1, y: 1, color: "#FF0000FF" }] });
+    await call("library_submit", crab);
+    const [, review] = await Promise.all([call("library_request_decision"), whenAsked(harness.bridge.engine, "approved")]);
+    expect(review.art.animations.map(({ name, frames }: any) => [name, frames])).toEqual([["quadro 1 (nova)", [1]], ["quadro 1 (v1, em vigor)", [2]]]);
+    const { body } = await call("library_query", { mode: "history", assetId: "crab-idle" });
+    expect(JSON.stringify(body)).toMatch(/superseded/);
+    expect((await call("library_verify")).body.ok).toBe(true);
+  });
+
+  it("does not show or decide a version whose files were changed, before or while the window is open", async () => {
+    await harness.callTool("new_sprite", { width: 8, height: 8 });
+    await harness.callTool("draw_rectangle", { x: 1, y: 1, width: 5, height: 5, color: "#112233", filled: true });
+    await call("library_submit", crab);
+    const library = new ArtLibrary(root), [entry] = library.findItem(library.scan(), "crab-idle")!.versions, sheet = path.join(root, entry.folder, "sheet.png");
+    const intact = fs.readFileSync(sheet), other = flatFrame(8, 8, [1, 2, 3, 255]);
+    const swapped = (async () => { while (!harness.bridge.engine.approvalOnScreen) await new Promise((resolve) => setTimeout(resolve, 5)); swapFile(sheet, encodeRgbaToPngBuffer(other.data, 8, 8)); harness.bridge.engine.pressApproval("approved"); })();
+    expect((await Promise.all([call("library_request_decision"), swapped]))[0].body).toMatchObject({ success: false, code: "ALTERED" });
+    expect((await call("library_request_decision")).body).toMatchObject({ success: false, code: "ALTERED" });
+    swapFile(sheet, intact);
+    // What the person pressed was about the art that is there again, so it is not asked twice.
+    expect((await call("library_request_decision")).body).toMatchObject({ decided: [{ item: "crab-idle v1", decision: "approved" }] });
+  });
+
+  it("passes over a damaged piece in the middle of the queue, and tells what was decided around it", async () => {
+    await harness.callTool("new_sprite", { width: 8, height: 8 });
+    for (const [at, assetId] of ["a-crab", "b-crab", "c-crab"].entries()) {
+      await harness.callTool("draw_rectangle", { x: 1, y: 1, width: 3 + at, height: 5, color: "#112233", filled: true });
+      expect((await call("library_submit", { ...crab, assetId })).body.success).toBe(true);
+    }
+    const library = new ArtLibrary(root), [entry] = library.findItem(library.scan(), "b-crab")!.versions;
+    swapFile(path.join(root, entry.folder, "sheet.png"), encodeRgbaToPngBuffer(flatFrame(8, 8, [1, 2, 3, 255]).data, 8, 8));
+    const person = (async () => { for (let count = 0; count < 2; count++) await whenAsked(harness.bridge.engine, "approved"); })();
+    const [{ body }] = await Promise.all([call("library_request_decision"), person]);
+    expect(body).toMatchObject({ decided: [{ item: "a-crab v1" }, { item: "c-crab v1" }], skipped: [{ item: "b-crab v1", code: "ALTERED" }], waiting: 0 });
   });
 
   it("submits nothing when the sprite changes while it is being copied", async () => {

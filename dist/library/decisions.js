@@ -1,0 +1,162 @@
+import { createHash } from "node:crypto";
+import { agentText, plainText } from "../approval/approvalWindow.js";
+import { listNumbers } from "../image/numberRuns.js";
+import { resolveAnimationPlayback } from "../mcp/animationSelection.js";
+import { buildFrameSheet } from "./artHash.js";
+import { LibraryError, SUBJECT_FIELDS } from "./libraryConfig.js";
+/** With more animations than this, the version in force is not put beside the new one. */
+const MAX_BESIDE = 6;
+const REASON_LABELS = {
+    silhouette: "silhueta", proportion: "proporção", palette: "paleta", outline: "contorno", weight: "peso", facing: "direção",
+    detail: "detalhe", motion: "movimento", other: "outro",
+};
+/** What the person reads. A rule without a name here appears with its own. */
+const RULE_LABELS = {
+    broken_outline: "contorno com falha", orphan_pixel: "pixel solto", stray_pixel: "pixel solto", banding: "faixas de cor", pillow_shading: "sombra de almofada",
+    near_twin_colors: "cores quase iguais", off_palette_color: "cor fora da paleta", partial_alpha_edge: "borda meio transparente", tile_seam: "emenda visível",
+    missing_part: "peça que some", outline_loss: "contorno que some", proportion_change: "proporção que muda", foot_sliding: "pé que desliza", visual_center_jump: "pulo", bounds_change_spike: "tamanho que muda de repente",
+    occupied_area_spike: "tamanho que muda de repente", adjacent_pixel_diff_spike: "mudança brusca", palette_variation: "cor que muda", isolated_pixel_flicker: "pixel que pisca",
+    duration_inconsistency: "duração fora do ritmo", loop_continuity_mismatch: "emenda do ciclo", unexpected_duplicate_frame: "quadro repetido", anomalous_cel_position_jump: "camada que pula",
+};
+const MEASURE_LABELS = {
+    canvasWidth: "largura da tela", canvasHeight: "altura da tela", figureWidth: "largura da figura", figureHeight: "altura da figura", colors: "número de cores", frames: "número de quadros",
+};
+const limitForPeople = ({ measure, min, max }) => `${MEASURE_LABELS[measure]} ${min === undefined ? `até ${max}` : max === undefined ? `de ${min} para cima` : min === max ? `igual a ${min}` : `de ${min} a ${max}`}`;
+const warningForPeople = (warning) => {
+    const [rule, where] = warning.split(": frame(s) ");
+    return where === undefined ? warning : `${RULE_LABELS[rule] ?? rule} (quadro ${where})`;
+};
+const nameOf = (what) => what.kind === "version" ? `${what.item.assetId} v${what.entry.version}` : what.entry.id;
+/** What waits for a person, one entity after the other. Of each item, only the newest version that nobody has passed over. */
+export function listWaiting(library, { assetId, version, standardId, trial = false, ...subject } = {}) {
+    const { items, standards } = library.scan();
+    const about = (card) => SUBJECT_FIELDS.every((field) => subject[field] === undefined || subject[field] === card.subject[field]);
+    const versions = standardId !== undefined ? [] : items.flatMap((item) => {
+        if (item.trial !== trial || (assetId !== undefined && item.assetId !== assetId))
+            return [];
+        const candidates = item.versions.filter((entry) => entry.state === "candidate" && entry.card && about(entry.card));
+        const entry = version !== undefined ? candidates.find((candidate) => candidate.version === version)
+            : candidates.filter((candidate) => candidate.version > (item.current?.version ?? 0)).at(-1);
+        return entry ? [{ kind: "version", item, entry }] : [];
+    });
+    const key = (what) => what.kind === "version" ? [what.entry.card.subject.faction, what.entry.card.subject.type, what.entry.card.subject.entity, what.item.assetId].map((part) => part ?? "").join("\n") : "";
+    versions.sort((left, right) => key(left).localeCompare(key(right), "en"));
+    const rules = assetId !== undefined || trial ? [] : standards.filter((entry) => entry.state === "proposed" && about(entry.card) && (standardId === undefined || entry.id === standardId));
+    return [...rules.map((entry) => ({ kind: "standard", entry })), ...versions];
+}
+/**
+ * Puts one after the other on the screen until time is over, the person closes a window without deciding, or nothing
+ * waits. This is the only place that takes an answer of a person to the library. One that cannot be judged is passed
+ * over and told in `skipped`, so that it does not hold the others.
+ */
+export async function decideWaiting(library, window, waiting, deadline) {
+    const decided = [], skipped = [];
+    for (const what of waiting) {
+        if (decided.length > 0 && Date.now() >= deadline)
+            return { decided, skipped, stopped: null, at: what };
+        let publication;
+        try {
+            const review = what.kind === "version" ? reviewVersion(library, what.item, what.entry) : reviewStandard(what.entry);
+            const result = await window.ask(review, async (answer) => { publication = await record(library, what, answer); }, deadline);
+            if (result.state !== "decided")
+                return { decided, skipped, stopped: result.state, at: what };
+            decided.push({ what, answer: result.answer, publication });
+        }
+        catch (error) {
+            if (!(error instanceof LibraryError))
+                throw error;
+            skipped.push({ what, why: error });
+        }
+    }
+    return { decided, skipped, stopped: null, at: null };
+}
+async function record(library, what, { decision, feedback, reason, zoom }) {
+    if (what.kind === "standard") {
+        await library.recordPersonStandard(what.entry.id, { answer: decision === "approved" ? "confirmed" : "refused", proposalHash: what.entry.proposalHash, comment: feedback || null });
+        return undefined;
+    }
+    const { item, entry } = what, card = entry.card;
+    const { publication } = await library.recordPersonDecision(item.assetId, entry.version, {
+        decision, artHash: card.artHash, candidateHash: entry.candidateHash, shown: { tags: card.frames.tags.map(({ name }) => name), frames: card.frames.count, scale: zoom },
+        reason: decision === "approved" ? null : { category: reason ?? "", text: feedback }, comment: decision === "approved" ? feedback || null : null,
+    }, item.trial);
+    return publication;
+}
+/** The same window for the same content, so that an answer given while no server was listening is found again. */
+const identify = (...parts) => {
+    const contentHash = createHash("sha256").update(JSON.stringify(parts)).digest("hex");
+    return { approvalId: `library-${contentHash.slice(0, 32)}`, contentHash };
+};
+/** Names come from the agent, so they appear as names, and never as something that was checked. */
+const named = (text) => `"${plainText(text)}"`;
+const describeSubject = (subject) => SUBJECT_FIELDS.flatMap((field) => subject[field] ?? []).join(" / ");
+const cut = (text, most = 180) => text.length > most ? `${text.slice(0, most - 3)}...` : text;
+export function reviewVersion(library, item, entry) {
+    const card = entry.card, damage = library.inspectVersion(entry);
+    if (damage)
+        throw new LibraryError("ALTERED", `${item.assetId} v${entry.version} changed after it was submitted, so it cannot be judged. ${damage} Submit it again.`);
+    const before = item.current && item.current.version !== entry.version && !library.inspectVersion(item.current) ? item.current : null;
+    const beside = before && playbacks(card).length <= MAX_BESIDE && playbacks(before.card).length <= MAX_BESIDE ? before : null;
+    const shown = [{ entry, note: beside ? " (nova)" : "" }, ...(beside ? [{ entry: beside, note: ` (v${beside.version}, em vigor)` }] : [])];
+    const width = Math.max(...shown.map((one) => one.entry.card.frames.width)), height = Math.max(...shown.map((one) => one.entry.card.frames.height));
+    const frames = [], animations = [];
+    for (const one of shown) {
+        const first = frames.length, { durationsMs } = one.entry.card.frames;
+        frames.push(...library.readFrames(one.entry).map((frame) => enlargeCanvas(frame, width, height)));
+        animations.push(...playbacks(one.entry.card).map(({ name, tag, frameNumbers }) => ({
+            name: `${tag ? `tag ${named(name).slice(0, 26)}` : name}${one.note}`, frames: frameNumbers.map((frame) => first + frame), durationsMs: frameNumbers.map((frame) => durationsMs[frame - 1]),
+        })));
+    }
+    const sheet = buildFrameSheet(frames);
+    const { frames: { count }, measured } = card;
+    const warnings = [...asList(measured.warnings).map(warningForPeople), ...asList(measured.standards?.outside).map((text) => {
+            const [, id, value] = /^(.*?): (.*?), and the rule is /.exec(text) ?? [null, text, null];
+            return `fora da regra ${named(id)}${value === null ? "" : ` (tem ${value})`}`;
+        })];
+    return {
+        ...identify("version", item.trial, item.assetId, entry.version, entry.candidateHash, beside?.candidateHash ?? null),
+        title: item.trial ? "Decisão da biblioteca: peça de teste" : "Decisão da biblioteca",
+        facts: [
+            cut(`Peça ${named(item.assetId)} v${entry.version}: ${card.frames.width}x${card.frames.height}, ${count} ${count === 1 ? "quadro" : "quadros"}, ${measured.colors ?? "?"} cores. Assunto ${named(describeSubject(card.subject))}`),
+            cut(warnings.length ? `Avisos do programa: ${warnings.join("; ")}` : "O programa não apontou nada."),
+            ...(card.basedOn !== (item.current?.version ?? null) ? [`A base mudou: esta versão partiu ${card.basedOn === null ? "do zero" : `da v${card.basedOn}`}, e ${item.current ? `a v${item.current.version} está em vigor` : "ela não está mais em vigor"}.`] : []),
+        ],
+        notes: agentText(card.agentOpinion?.text ?? ""),
+        choices: [{ decision: "rejected", label: "Recusar", needsReason: true }, { decision: "changes_requested", label: "Pedir mudanças", needsReason: true }, { decision: "approved", label: "Aprovar" }],
+        reasons: library.config.rejectionReasons.map((id) => ({ id, label: REASON_LABELS[id] ?? id })),
+        art: { sheetPng: sheet.png.toString("base64"), columns: sheet.columns, frameWidth: width, frameHeight: height, animations },
+    };
+}
+export function reviewStandard({ card, proposalHash }) {
+    const source = { document: "um documento", person: "algo que você disse", approved_art: "a arte já aprovada" }[card.source.kind];
+    return {
+        ...identify("standard", card.id, proposalHash),
+        title: "Decisão da biblioteca: regra de arte",
+        facts: [
+            cut(`Regra ${named(card.id)} para ${describeSubject(card.subject) ? named(describeSubject(card.subject)) : "o projeto todo"}`),
+            ...(card.limit ? [`O programa vai conferir: ${limitForPeople(card.limit)}`] : []),
+            ...(card.replaces ? [`No lugar da regra ${named(card.replaces)}`] : []),
+        ],
+        notes: [...agentText(`Regra: ${card.rule}`, 6), ...agentText(`Origem, segundo a IA, ${source}: ${card.source.text}`, 6)],
+        choices: [{ decision: "rejected", label: "Recusar" }, { decision: "approved", label: "Confirmar" }],
+    };
+}
+/** Every tag as it plays, and the whole timeline when some frame is in no tag. */
+function playbacks({ frames }) {
+    const inspection = { width: frames.width, height: frames.height, colorMode: "rgb", layers: [], tags: frames.tags, frames: frames.durationsMs.map((durationMs, index) => ({ frameNumber: index + 1, durationMs })) };
+    const tags = [...new Set(frames.tags.map(({ name }) => name))].map((tagName) => ({ name: tagName, tag: true, frameNumbers: resolveAnimationPlayback(inspection, { tagName }).frameNumbers }));
+    const seen = new Set(tags.flatMap(({ frameNumbers }) => frameNumbers));
+    const all = inspection.frames.map(({ frameNumber }) => frameNumber);
+    return seen.size === all.length ? tags : [...tags, { name: all.length === 1 ? "quadro 1" : tags.length ? `todos, com ${listNumbers(all.filter((frame) => !seen.has(frame)))} sem tag` : "linha do tempo", tag: false, frameNumbers: all }];
+}
+const asList = (value) => Array.isArray(value) ? value.map(String) : [];
+function enlargeCanvas(image, width, height) {
+    if (image.width === width && image.height === height)
+        return image;
+    const data = new Uint8Array(width * height * 4), left = (width - image.width) >> 1, top = height - image.height;
+    for (let y = 0; y < image.height; y++)
+        data.set(image.data.subarray(y * image.width * 4, (y + 1) * image.width * 4), ((top + y) * width + left) * 4);
+    return { width, height, data };
+}
+export { nameOf as nameWaiting };
+//# sourceMappingURL=decisions.js.map

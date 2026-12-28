@@ -57,6 +57,4 @@ export declare class ApprovalState {
     private find;
 }
 export declare function receiptOf({ request, answer }: StoredApproval): ApprovalReceipt | null;
-/** `1-4,7` */
-export declare function listNumbers(numbers: readonly number[]): string;
 //# sourceMappingURL=approvalState.d.ts.map

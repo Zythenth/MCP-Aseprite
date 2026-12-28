@@ -5314,15 +5314,15 @@ function approvals.show(id, contentHash, review)
     end
   end
 
-  local function decide(decision)
+  local function decide(choice)
     local data = dlg.data
     local reason
     for _, option in ipairs(review.reasons or {}) do if option.label == data.reason then reason = option.id end end
-    if decision == "rejected" and #(review.reasons or {}) > 0 and (not reason or not data.feedback:find("%S")) then
-      dlg:modify{ id = "missing", text = "Para recusar, escolha o motivo e escreva um comentário." }
+    if choice.needsReason and (not reason or not data.feedback:find("%S")) then
+      dlg:modify{ id = "missing", text = "Falta escolher o motivo e escrever um comentário." }
       return
     end
-    answer = { state = "decided", decision = decision, feedback = data.feedback, reason = reason, contentHash = contentHash }
+    answer = { state = "decided", decision = choice.decision, feedback = data.feedback, reason = reason, zoom = view.zoom, contentHash = contentHash }
     dlg:close()
   end
 
@@ -5377,7 +5377,7 @@ function approvals.show(id, contentHash, review)
   end
   dlg:separator{ text = "Sua decisão" }
   if #(review.reasons or {}) > 0 then
-    local labels = { "Motivo da recusa" }
+    local labels = { "Motivo, para recusar ou pedir mudanças" }
     for _, option in ipairs(review.reasons) do labels[#labels + 1] = option.label end
     dlg:combobox{ id = "reason", options = labels, option = labels[1] }
   end
@@ -5386,7 +5386,7 @@ function approvals.show(id, contentHash, review)
   dlg:button{ id = "later", text = "Decidir depois", onclick = function() dlg:close() end }
   for _, choice in ipairs(review.choices) do
     -- A click or a key meant for the editor may land on a window that has just appeared, so these start disabled.
-    dlg:button{ id = choice.decision, text = choice.label, enabled = false, onclick = function() decide(choice.decision) end }
+    dlg:button{ id = choice.decision, text = choice.label, enabled = false, onclick = function() decide(choice) end }
   end
 
   local ticks = 0

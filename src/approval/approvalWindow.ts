@@ -16,7 +16,8 @@ export interface Review {
   facts: string[];
   /** `most` lines are shown, and then the window says that the text goes on. */
   notes: Array<{ text: string; most: number }>;
-  choices: Array<{ decision: Decision; label: string }>;
+  /** `needsReason`: only with one of the reasons and a comment. */
+  choices: Array<{ decision: Decision; label: string; needsReason?: boolean }>;
   art?: {
     sheetPng: string;
     columns: number;
@@ -25,11 +26,10 @@ export interface Review {
     /** `frames` are positions in the sheet, from 1. */
     animations: Array<{ name: string; frames: number[]; durationsMs: number[] }>;
   };
-  /** With reasons, refusing needs one of them and a comment. */
   reasons?: Array<{ id: string; label: string }>;
 }
 
-export interface PersonAnswer { decision: Decision; feedback: string; reason: string | null }
+export interface PersonAnswer { decision: Decision; feedback: string; reason: string | null; /** How much the art was enlarged. */ zoom: number }
 
 /** `open`: the window waits. `later`: the person closed it without deciding. `waiting`: another request is on the screen. */
 export type WindowState = { state: "decided"; answer: PersonAnswer } | { state: "open" | "later" | "waiting" };
@@ -45,7 +45,6 @@ export function agentText(text: string, most = MAX_NOTE_LINES): Review["notes"] 
 
 /**
  * Puts what waits for a person on the screen of the editor, one at a time, and hears what they pressed.
- * `startedAt` is when the client began to wait, which is before the frames were read.
  * `heard` runs once for each answer, also when it comes after the call that asked for it has ended.
  */
 export class ApprovalWindow {
@@ -53,8 +52,10 @@ export class ApprovalWindow {
 
   constructor(private readonly dispatcher: CommandDispatcher, private readonly waitMs = WAIT_MS) {}
 
-  public async ask(review: Review, heard: (answer: PersonAnswer) => void | Promise<void>, startedAt = Date.now()): Promise<WindowState> {
-    const deadline = startedAt + this.waitMs;
+  /** When a call that began at that moment has to answer its client. */
+  public deadline(startedAt = Date.now()): number { return startedAt + this.waitMs; }
+
+  public async ask(review: Review, heard: (answer: PersonAnswer) => void | Promise<void>, deadline = this.deadline()): Promise<WindowState> {
     let shown = false;
     for (;;) {
       const result: WindowState = shown ? await this.look(review) : await this.show(review);
@@ -90,7 +91,7 @@ export class ApprovalWindow {
     if (result.contentHash !== review.contentHash) throw new Error("The answer that came from the editor is about other art, so it was not taken.");
     if (!review.choices.some(({ decision }) => decision === result.decision)) throw new Error("The editor returned a decision that the window did not offer.");
     const reason = review.reasons?.some(({ id }) => id === result.reason) ? result.reason as string : null;
-    return { state: "decided", answer: { decision: result.decision, feedback: String(result.feedback ?? "").trim().slice(0, 2_000), reason } };
+    return { state: "decided", answer: { decision: result.decision, feedback: String(result.feedback ?? "").trim().slice(0, 2_000), reason, zoom: Number(result.zoom) || 1 } };
   }
 
   /** Keeps listening after the call ended, so that a late click is not lost if the editor is closed. */
