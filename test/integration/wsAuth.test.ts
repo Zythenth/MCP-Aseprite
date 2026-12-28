@@ -260,7 +260,10 @@ describe("authentication of the local connection", () => {
     const silent: net.Socket[] = [];
     try {
       for (let round = 0; round < 3; round++) {
-        for (let index = 0; index < 300; index++) silent.push(net.connect(server.getPort(), "127.0.0.1").on("error", () => {}));
+        const arriving = Array.from({ length: 300 }, () => net.connect(server.getPort(), "127.0.0.1"));
+        silent.push(...arriving);
+        // They hold the port once the system has taken them all. Windows refuses whoever comes while too many are still on the way.
+        await Promise.all(arriving.map((socket) => new Promise<void>((resolve) => { socket.on("connect", resolve).on("error", () => resolve()); })));
         const started = performance.now();
         expect(await (await connect()).authenticate("client", TOKEN, clientIdentity())).toMatchObject({ event: "peer_ack" });
         expect(performance.now() - started).toBeLessThan(1500);
