@@ -41,9 +41,9 @@ export function registerLayerTools(server, dispatcher) {
         }
     });
     // delete_layer
-    server.tool("delete_layer", "Deletes a layer, and everything inside it when it is a group. Refused when something in it is locked.", {
+    server.tool("delete_layer", "Deletes a layer, or a group with all in it. Refused when something in it is locked.", {
         layerName: layerName(),
-        confirm: z.boolean().describe("Explicit confirmation to delete (must be true)"),
+        confirm: z.boolean().describe("Must be true"),
         returnPreview: z.boolean().optional().default(false),
     }, async ({ layerName, ...params }) => {
         if (!params.confirm) {
@@ -128,7 +128,7 @@ export function registerLayerTools(server, dispatcher) {
             return bridgeToolError(err);
         }
     });
-    server.tool("list_layer_tree", "Lists the complete recursive layer/group hierarchy with the layerId and position of each one.", {}, async () => {
+    server.tool("list_layer_tree", "Lists the layers and groups, one inside the other, with the layerId and position of each.", {}, async () => {
         try {
             return bridgeToolResult(await dispatcher.send("list_layer_tree", {}));
         }

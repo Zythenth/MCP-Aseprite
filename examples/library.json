@@ -6,6 +6,7 @@
     "standards": "library/standards",
     "trials": "library/trials",
     "production": "library/production",
+    "feedback": "library/feedback",
     "index": "library/index.json",
     "items": "art/{faction}/{type}/{entity}/{assetId}"
   },

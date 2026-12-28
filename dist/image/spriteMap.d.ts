@@ -61,5 +61,5 @@ export interface OutlineStyle {
     coverage: number;
 }
 /** Finds the dark line drawn around the figure, or null when the art has no outline. */
-export declare function findOutline(map: SpriteMap, rim?: number[]): OutlineStyle | null;
+export declare function findOutline(map: SpriteMap, rim?: number[], thin?: number): OutlineStyle | null;
 //# sourceMappingURL=spriteMap.d.ts.map

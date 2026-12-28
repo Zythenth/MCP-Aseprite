@@ -1,5 +1,6 @@
 import type { ImageBuffer } from "../image/png.js";
 import type { PixelArtFinding } from "../image/pixelArt.js";
+import { ArtReviews } from "./artReviews.js";
 import { type KnownLayer } from "./knownLayer.js";
 export interface ReviewCheckpoint {
     id: string;
@@ -23,6 +24,7 @@ export interface LintWaiver {
 export declare class ReviewState {
     private checkpoints;
     private waivers;
+    readonly art: ArtReviews;
     isEmpty(): boolean;
     snapshot(): unknown;
     restore(data: any): void;

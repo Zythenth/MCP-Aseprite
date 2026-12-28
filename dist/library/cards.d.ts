@@ -145,6 +145,30 @@ export declare const candidateCardSchema: z.ZodObject<{
         author: z.ZodLiteral<"agent">;
         text: z.ZodString;
     }, z.core.$strict>>;
+    selfReview: z.ZodOptional<z.ZodObject<{
+        frames: z.ZodNumber;
+        reviewed: z.ZodNumber;
+        toFix: z.ZodArray<z.ZodObject<{
+            frame: z.ZodNumber;
+            aspect: z.ZodString;
+            seen: z.ZodString;
+        }, z.core.$strict>>;
+        takenBack: z.ZodArray<z.ZodObject<{
+            frame: z.ZodNumber;
+            aspect: z.ZodString;
+            seen: z.ZodString;
+        }, z.core.$strict>>;
+        doubtsSetAside: z.ZodArray<z.ZodObject<{
+            verdict: z.ZodEnum<{
+                right: "right";
+                intended: "intended";
+            }>;
+            frame: z.ZodNumber;
+            aspect: z.ZodString;
+            seen: z.ZodString;
+        }, z.core.$strict>>;
+        doubts: z.ZodNumber;
+    }, z.core.$strict>>;
     createdAt: z.ZodString;
 }, z.core.$strict>;
 export type CandidateCard = z.infer<typeof candidateCardSchema>;
@@ -245,4 +269,56 @@ export declare const standardAnswerSchema: z.ZodObject<{
     signature: z.ZodNullable<z.ZodString>;
 }, z.core.$strict>;
 export type StandardAnswer = z.infer<typeof standardAnswerSchema>;
+export declare const FEEDBACK_ASPECTS: readonly ["contact", "anatomy", "proportion", "silhouette", "light", "shade", "volume", "palette", "outline", "detail", "coherence", "motion", "process", "other"];
+/**
+ * What a person said about art, or about the way of painting it, outside of the decision window. The agent wrote it down,
+ * so it proves nothing: `target` keeps a method that pleased apart from art that did not, and art is only approved by a press.
+ */
+export declare const feedbackCardSchema: z.ZodObject<{
+    format: z.ZodLiteral<1>;
+    kind: z.ZodLiteral<"feedback">;
+    id: z.ZodString;
+    target: z.ZodEnum<{
+        method: "method";
+        art: "art";
+    }>;
+    keepMethod: z.ZodOptional<z.ZodBoolean>;
+    subject: z.ZodObject<{
+        project: z.ZodOptional<z.ZodString>;
+        faction: z.ZodOptional<z.ZodString>;
+        type: z.ZodOptional<z.ZodString>;
+        group: z.ZodOptional<z.ZodString>;
+        entity: z.ZodOptional<z.ZodString>;
+        animation: z.ZodOptional<z.ZodString>;
+        category: z.ZodOptional<z.ZodString>;
+    }, z.core.$strict>;
+    item: z.ZodOptional<z.ZodObject<{
+        assetId: z.ZodString;
+        version: z.ZodOptional<z.ZodNumber>;
+    }, z.core.$strict>>;
+    points: z.ZodArray<z.ZodObject<{
+        aspect: z.ZodEnum<{
+            palette: "palette";
+            outline: "outline";
+            silhouette: "silhouette";
+            light: "light";
+            contact: "contact";
+            volume: "volume";
+            anatomy: "anatomy";
+            coherence: "coherence";
+            other: "other";
+            proportion: "proportion";
+            detail: "detail";
+            motion: "motion";
+            shade: "shade";
+            process: "process";
+        }>;
+        text: z.ZodString;
+    }, z.core.$strict>>;
+    quote: z.ZodString;
+    saidAt: z.ZodString;
+    reportedBy: z.ZodLiteral<"agent">;
+    addedAt: z.ZodString;
+}, z.core.$strict>;
+export type FeedbackCard = z.infer<typeof feedbackCardSchema>;
 //# sourceMappingURL=cards.d.ts.map

@@ -5,6 +5,9 @@ import { listNumbers } from "../../image/numberRuns.js";
 import { resolveAnimationPlayback } from "../animationSelection.js";
 import { withoutPoints } from "../animationWorkflowState.js";
 import { ApprovalError, pointsThatFit, receiptOf } from "../approvalState.js";
+import { summarizeReviews } from "../artReviews.js";
+import { reviewPointsForPeople } from "../../approval/labels.js";
+import { hashPixels } from "../../image/pixelHash.js";
 import { bridgeToolError } from "./common.js";
 const MAX_ANIMATIONS = 16;
 /** All frames together. The sheet goes to the editor in one message. */
@@ -38,7 +41,7 @@ function describe(approval) {
         shown: { filename: request.document.filename, frames: listNumbers(request.frames.map(({ frameNumber }) => frameNumber)), animations: request.animations.map(({ name }) => name) },
     };
 }
-export function registerApprovalTools(server, dispatcher, stateTracker, approvals, workflow) {
+export function registerApprovalTools(server, dispatcher, stateTracker, approvals, workflow, reviews) {
     server.tool("request_human_approval", "Shows the art to the user in Aseprite, enlarged and moving, and only a press of theirs decides. Without tagNames or frameNumber it shows every tag, or the whole timeline. It holds for the pixels, durations and order shown, and ends when they change. If the answer is 'pending', call again with the approvalId. Final exports need an approved one.", {
         approvalId: z.string().uuid().optional().describe("A request that still waits. The other fields are ignored"),
         title: z.string().max(128).optional().default("").describe("Name of what is being judged"),
@@ -59,7 +62,10 @@ export function registerApprovalTools(server, dispatcher, stateTracker, approval
                 const { art, document } = await freeze(dispatcher, stateTracker, inspection, tagNames, frameNumber);
                 // Approving accepts what is still open in the work about these very animations, so it has to be on the screen.
                 // What the program accuses in the others that are shown is there too, also when no work is about them.
-                const points = workflow ? [...(workflow.isAbout(art.animations) ? workflow.openPoints() : []), ...workflow.warningPoints(art.animations)] : [];
+                const reviewed = reviews && summarizeReviews(reviews.art, art.frames.map(({ image }) => hashPixels(image)));
+                const real = (points) => points.map((point) => ({ ...point, frame: art.frames[point.frame - 1].frameNumber }));
+                const ofReview = reviewed ? reviewPointsForPeople({ toFix: real(reviewed.toFix), takenBack: real(reviewed.takenBack), doubtsSetAside: real(reviewed.doubtsSetAside) }) : [];
+                const points = [...ofReview, ...(workflow ? [...(workflow.isAbout(art.animations) ? workflow.openPoints() : []), ...workflow.warningPoints(art.animations)] : [])];
                 if (points.length) {
                     const accepted = approvals.current({ document, frames: art.frames, sequences: art.animations.map(({ frameNumbers }) => frameNumbers) })?.acceptedPoints ?? [];
                     const open = withoutPoints(points.filter((point, index) => points.findIndex(({ from, text }) => from === point.from && text === point.text) === index), accepted);

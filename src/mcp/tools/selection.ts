@@ -9,7 +9,7 @@ export function registerSelectionTools(server: McpServer, dispatcher: CommandDis
     catch (error) { return bridgeToolError(error); }
   });
 
-  server.tool("set_selection", "Replaces, adds, subtracts, or intersects a persistent rectangular selection. Only the shapes and fills called with withinSelection stay inside it.", {
+  server.tool("set_selection", "Replaces, adds to, cuts or intersects the selection with a rectangle. Only the shapes and fills called with withinSelection stay inside it.", {
     operation: z.enum(["replace", "add", "subtract", "intersect"]).optional().default("replace"),
     x: z.number().int(), y: z.number().int(),
     width: z.number().int().min(1).max(4096), height: z.number().int().min(1).max(4096),

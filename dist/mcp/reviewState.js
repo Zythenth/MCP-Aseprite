@@ -2,21 +2,24 @@ import { randomUUID } from "node:crypto";
 const MAX_CHECKPOINTS = 32;
 const MAX_CHECKPOINT_BYTES = 64 * 1024 * 1024;
 const MAX_WAIVERS = 1000;
+import { ArtReviews } from "./artReviews.js";
 import { forgetIdentifiers, isSameLayer } from "./knownLayer.js";
 export class ReviewState {
     checkpoints = new Map();
     waivers = new Map();
+    art = new ArtReviews();
     isEmpty() {
-        return this.checkpoints.size === 0 && this.waivers.size === 0;
+        return this.checkpoints.size === 0 && this.waivers.size === 0 && this.art.isEmpty();
     }
     snapshot() {
-        return { checkpoints: this.checkpoints, waivers: this.waivers };
+        return { checkpoints: this.checkpoints, waivers: this.waivers, art: this.art.snapshot() };
     }
     restore(data) {
         if (!(data?.checkpoints instanceof Map) || !(data.waivers instanceof Map))
             throw new Error("the review checkpoints are damaged");
         this.checkpoints = data.checkpoints;
         this.waivers = data.waivers;
+        this.art.restore(data.art);
     }
     /** The sprite was closed and opened again. */
     documentReopened() {

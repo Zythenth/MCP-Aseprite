@@ -157,7 +157,7 @@ export interface OutlineStyle {
 }
 
 /** Finds the dark line drawn around the figure, or null when the art has no outline. */
-export function findOutline(map: SpriteMap, rim = map.rim()): OutlineStyle | null {
+export function findOutline(map: SpriteMap, rim = map.rim(), thin = 0.75): OutlineStyle | null {
   if (rim.length < 8) return null;
   const counts = new Map<number, number>();
   for (const index of rim) counts.set(map.ids[index], (counts.get(map.ids[index]) ?? 0) + 1);
@@ -178,5 +178,5 @@ export function findOutline(map: SpriteMap, rim = map.rim()): OutlineStyle | nul
       x + dx < 0 || y + dy < 0 || x + dx >= map.width || y + dy >= map.height || map.ids[(y + dy) * map.width + x + dx] !== ink;
     if (onRim.has(index) || other(1, 0) && other(-1, 0) || other(0, 1) && other(0, -1)) line++;
   }
-  return line / inkColor.count >= 0.75 ? { ink, coverage } : null;
+  return line / inkColor.count >= thin ? { ink, coverage } : null;
 }

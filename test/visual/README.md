@@ -18,3 +18,12 @@ Sprites próprios e fictícios que medem o que o lint e a análise temporal enxe
 - **Totais separados** para imagem parada e sequência, porque são analisadores diferentes.
 - **O comando de validação mostra só os totais.** Os nomes dos casos aparecem com `SHOW_VALIDATION_CASES=1`, para uso de quem revisa.
 - **Limite:** são sprites pequenos, feitos para o teste. Um bom resultado aqui não prova o mesmo resultado em arte final.
+
+## Encontro de partes, luz e volume
+
+`review/` mede as dúvidas de `review_artwork` em desenho parado. Tem o seu conjunto de ajuste (`tuning.ts`) e o seu de validação (`validation.ts`), congelado em `review/validation.lock.json`, com as mesmas regras de uso.
+
+- **Acerto:** uma dúvida sobre aquele aspecto que encosta na região do defeito. **Alarme falso:** qualquer dúvida sobre aquele aspecto num desenho correto.
+- **Luz:** a posição da fonte é declarada em cada caso, como o agente faz em `lights`. Sem isso o servidor só sugere o que talvez brilhe e não põe nada em dúvida, porque amarelo claro também é ouro ou flor.
+- **Desenhos `later-`:** feitos depois que a primeira medida mostrou erros na luz, e congelados antes da segunda.
+- **Fora da medida:** força da luz, anatomia, desenho das sombras dentro de uma peça e coerência de acabamento. Para isso há só a imagem e a pergunta.

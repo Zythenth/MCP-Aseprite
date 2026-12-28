@@ -13,6 +13,7 @@ export declare const libraryConfigSchema: z.ZodObject<{
         standards: z.ZodDefault<z.ZodString>;
         trials: z.ZodDefault<z.ZodString>;
         production: z.ZodDefault<z.ZodString>;
+        feedback: z.ZodDefault<z.ZodString>;
         index: z.ZodDefault<z.ZodString>;
         items: z.ZodDefault<z.ZodString>;
     }, z.core.$strict>>;

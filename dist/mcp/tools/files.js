@@ -169,7 +169,7 @@ function requireFileStem(value) {
 }
 export function registerFileTools(server, dispatcher, stateTracker, workflowState, approvalState) {
     // 1. new_sprite
-    server.tool("new_sprite", "Creates a new blank sprite document in Aseprite with specified dimensions and color mode.", {
+    server.tool("new_sprite", "Creates a blank sprite with this size and color mode.", {
         width: z.number().int().positive().max(4096).default(32).describe("Canvas width in pixels"),
         height: z.number().int().positive().max(4096).default(32).describe("Canvas height in pixels"),
         colorMode: z.enum(["rgb", "grayscale", "indexed"]).optional().default("rgb").describe("Color mode"),
@@ -184,9 +184,9 @@ export function registerFileTools(server, dispatcher, stateTracker, workflowStat
         }
     });
     // 2. open_sprite
-    server.tool("open_sprite", "Opens an existing sprite file (.ase, .aseprite, .png) from disk. Accepts relative (project-root based) or absolute path.", {
-        filePath: z.string().describe("File path to open in Aseprite (relative to project root or absolute)"),
-        asAnimation: z.boolean().optional().default(false).describe("For a numbered image such as walk1.png: true opens the whole sequence as frames, false opens only this file"),
+    server.tool("open_sprite", "Opens a sprite file: .ase, .aseprite or .png.", {
+        filePath: z.string().describe("Relative to the project folder, or absolute"),
+        asAnimation: z.boolean().optional().default(false).describe("For a numbered image such as walk1.png: open the whole sequence as frames, or only this file"),
     }, async (params) => {
         try {
             const canonicalPath = validateOpenPath(params.filePath, undefined, true);
@@ -200,7 +200,7 @@ export function registerFileTools(server, dispatcher, stateTracker, workflowStat
             return bridgeToolError(err);
         }
     });
-    server.tool("select_document", "Makes another open sprite the active one. aseprite_status lists the open sprites in openDocuments.", {
+    server.tool("select_document", "Makes another open sprite the active one. aseprite_status lists them in openDocuments.", {
         documentId: z.string().max(64).describe("documentId of an open sprite"),
     }, async (params) => {
         try {
@@ -211,7 +211,7 @@ export function registerFileTools(server, dispatcher, stateTracker, workflowStat
         }
     });
     // 3. save_sprite
-    server.tool("save_sprite", "Explicitly saves the active sprite to disk. (Saves only when explicitly requested).", {}, async () => {
+    server.tool("save_sprite", "Saves the active sprite in its file, only when the user asks for it.", {}, async () => {
         try {
             const status = await dispatcher.send("aseprite_status", {});
             if (!status?.hasActiveSprite)
@@ -234,7 +234,7 @@ export function registerFileTools(server, dispatcher, stateTracker, workflowStat
     });
     // 4. save_sprite_as
     server.tool("save_sprite_as", "Saves the sprite to another file, relative to the project folder or absolute.", {
-        filePath: z.string().describe("Target file path (.aseprite or .ase; .png only for a sprite with one layer, one frame and no tags); relative or absolute"),
+        filePath: z.string().describe(".aseprite or .ase; .png only for a sprite with one layer, one frame and no tags"),
         overwrite: z.boolean().optional().default(false).describe("Whether to overwrite existing target file"),
     }, async (params) => {
         try {
@@ -317,7 +317,7 @@ export function registerFileTools(server, dispatcher, stateTracker, workflowStat
         }
     });
     // 5. export_png
-    server.tool("export_png", "Exports the active sprite or frame to a PNG image file on disk. Accepts relative or absolute path.", {
+    server.tool("export_png", "Exports the active sprite, or one frame, as a PNG file.", {
         outputPath: z.string().describe("Target .png file path (relative or absolute)"),
         frameNumber: z.number().int().positive().optional().describe("Specific frame number to export"),
         scale: z.number().int().min(1).max(32).optional().default(1).describe("Nearest-neighbor export scale factor"),
@@ -336,7 +336,7 @@ export function registerFileTools(server, dispatcher, stateTracker, workflowStat
         }
     });
     // 6. resize_canvas
-    server.tool("resize_canvas", "Resizes the active sprite canvas dimensions without interpolation or blurring.", {
+    server.tool("resize_canvas", "Changes the size of the canvas, without scaling the art.", {
         width: z.number().int().positive().max(4096).describe("New canvas width"),
         height: z.number().int().positive().max(4096).describe("New canvas height"),
         anchor: z.enum(["top_left", "center", "top_right", "bottom_left", "bottom_right"]).optional().default("top_left").describe("Anchor point for resizing"),
@@ -387,8 +387,8 @@ export function registerFileTools(server, dispatcher, stateTracker, workflowStat
             return bridgeToolError(error);
         }
     });
-    server.tool("find_reference_images", "Finds reference pictures in the allowed folders. It never looks outside them.", {
-        directory: z.string().optional().describe("Authorized directory, absolute or relative to ASEPRITE_PROJECT_ROOT"),
+    server.tool("find_reference_images", "Finds reference pictures, in the allowed folders only.", {
+        directory: z.string().optional().describe("One of the allowed folders, absolute or relative to the project"),
         fileName: z.string().optional().describe("Optional exact file name to match"),
         recursive: z.boolean().optional().default(true),
         maxDepth: z.number().int().min(0).max(16).optional().default(8),

@@ -18,10 +18,10 @@ export interface EvidenceImage extends ImageBuffer {
   panels: number;
 }
 
-function cropAround(image: ImageBuffer, region: PixelRegion): PixelRegion {
+function cropAround(image: ImageBuffer, region: PixelRegion, smallestSide: number): PixelRegion {
   const along = (start: number, length: number, limit: number): readonly [number, number] => {
     if (start >= limit || start + length <= 0) return [0, 0];
-    const margin = Math.max(MARGIN, Math.ceil((SMALLEST_SIDE - length) / 2));
+    const margin = Math.max(MARGIN, Math.ceil((smallestSide - length) / 2));
     const from = Math.max(0, start - margin), to = Math.min(limit, start + length + margin);
     return [from, to - from];
   };
@@ -43,11 +43,11 @@ export function joinRegions(regions: readonly PixelRegion[]): PixelRegion {
  * Enlarges the same area of one or more frames, side by side on a neutral gray.
  * The panels that carry the finding get a colored frame outside the art, so no pixel is covered.
  */
-export function composeEvidence(images: readonly ImageBuffer[], region: PixelRegion, markedPanels: readonly number[] = [0]): EvidenceImage {
+export function composeEvidence(images: readonly ImageBuffer[], region: PixelRegion, markedPanels: readonly number[] = [0], smallestSide = SMALLEST_SIDE): EvidenceImage {
   if (images.length === 0) throw new Error("At least one image is required.");
   const [first] = images;
   if (images.some((image) => image.width !== first.width || image.height !== first.height)) throw new Error("All images must have identical dimensions.");
-  const crop = cropAround(first, region);
+  const crop = cropAround(first, region, smallestSide);
   if (crop.width < 1 || crop.height < 1) throw new Error("The region is outside the image.");
   const scale = Math.max(1, Math.min(MAX_SCALE, Math.floor(TARGET_SIDE * Math.min(1, 3 / images.length) / Math.max(crop.width, crop.height))));
   const panelWidth = crop.width * scale, panelHeight = crop.height * scale;

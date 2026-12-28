@@ -1,3 +1,4 @@
+import type { ImageBuffer } from "./png.js";
 export interface ScaledImageResult {
     data: Uint8Array;
     width: number;
@@ -22,4 +23,6 @@ export declare function resizeNearestNeighbor(srcData: Uint8Array, srcWidth: num
     width: number;
     height: number;
 };
+/** Averages the pixels that share one place, so that a large image stays readable when small. Never enlarges. */
+export declare function shrink(image: ImageBuffer, side: number): ImageBuffer;
 //# sourceMappingURL=scaling.d.ts.map

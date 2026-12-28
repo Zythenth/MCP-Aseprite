@@ -128,10 +128,10 @@ async function fetchPlaybackFrames(
 
 function animationSelectionSchema(): Record<string, z.ZodTypeAny> {
   return {
-    tagName: z.string().min(1).max(128).optional().describe("Exact animation tag name"),
+    tagName: z.string().min(1).max(128).optional().describe("Name of the tag"),
     fromFrame: z.number().int().positive().optional(),
     toFrame: z.number().int().positive().optional(),
-    direction: animationDirectionSchema.optional().describe("Optional playback-direction override"),
+    direction: animationDirectionSchema.optional().describe("Default: the tag's"),
   };
 }
 
@@ -183,7 +183,7 @@ export function registerAnimationInspectionTools(
 ): void {
   server.tool(
     "inspect_animation",
-    "Returns timing, order of the frames, loops, layers and which cels exist, for the sprite and for a tag or range.",
+    "Returns the timing, order, loops, layers and cels of the sprite, or of a tag or range.",
     animationSelectionSchema(),
     async (params: { tagName?: string; fromFrame?: number; toFrame?: number; direction?: AnimationDirection }) => {
       try {
@@ -215,13 +215,13 @@ export function registerAnimationInspectionTools(
 
   server.tool(
     "render_animation_preview",
-    "Returns the frames of a tag or range side by side, in the order they play, with their timing. includeGif adds a GIF. Its size is of the picture only: never resize the canvas to match it.",
+    "Returns the frames of a tag or range side by side, in the order they play, with their timing. Its size is of the picture only: never resize the canvas to match it.",
     {
       ...animationSelectionSchema(),
-      loop: z.boolean().optional().describe("Override continuous looping; defaults to the selected tag repeat setting"),
-      includeGif: z.boolean().optional().default(false).describe("Also render a playable GIF. GIF timing is rounded to 10 ms steps of at least 20 ms, and the difference is reported"),
-      scale: z.number().int().min(1).max(8).optional().default(2).describe("Nearest-neighbor scale of the GIF; never changes the source canvas"),
-      filmstripScale: z.number().int().min(1).max(8).optional().default(2).describe("Nearest-neighbor scale of the contact sheet"),
+      loop: z.boolean().optional().describe("Default: as the tag repeats"),
+      includeGif: z.boolean().optional().default(false).describe("Also a GIF. Its times are rounded to 10 ms steps, of at least 20 ms, and the difference is reported"),
+      scale: z.number().int().min(1).max(8).optional().default(2).describe("Times larger, for the GIF"),
+      filmstripScale: z.number().int().min(1).max(8).optional().default(2).describe("Times larger, for the pictures side by side"),
       columns: z.number().int().min(1).max(16).optional().default(8),
       gap: z.number().int().min(0).max(8).optional().default(1),
     },
@@ -311,7 +311,7 @@ export function registerAnimationInspectionTools(
 
   server.tool(
     "analyze_animation_temporal",
-    "Compares every frame of an animation with the others: size and silhouette, jumps, parts that vanish or change color for a frame or two, gaps, lost outline, blended in-betweens, stray pixels, planted feet, loop seam, timing. Returns the problem frames cropped between their neighbors. A 'warning' deserves a look, an 'info' is only a note, and small changes can pass unnoticed.",
+    "Compares the frames of an animation: size, silhouette, jumps, parts that vanish or change color, gaps, lost outline, blended in-betweens, stray pixels, planted feet, loop seam, timing. Returns the problem frames between their neighbors. A 'warning' deserves a look, an 'info' is a note, and small changes can pass unnoticed.",
     {
       ...animationSelectionSchema(),
       rigidRegions: z.array(z.object({
@@ -337,13 +337,13 @@ export function registerAnimationInspectionTools(
       maxAreaChangeRatio: z.number().finite().min(0).max(1).optional().describe("Relative change of occupied area that becomes a warning. Without it, changes above 0.60 are only noted"),
       maxCelPositionJump: z.number().finite().min(0).optional().describe("Displacement threshold in pixels for layer cel jumps (default: max(w,h) * 0.50)"),
       rigidTolerance: z.number().finite().min(0).max(1).optional().default(0.0).describe("Allowed ratio of mutated pixels in rigid regions (default: 0.0)"),
-      checkLoopContinuity: z.boolean().optional().describe("Whether the last frame leads back to the first. Default: as the tag repeats"),
+      checkLoopContinuity: z.boolean().optional().describe("Whether it repeats. Default: as the tag"),
       locomotion: z.object({
         kind: z.enum(["in_place", "travelling"]).describe("in_place: the game moves the figure. travelling: it crosses the canvas"),
         pxPerFrame: z.number().int().min(0).max(256).describe("Pixels the unit advances on each frame"),
         facing: z.enum(["left", "right"]),
       }).optional().describe("Needed to judge, from the side, whether planted feet slide"),
-      includeEvidence: z.boolean().optional().default(true).describe("Up to three crops of the problem frames"),
+      includeEvidence: z.boolean().optional().default(true).describe("Up to three crops"),
     },
     async (params: {
       tagName?: string;
@@ -602,11 +602,11 @@ export function registerAnimationInspectionTools(
 
   server.tool(
     "compare_frames",
-    "Highlights changed pixels between two frames and returns exact changed-pixel metrics and bounds.",
+    "Shows the pixels that differ between two frames, how many and where.",
     {
       frameA: z.number().int().positive(),
       frameB: z.number().int().positive(),
-      threshold: z.number().int().min(0).max(255).optional().default(0).describe("Maximum per-channel delta treated as unchanged"),
+      threshold: z.number().int().min(0).max(255).optional().default(0).describe("Difference per channel that still counts as equal"),
       scale: z.number().int().min(1).max(16).optional().default(4),
     },
     async (params) => {

@@ -2,7 +2,7 @@ import { z } from "zod";
 import { pixelText } from "../../image/pixelRows.js";
 import { bridgeToolError, bridgeToolResult } from "./common.js";
 import { hexColor, layerName, layerIndex } from "../parameters.js";
-const TOLERANCE = "How far each channel, from 0 to 255, may be from the color. Transparent pixels are close only to transparent ones";
+const TOLERANCE = "How far each channel, 0 to 255, may be from the color. Transparent is close only to transparent";
 const withinSelection = () => z.boolean().optional().default(false).describe("Paint only what is selected");
 /** More than this, and the picture is a better answer. */
 const MAX_CHANGED_AREA = 64 * 64;
@@ -19,7 +19,7 @@ async function changedPixels(dispatcher, { changes, bounds, fullRefreshRequired,
 }
 export function registerShapeTools(server, dispatcher, stateTracker) {
     // 1. draw_line
-    server.tool("draw_line", "Draws a pixel art line from (x1, y1) to (x2, y2) using Bresenham's algorithm in a single undo transaction.", {
+    server.tool("draw_line", "Draws a pixel art line from (x1, y1) to (x2, y2) using Bresenham's algorithm, as one undo step.", {
         x1: z.number().int().describe("Start X coordinate"),
         y1: z.number().int().describe("Start Y coordinate"),
         x2: z.number().int().describe("End X coordinate"),
@@ -41,7 +41,7 @@ export function registerShapeTools(server, dispatcher, stateTracker) {
         }
     });
     // 2. draw_rectangle
-    server.tool("draw_rectangle", "Draws a rectangle (outline or filled) on the canvas in a single undo transaction.", {
+    server.tool("draw_rectangle", "Draws a rectangle, outline or filled, as one undo step.", {
         x: z.number().int().describe("Top-left X"),
         y: z.number().int().describe("Top-left Y"),
         width: z.number().int().positive().describe("Width in pixels"),
@@ -63,7 +63,7 @@ export function registerShapeTools(server, dispatcher, stateTracker) {
         }
     });
     // 3. draw_ellipse
-    server.tool("draw_ellipse", "Draws an ellipse within a bounding box in a single undo transaction: filled, or an outline of one pixel without gaps.", {
+    server.tool("draw_ellipse", "Draws an ellipse inside a box, as one undo step: filled, or an outline of one pixel without gaps.", {
         x: z.number().int().describe("Bounding box top-left X"),
         y: z.number().int().describe("Bounding box top-left Y"),
         width: z.number().int().positive().describe("Bounding box width"),
@@ -85,7 +85,7 @@ export function registerShapeTools(server, dispatcher, stateTracker) {
         }
     });
     // 4. flood_fill
-    server.tool("flood_fill", "Fills a contiguous area of matching pixels starting from (x, y) with color in a single undo transaction.", {
+    server.tool("flood_fill", "Fills the area of like pixels around (x, y), as one undo step.", {
         x: z.number().int().describe("Seed point X"),
         y: z.number().int().describe("Seed point Y"),
         color: hexColor().describe("New fill color (hex)"),
@@ -105,7 +105,7 @@ export function registerShapeTools(server, dispatcher, stateTracker) {
         }
     });
     // 5. replace_color
-    server.tool("replace_color", "Replaces all occurrences of fromColor with toColor across the cel or sprite in a single undo transaction.", {
+    server.tool("replace_color", "Replaces fromColor with toColor in the cel or the sprite, as one undo step.", {
         fromColor: hexColor().describe("Source color to replace (hex)"),
         toColor: hexColor().describe("Replacement color (hex)"),
         tolerance: z.number().int().min(0).max(255).optional().default(0).describe(TOLERANCE),

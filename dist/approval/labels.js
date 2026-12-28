@@ -9,6 +9,35 @@ export const RULE_LABELS = {
     anomalous_cel_position_jump: "camada que pula", contact_point_displacement: "contato que sai do lugar", rigid_region_instability: "peça rígida que muda",
     part_color_change: "peça que muda de cor", body_jitter: "corpo que treme", body_gap: "buraco no corpo", blended_frame: "quadro misturado com o vizinho", facing_flip: "figura virada para o outro lado", symmetry_drift: "lados diferentes",
 };
+const ASPECT_LABELS = { contact: "encontro das partes", light: "luz", volume: "volume", anatomy: "anatomia", coherence: "coerência" };
+export const aspectForPeople = (aspect) => ASPECT_LABELS[aspect] ?? aspect;
+/** What the person reads about the review that the AI made of its own art, one line for each thing. */
+export function selfReviewForPeople({ frames, reviewed, toFix, takenBack, doubtsSetAside }) {
+    if (reviewed === 0)
+        return ["A IA não revisou esta arte por aspecto (encontro das partes, luz, volume, anatomia, coerência)."];
+    const which = (points) => [...new Set(points.map(({ aspect }) => aspectForPeople(aspect)))].join(", ");
+    const nothing = toFix.length + takenBack.length + doubtsSetAside.length === 0;
+    return [
+        `A IA revisou por aspecto ${reviewed} de ${frames} ${frames === 1 ? "quadro" : "quadros"}${toFix.length ? ` e diz que ainda falta corrigir: ${which(toFix)}` : nothing ? " e não achou mais o que corrigir" : ""}. É a opinião dela.`,
+        ...(takenBack.length ? [`A IA disse que faltava corrigir e depois que está certo, sem mudar o desenho: ${which(takenBack)}.`] : []),
+        ...(doubtsSetAside.length ? [`O programa ficou em dúvida, e a IA respondeu que está certo ou é de propósito: ${which(doubtsSetAside)}.`] : []),
+    ];
+}
+/** The same, for the points that a person accepts by approving. What the agent waved away is short, and one line for each aspect. */
+export function reviewPointsForPeople({ toFix, takenBack, doubtsSetAside }) {
+    const waved = new Map();
+    for (const { frame, aspect } of [...doubtsSetAside, ...takenBack]) {
+        const has = (points) => points.some((point) => point.frame === frame && point.aspect === aspect);
+        const say = !has(takenBack) ? "em dúvida, e a IA disse que está certo" : `${has(doubtsSetAside) ? "em dúvida, e " : ""}a IA disse para corrigir e depois que está certo, sem mudar o desenho`;
+        const group = waved.get(`${aspect} ${say}`) ?? { aspect, frames: new Set(), say };
+        group.frames.add(frame);
+        waved.set(`${aspect} ${say}`, group);
+    }
+    return [
+        ...toFix.map(({ frame, aspect, seen }) => ({ from: "agent", text: `${aspectForPeople(aspect)}, quadro ${frame}: ${seen}`.slice(0, 200) })),
+        ...[...waved.values()].map(({ aspect, frames, say }) => ({ from: "program", text: `${named(aspectForPeople(aspect), listNumbers([...frames].sort((left, right) => left - right)))} ${say}` })),
+    ];
+}
 /** A rule that this version does not have, such as one in an old file, keeps its own name. */
 const labelOf = (rule) => RULE_LABELS[rule] ?? rule;
 const named = (label, frames) => `${label} (${/^\d+$/.test(frames) ? "quadro" : "quadros"} ${frames})`;

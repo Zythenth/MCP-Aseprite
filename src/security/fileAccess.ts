@@ -318,7 +318,7 @@ export function validateSaveAsPath(
   projectRoot?: string
 ): string {
   if (!filePath || typeof filePath !== "string") {
-    throw new Error("Target file path is required.");
+    throw new Error("File is required.");
   }
 
   const effectivePath = allowRelative
@@ -326,7 +326,7 @@ export function validateSaveAsPath(
     : filePath;
 
   if (!path.isAbsolute(effectivePath)) {
-    throw new Error(`Target file path must be an absolute path: '${filePath}'`);
+    throw new Error(`File must be an absolute path: '${filePath}'`);
   }
 
   const ext = path.extname(effectivePath).toLowerCase();

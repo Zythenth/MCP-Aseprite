@@ -68,7 +68,7 @@ export function applyLegacyRegionFallback(res, region) {
 }
 /** The bridge gives the shortest format that it has, and here it becomes shorter. */
 const asked = (format) => (format === "rows" ? "compact" : format);
-const FORMAT = "rows: where each color is, as set_pixels takes it, without the transparent ones. A very mixed picture comes as a legend and a grid";
+const FORMAT = "rows: where each color is, as set_pixels takes it. A very mixed picture comes as a legend and a grid";
 const regionSchema = z.object({
     x: z.number().int().min(0), y: z.number().int().min(0), width: z.number().int().positive(), height: z.number().int().positive(),
 });

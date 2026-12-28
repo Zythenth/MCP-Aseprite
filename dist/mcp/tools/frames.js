@@ -25,7 +25,7 @@ export function registerFrameTools(server, dispatcher, stateTracker) {
         }
     });
     // create_frame
-    server.tool("create_frame", "Creates a new blank animation frame after the specified frame or at the end.", {
+    server.tool("create_frame", "Creates a blank frame after another one, or at the end.", {
         afterFrame: z.number().int().positive().optional().describe("Insert after this frame number (defaults to end)"),
         duration: frameDuration().optional().default(100),
         returnPreview: z.boolean().optional().default(false),
@@ -52,9 +52,9 @@ export function registerFrameTools(server, dispatcher, stateTracker) {
         }
     });
     // delete_frame
-    server.tool("delete_frame", "Deletes an animation frame from every layer, locked layers included. Requires confirm: true.", {
+    server.tool("delete_frame", "Deletes a frame from every layer, locked layers included.", {
         frameNumber: z.number().int().positive().describe("Frame number to delete (1-indexed)"),
-        confirm: z.boolean().describe("Explicit confirmation to delete (must be true)"),
+        confirm: z.boolean().describe("Must be true"),
         returnPreview: z.boolean().optional().default(false),
     }, async (params) => {
         if (!params.confirm)
@@ -82,7 +82,7 @@ export function registerFrameTools(server, dispatcher, stateTracker) {
         }
     });
     // create_tag
-    server.tool("create_tag", "Creates an animation tag for a range of frames (e.g. 'walk', 'idle').", {
+    server.tool("create_tag", "Creates a tag, such as 'walk', for a range of frames.", {
         name: z.string().describe("Tag name e.g. 'idle', 'run'"),
         fromFrame: z.number().int().positive().describe("Start frame number"),
         toFrame: z.number().int().positive().describe("End frame number"),
@@ -122,7 +122,7 @@ export function registerFrameTools(server, dispatcher, stateTracker) {
             return bridgeToolError(error);
         }
     });
-    server.tool("set_frame_durations", "Sets how long frames last, as one step: a list in durations, or one durationMs for all of fromFrame to toFrame. The tool to prefer for one frame too.", {
+    server.tool("set_frame_durations", "Sets how long frames last, as one step: a list in durations, or one durationMs from fromFrame to toFrame. Also for one frame.", {
         durations: z.array(z.object({
             frameNumber: z.number().int().positive(),
             durationMs: frameDuration(),

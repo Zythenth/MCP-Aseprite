@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { agentText, plainText, type ApprovalWindow, type PersonAnswer, type Review, type WindowState } from "../approval/approvalWindow.js";
-import { deviationsForPeople, warningForPeople } from "../approval/labels.js";
+import { deviationsForPeople, selfReviewForPeople, warningForPeople } from "../approval/labels.js";
 import { listNumbers } from "../image/numberRuns.js";
 import type { ImageBuffer } from "../image/png.js";
 import { resolveAnimationPlayback } from "../mcp/animationSelection.js";
@@ -143,8 +143,9 @@ export function reviewVersion(library: ArtLibrary, item: ItemEntry, entry: Versi
     title: item.trial ? "Decisão da biblioteca: peça de teste" : "Decisão da biblioteca",
     facts: [
       cut(`Peça ${named(item.assetId)} v${entry.version}: ${card.frames.width}x${card.frames.height}, ${count} ${count === 1 ? "quadro" : "quadros"}, ${measured.colors ?? "?"} cores. Assunto ${named(describeSubject(card.subject))}`),
-      cut(warnings.length ? `Avisos do programa: ${warnings.join("; ")}` : "O programa não apontou nada."),
+      ...(warnings.length ? [cut(`Avisos do programa: ${warnings.join("; ")}`)] : card.selfReview?.doubts ? [] : ["O programa não apontou nada."]),
       ...(deviations.length ? [cut(`Fora do perfil do projeto: ${deviations.join("; ")}`)] : []),
+      ...(card.selfReview ? selfReviewForPeople(card.selfReview).map((line) => cut(line)) : []),
       ...(card.markers ? [cut(markersForPeople(card.markers))] : []),
       ...(card.basedOn !== (item.current?.version ?? null) ? [`A base mudou: esta versão partiu ${card.basedOn === null ? "do zero" : `da v${card.basedOn}`}, e ${item.current ? `a v${item.current.version} está em vigor` : "ela não está mais em vigor"}.`] : []),
     ],

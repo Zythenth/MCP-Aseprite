@@ -59,7 +59,7 @@ export function registerPaintCycleTools(server: McpServer, dispatcher: CommandDi
       resultId: z.string().max(64).optional().describe("After an intervention: the number written under its picture"),
       evaluation: z.string().max(1000).optional().describe("After an intervention: what its picture shows, and what is right or wrong in it"),
       decision: z.enum(["continue", "correct"]).optional().describe("After an intervention: go on, or fix it next. To take it back, use undo_intervention"),
-      also: z.array(z.enum(["silhouette", "difference"])).max(2).optional().describe("More pictures: only the shape, in black; what changed since your last look, over the rest faded"),
+      also: z.array(z.enum(["silhouette", "difference"])).max(2).optional().describe("More pictures: only the shape, in black; what changed since your last look"),
     },
     async ({ also = [], ...params }) => {
       try {
@@ -122,7 +122,7 @@ export function registerPaintCycleTools(server: McpServer, dispatcher: CommandDi
 
   server.tool(
     "get_painting_log",
-    "Lists the interventions in this sprite since it was opened: what each one was for, the observation that authorized it, what changed, and how its result was evaluated.",
+    "Lists the interventions in this sprite since it was opened: what each was for, what it changed and how it was evaluated.",
     { limit: z.number().int().min(1).max(500).optional().default(50) },
     async (params) => {
       try {

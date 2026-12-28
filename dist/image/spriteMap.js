@@ -136,7 +136,7 @@ export function looksEmissive(color) {
     return color.lab.l >= 88 || color.lab.l >= 60 && color.chroma >= 45;
 }
 /** Finds the dark line drawn around the figure, or null when the art has no outline. */
-export function findOutline(map, rim = map.rim()) {
+export function findOutline(map, rim = map.rim(), thin = 0.75) {
     if (rim.length < 8)
         return null;
     const counts = new Map();
@@ -165,6 +165,6 @@ export function findOutline(map, rim = map.rim()) {
         if (onRim.has(index) || other(1, 0) && other(-1, 0) || other(0, 1) && other(0, -1))
             line++;
     }
-    return line / inkColor.count >= 0.75 ? { ink, coverage } : null;
+    return line / inkColor.count >= thin ? { ink, coverage } : null;
 }
 //# sourceMappingURL=spriteMap.js.map

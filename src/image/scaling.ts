@@ -1,3 +1,4 @@
+import type { ImageBuffer } from "./png.js";
 // src/image/scaling.ts
 import { InvalidDimensionError, BufferSizeMismatchError } from "./png.js";
 
@@ -135,4 +136,25 @@ export function resizeNearestNeighbor(
     width: targetWidth,
     height: targetHeight,
   };
+}
+
+/** Averages the pixels that share one place, so that a large image stays readable when small. Never enlarges. */
+export function shrink(image: ImageBuffer, side: number): ImageBuffer {
+  const ratio = Math.max(image.width, image.height) / side;
+  if (ratio <= 1) return image;
+  const width = Math.max(1, Math.round(image.width / ratio)), height = Math.max(1, Math.round(image.height / ratio));
+  const data = new Uint8Array(width * height * 4);
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    const left = Math.floor(x * image.width / width), right = Math.max(left + 1, Math.floor((x + 1) * image.width / width));
+    const top = Math.floor(y * image.height / height), bottom = Math.max(top + 1, Math.floor((y + 1) * image.height / height));
+    const sum = [0, 0, 0, 0];
+    for (let row = top; row < bottom; row++) for (let column = left; column < right; column++) {
+      const from = (row * image.width + column) * 4, alpha = image.data[from + 3];
+      for (let channel = 0; channel < 3; channel++) sum[channel] += image.data[from + channel] * alpha;
+      sum[3] += alpha;
+    }
+    if (sum[3] === 0) continue;
+    data.set([sum[0] / sum[3], sum[1] / sum[3], sum[2] / sum[3], sum[3] / ((right - left) * (bottom - top))].map(Math.round), (y * width + x) * 4);
+  }
+  return { width, height, data };
 }

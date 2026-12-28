@@ -67,7 +67,7 @@ describe("library tools", () => {
 
   it("has no parameter that decides, in any tool", async () => {
     const { tools } = await harness.client.listTools();
-    expect(tools.filter((tool) => tool.name.startsWith("library_")).map((tool) => tool.name).sort()).toEqual(["library_add_reference", "library_expect", "library_progress", "library_propose_standard", "library_query", "library_repair", "library_request_decision", "library_submit", "library_take_next", "library_verify"]);
+    expect(tools.filter((tool) => tool.name.startsWith("library_")).map((tool) => tool.name).sort()).toEqual(["library_add_reference", "library_expect", "library_progress", "library_propose_standard", "library_query", "library_record_feedback", "library_repair", "library_request_decision", "library_submit", "library_take_next", "library_verify"]);
     const names = (schema: any): string[] => schema && typeof schema === "object"
       ? [...Object.keys(schema.properties ?? {}), ...(schema.enum ?? []).map(String), ...Object.values(schema).flatMap(names)] : [];
     // library_progress only reads, and its field chooses what to list.

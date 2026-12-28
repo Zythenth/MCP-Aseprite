@@ -6,6 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { decodePngBufferSync, encodeRgbaToPngBuffer, type ImageBuffer } from "../../src/image/png.js";
 import { COURIER_LEGEND, courier, sentry, SENTRY_STRIDE, sentryWalk } from "../visual/figures/tuning.js";
 import { chipped, usedColors } from "../visual/support/mishaps.js";
+import { buildReviewTuning } from "../visual/review/tuning.js";
 import { hasRealEditor, RealEditor, REPO, sleep } from "./harness/editor.js";
 
 describe.skipIf(!hasRealEditor)("visual analysis of art drawn in the real editor", () => {
@@ -131,4 +132,43 @@ describe.skipIf(!hasRealEditor)("visual analysis of art drawn in the real editor
     expect(json).toMatchObject({ documentId, workflow: { hasActiveWorkflow: true, matchesActiveWorkflow: true, workflowName: "walk" } });
     expect((await editor.ok("get_animation_workflow", {}, client)).active, "the other sprite has no work").toBe(false);
   }, 120_000);
+
+  it("reviews finished art aspect by aspect, and holds what was meant against what is drawn", async () => {
+    const drawings = buildReviewTuning().cases, drawing = (name: string) => drawings.find(({ id }) => id.endsWith(name))!;
+    await load("fire", [drawing("campfire-that-lights-nothing").image]);
+    const before = await editor.history();
+    const aboutLight = async () => (await editor.ok("review_artwork", { lights: [[21, 20]] })).points.find(({ id }: any) => id === "light-1");
+    expect((await aboutLight()).doubt).toContain("painted like what is far from it");
+    expect(await editor.history(), "looking changes nothing").toEqual(before);
+    await load("fire-lit", [drawing("campfire-and-hare").image]);
+    expect(await aboutLight()).not.toHaveProperty("doubt");
+  });
+});
+
+describe.skipIf(!hasRealEditor)("review of art painted in steps", () => {
+  let editor: RealEditor;
+  beforeAll(async () => { editor = await RealEditor.start({ env: { ASEPRITE_PAINTING_STEPS: "300,4096,1600" } }); });
+  afterAll(async () => { await editor?.stop(); });
+
+  it("holds what was meant against what is drawn", async () => {
+    // A pail is painted under a fist, in one step, and nothing holds it.
+    const { image } = buildReviewTuning().cases.find(({ id }) => id.endsWith("pail-without-handle"))!, file = path.join(editor.workspace, "squire.png");
+    const without = { ...image, data: new Uint8Array(image.data) }, pail: Record<string, number[][]> = {};
+    for (let y = 21; y < image.height; y++) for (let x = 19; x < image.width; x++) {
+      const at = (y * image.width + x) * 4;
+      if (without.data[at + 3] === 0) continue;
+      (pail[`#${Buffer.from(without.data.subarray(at, at + 3)).toString("hex")}`] ??= []).push([x, y]);
+      without.data.fill(0, at, at + 4);
+    }
+    fs.writeFileSync(file, encodeRgbaToPngBuffer(without.data, image.width, image.height));
+    await editor.lua(`local sprite = Sprite(${image.width}, ${image.height}) sprite:newCel(sprite.layers[1], 1, Image{ fromFile = ${JSON.stringify(file)} }, Point(0, 0)) app.sprite = sprite return "done"`);
+    const { authorization } = await editor.ok("observe_painting");
+    await editor.ok("paint_intervention", { authorization, intention: "A pail that hangs from the hand", strokes: Object.entries(pail).map(([color, pixels]) => ({ color, pixels })) });
+
+    const before = await editor.history(), { points, reviewId, documentId } = await editor.ok("review_artwork");
+    expect(points[0]).toMatchObject({ id: "contact-1", doubt: expect.stringContaining("only through outline"), youMeant: "A pail that hangs from the hand" });
+    const answers = points.map(({ id }: any, index: number) => ({ point: id, verdict: index ? "right" : "fix", seen: `Point ${id}: a dark line of two pixels between fist and pail.`, ...(index ? {} : { at: [23, 20] }) }));
+    expect(await editor.ok("review_artwork", { reviewId, answers })).toMatchObject({ documentId, toFix: [{ point: "contact-1", at: [23, 20] }] });
+    expect(await editor.history(), "looking changes nothing").toEqual(before);
+  });
 });

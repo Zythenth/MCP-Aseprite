@@ -1,6 +1,6 @@
 import { type ImageBuffer } from "../image/png.js";
 import { type Artwork } from "./artHash.js";
-import { type CandidateCard, type Markers, type DecisionCard, type ReferenceCard, type StandardAnswer, type StandardCard, type Subject } from "./cards.js";
+import { type CandidateCard, type FeedbackCard, type Markers, type DecisionCard, type ReferenceCard, type StandardAnswer, type StandardCard, type Subject } from "./cards.js";
 import { type LibraryConfig } from "./libraryConfig.js";
 import { type StandardEntry } from "./standards.js";
 import { LibraryStorage } from "./storage.js";
@@ -25,6 +25,12 @@ export interface ItemEntry {
     /** The version in force: the last one a person approved. */
     current: VersionEntry | null;
 }
+/** Only what the agent wrote down from the words of a person. Nothing is approved or refused by it. */
+export interface FeedbackEntry {
+    id: string;
+    folder: string;
+    card: FeedbackCard;
+}
 export interface ReferenceEntry {
     id: string;
     folder: string;
@@ -39,6 +45,7 @@ export interface LibraryContents {
     items: ItemEntry[];
     references: ReferenceEntry[];
     standards: StandardEntry[];
+    feedback: FeedbackEntry[];
     problems: LibraryProblem[];
 }
 export interface NewReference {
@@ -70,7 +77,12 @@ export interface NewVersion extends Artwork {
     consulted?: CandidateCard["consulted"];
     measured?: Record<string, unknown>;
     agentOpinion?: string | null;
+    selfReview?: CandidateCard["selfReview"];
 }
+export type NewFeedback = Pick<FeedbackCard, "id" | "target" | "keepMethod" | "points" | "quote" | "saidAt"> & {
+    subject?: Subject;
+    item?: FeedbackCard["item"];
+};
 export type NewStandard = Pick<StandardCard, "id" | "rule" | "source" | "limit" | "replaces"> & {
     subject?: Subject;
 };
@@ -120,6 +132,11 @@ export declare class ArtLibrary {
     }>;
     /** Files a rule or a preference that waits for a person. It is not followed until then. */
     proposeStandard(input: NewStandard): Promise<StandardEntry>;
+    /**
+     * Files what a person said about art or about the way of making it, as the agent heard it. It is a record to look at
+     * before the next drawing: no state changes, and art cannot be called approved here.
+     */
+    addFeedback(input: NewFeedback): Promise<FeedbackEntry>;
     /** Writes what a person answered to a proposed rule. As with decisions, no tool leads here. */
     recordPersonStandard(id: string, choice: {
         answer: StandardAnswer["answer"];
@@ -145,7 +162,7 @@ export declare class ArtLibrary {
         repaired: string[];
     }>;
     /** Summary that depends only on the cards: the same library always gives the same text. */
-    indexText({ items, references, standards }: LibraryContents): string;
+    indexText({ items, references, standards, feedback }: LibraryContents): string;
     findItem({ items }: LibraryContents, assetId: string, trial?: boolean): ItemEntry | null;
     private requireItem;
     private problem;
@@ -154,6 +171,7 @@ export declare class ArtLibrary {
     private card;
     /** Every folder that holds versions, and whether it is a trial one. */
     private itemFolders;
+    private readFeedback;
     private readStandards;
     private versionNumbers;
     private readItem;

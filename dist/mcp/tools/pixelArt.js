@@ -28,12 +28,12 @@ async function pixelsUnder(dispatcher, { over, region, layerName, layerIndex, fr
     };
 }
 export function registerPixelArtTools(server, dispatcher, reviews) {
-    server.tool("lint_pixel_art", "Checks one frame for stray pixels, gaps in the outline, banding, pillow shading, colors almost the same or outside a palette, half-transparent edges and tile seams, with enlarged crops. A 'warning' deserves a look and an 'info' is only a note; nothing is changed.", {
+    server.tool("lint_pixel_art", "Checks a frame for stray pixels, gaps in the outline, banding, pillow shading, colors almost equal or outside a palette, half-transparent edges and tile seams, with enlarged crops. A 'warning' deserves a look, an 'info' is a note.", {
         frameNumber: z.number().int().positive().optional(),
         layerName: layerName().optional(),
-        palette: z.array(hexColor()).min(1).max(256).optional().describe("Colors the art may use. Others are reported. Without it, colors outside a palette are not judged"),
+        palette: z.array(hexColor()).min(1).max(256).optional().describe("Colors the art may use. Others are reported"),
         asTile: z.boolean().optional().default(false).describe("The image repeats side by side, so its seams are checked"),
-        includeEvidence: z.boolean().optional().default(true).describe("Return enlarged crops of up to three problem areas"),
+        includeEvidence: z.boolean().optional().default(true).describe("Up to three enlarged crops"),
         maxFindings: z.number().int().min(1).max(1000).optional().default(200),
     }, async (params) => {
         try {
@@ -64,7 +64,7 @@ export function registerPixelArtTools(server, dispatcher, reviews) {
                             notEvaluated: report.notEvaluated,
                             suppressedCount: waiverResult.suppressed.length,
                             suppressed: waiverResult.suppressed,
-                            disclaimer: "Look at the crops before changing the art; intentional style choices are not errors. A rule under notEvaluated approved nothing.",
+                            disclaimer: "Look at the crops before changing the art; intentional style choices are not errors. A rule under notEvaluated approved nothing. This does not judge where parts meet, light, volume or anatomy: review_artwork does.",
                         }) }],
             };
         }

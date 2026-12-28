@@ -269,13 +269,13 @@ export function validateOpenPath(filePath, roots = getAllowedRoots(), allowRelat
  */
 export function validateSaveAsPath(filePath, overwrite = false, allowedExtensions = ALLOWED_SAVE_EXTENSIONS, roots = getAllowedRoots(), allowRelative = false, projectRoot) {
     if (!filePath || typeof filePath !== "string") {
-        throw new Error("Target file path is required.");
+        throw new Error("File is required.");
     }
     const effectivePath = allowRelative
         ? resolveProjectPath(filePath, roots, projectRoot ?? resolveProjectRoot(undefined, roots))
         : filePath;
     if (!path.isAbsolute(effectivePath)) {
-        throw new Error(`Target file path must be an absolute path: '${filePath}'`);
+        throw new Error(`File must be an absolute path: '${filePath}'`);
     }
     const ext = path.extname(effectivePath).toLowerCase();
     if (!allowedExtensions.includes(ext)) {

@@ -6,6 +6,7 @@ const MAX_CHECKPOINTS = 32;
 const MAX_CHECKPOINT_BYTES = 64 * 1024 * 1024;
 const MAX_WAIVERS = 1000;
 
+import { ArtReviews } from "./artReviews.js";
 import { forgetIdentifiers, isSameLayer, type KnownLayer } from "./knownLayer.js";
 export interface ReviewCheckpoint {
   id: string;
@@ -31,19 +32,21 @@ export interface LintWaiver {
 export class ReviewState {
   private checkpoints = new Map<string, ReviewCheckpoint>();
   private waivers = new Map<string, LintWaiver>();
+  public readonly art = new ArtReviews();
 
   public isEmpty(): boolean {
-    return this.checkpoints.size === 0 && this.waivers.size === 0;
+    return this.checkpoints.size === 0 && this.waivers.size === 0 && this.art.isEmpty();
   }
 
   public snapshot(): unknown {
-    return { checkpoints: this.checkpoints, waivers: this.waivers };
+    return { checkpoints: this.checkpoints, waivers: this.waivers, art: this.art.snapshot() };
   }
 
   public restore(data: any): void {
     if (!(data?.checkpoints instanceof Map) || !(data.waivers instanceof Map)) throw new Error("the review checkpoints are damaged");
     this.checkpoints = data.checkpoints;
     this.waivers = data.waivers;
+    this.art.restore(data.art);
   }
 
   /** The sprite was closed and opened again. */

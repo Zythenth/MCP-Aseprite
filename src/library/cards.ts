@@ -61,6 +61,8 @@ export const markersSchema = z.object({
 }).strict();
 export type Markers = z.infer<typeof markersSchema>;
 
+const seenInReview = { frame: z.number().int().positive(), aspect: z.string().max(40), seen: z.string().max(600) };
+
 /** A frozen version. It says what was submitted and never whether it was approved. */
 export const candidateCardSchema = z.object({
   format: z.literal(LIBRARY_FORMAT),
@@ -86,6 +88,17 @@ export const candidateCardSchema = z.object({
   measured: z.record(z.string(), z.unknown()),
   /** Written by the agent. It is an opinion and never changes the state of the version. */
   agentOpinion: z.object({ author: z.literal("agent"), text: z.string().max(4000) }).strict().nullable(),
+  /** What the agent saw when it looked at its own art aspect by aspect. Also an opinion. Missing in older cards. */
+  selfReview: z.object({
+    frames: z.number().int().min(1), reviewed: z.number().int().min(0),
+    toFix: z.array(z.object(seenInReview).strict()).max(64),
+    /** Said to be fixed and later to be right, with the same pixels. */
+    takenBack: z.array(z.object(seenInReview).strict()).max(64),
+    /** Doubts that the server measured and the agent answered that are right or on purpose. */
+    doubtsSetAside: z.array(z.object({ ...seenInReview, verdict: z.enum(["right", "intended"]) }).strict()).max(64),
+    /** Aspects that the server doubted, whatever the agent answered. */
+    doubts: z.number().int().min(0),
+  }).strict().optional(),
   createdAt: dateSchema,
 }).strict();
 export type CandidateCard = z.infer<typeof candidateCardSchema>;
@@ -152,3 +165,29 @@ export const standardAnswerSchema = z.object({
   signature: z.string().max(1000).nullable(),
 }).strict();
 export type StandardAnswer = z.infer<typeof standardAnswerSchema>;
+
+export const FEEDBACK_ASPECTS = ["contact", "anatomy", "proportion", "silhouette", "light", "shade", "volume", "palette", "outline", "detail", "coherence", "motion", "process", "other"] as const;
+
+/**
+ * What a person said about art, or about the way of painting it, outside of the decision window. The agent wrote it down,
+ * so it proves nothing: `target` keeps a method that pleased apart from art that did not, and art is only approved by a press.
+ */
+export const feedbackCardSchema = z.object({
+  format: z.literal(LIBRARY_FORMAT),
+  kind: z.literal("feedback"),
+  id: nameSchema,
+  target: z.enum(["method", "art"]),
+  /** Whether they want to go on with the way of painting. Art has no such field: it is only approved by a press. */
+  keepMethod: z.boolean().optional(),
+  subject: subjectSchema,
+  item: z.object({ assetId: nameSchema, version: versionSchema.optional() }).strict().optional(),
+  points: z.array(z.object({ aspect: z.enum(FEEDBACK_ASPECTS), text: z.string().min(1).max(300) }).strict()).min(1).max(12),
+  /** Their words, as they were written. */
+  quote: z.string().min(1).max(2000),
+  saidAt: dateSchema,
+  reportedBy: z.literal("agent"),
+  addedAt: dateSchema,
+}).strict().superRefine(({ target, keepMethod }, context) => {
+  if (target === "art" && keepMethod !== undefined) context.addIssue({ code: "custom", path: ["keepMethod"], message: "This is about art, and only the press of a person approves art, in the window that library_request_decision opens." });
+});
+export type FeedbackCard = z.infer<typeof feedbackCardSchema>;

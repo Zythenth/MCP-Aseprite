@@ -1,3 +1,4 @@
+import type { ReviewAspect } from "../image/artReview.js";
 import type { PixelArtRule } from "../image/pixelLint.js";
 import type { ALL_TEMPORAL_RULES } from "../image/temporalAnalysis.js";
 import type { Deviation } from "../project-profile/check.js";
@@ -13,6 +14,39 @@ export const RULE_LABELS: Record<PixelArtRule | (typeof ALL_TEMPORAL_RULES)[numb
   anomalous_cel_position_jump: "camada que pula", contact_point_displacement: "contato que sai do lugar", rigid_region_instability: "peça rígida que muda",
   part_color_change: "peça que muda de cor", body_jitter: "corpo que treme", body_gap: "buraco no corpo", blended_frame: "quadro misturado com o vizinho", facing_flip: "figura virada para o outro lado", symmetry_drift: "lados diferentes",
 };
+
+const ASPECT_LABELS: Record<ReviewAspect, string> = { contact: "encontro das partes", light: "luz", volume: "volume", anatomy: "anatomia", coherence: "coerência" };
+export const aspectForPeople = (aspect: string): string => (ASPECT_LABELS as Record<string, string>)[aspect] ?? aspect;
+
+type ReviewPoints<Point> = Record<"toFix" | "takenBack" | "doubtsSetAside", ReadonlyArray<Point>>;
+
+/** What the person reads about the review that the AI made of its own art, one line for each thing. */
+export function selfReviewForPeople({ frames, reviewed, toFix, takenBack, doubtsSetAside }: { frames: number; reviewed: number } & ReviewPoints<{ aspect: string }>): string[] {
+  if (reviewed === 0) return ["A IA não revisou esta arte por aspecto (encontro das partes, luz, volume, anatomia, coerência)."];
+  const which = (points: ReadonlyArray<{ aspect: string }>): string => [...new Set(points.map(({ aspect }) => aspectForPeople(aspect)))].join(", ");
+  const nothing = toFix.length + takenBack.length + doubtsSetAside.length === 0;
+  return [
+    `A IA revisou por aspecto ${reviewed} de ${frames} ${frames === 1 ? "quadro" : "quadros"}${toFix.length ? ` e diz que ainda falta corrigir: ${which(toFix)}` : nothing ? " e não achou mais o que corrigir" : ""}. É a opinião dela.`,
+    ...(takenBack.length ? [`A IA disse que faltava corrigir e depois que está certo, sem mudar o desenho: ${which(takenBack)}.`] : []),
+    ...(doubtsSetAside.length ? [`O programa ficou em dúvida, e a IA respondeu que está certo ou é de propósito: ${which(doubtsSetAside)}.`] : []),
+  ];
+}
+
+/** The same, for the points that a person accepts by approving. What the agent waved away is short, and one line for each aspect. */
+export function reviewPointsForPeople({ toFix, takenBack, doubtsSetAside }: ReviewPoints<{ frame: number; aspect: string; seen: string }>): Array<{ from: "agent" | "program"; text: string }> {
+  const waved = new Map<string, { aspect: string; frames: Set<number>; say: string }>();
+  for (const { frame, aspect } of [...doubtsSetAside, ...takenBack]) {
+    const has = (points: ReadonlyArray<{ frame: number; aspect: string }>): boolean => points.some((point) => point.frame === frame && point.aspect === aspect);
+    const say = !has(takenBack) ? "em dúvida, e a IA disse que está certo" : `${has(doubtsSetAside) ? "em dúvida, e " : ""}a IA disse para corrigir e depois que está certo, sem mudar o desenho`;
+    const group = waved.get(`${aspect} ${say}`) ?? { aspect, frames: new Set<number>(), say };
+    group.frames.add(frame);
+    waved.set(`${aspect} ${say}`, group);
+  }
+  return [
+    ...toFix.map(({ frame, aspect, seen }) => ({ from: "agent" as const, text: `${aspectForPeople(aspect)}, quadro ${frame}: ${seen}`.slice(0, 200) })),
+    ...[...waved.values()].map(({ aspect, frames, say }) => ({ from: "program" as const, text: `${named(aspectForPeople(aspect), listNumbers([...frames].sort((left, right) => left - right)))} ${say}` })),
+  ];
+}
 
 /** A rule that this version does not have, such as one in an old file, keeps its own name. */
 const labelOf = (rule: string): string => (RULE_LABELS as Record<string, string>)[rule] ?? rule;

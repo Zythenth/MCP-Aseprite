@@ -2,9 +2,9 @@ import fs from "node:fs";
 import path from "node:path";
 import { decodePngBufferSync, encodeRgbaToPngBuffer } from "../image/png.js";
 import { buildFrameSheet, cutFrameSheet, hashArtwork } from "./artHash.js";
-import { candidateCardSchema, decisionCardSchema, referenceCardSchema, standardAnswerSchema, standardCardSchema, markersSchema, } from "./cards.js";
+import { candidateCardSchema, decisionCardSchema, feedbackCardSchema, referenceCardSchema, standardAnswerSchema, standardCardSchema, markersSchema, } from "./cards.js";
 import { describeIssues, LIBRARY_FORMAT, LibraryError, loadLibraryConfig, nameSchema, SUBJECT_FIELDS, } from "./libraryConfig.js";
-import { shrink } from "./contactSheet.js";
+import { shrink } from "../image/scaling.js";
 import { ArtProduction } from "./production.js";
 import { compareWithStandards } from "./standards.js";
 import { cardText, LibraryStorage, sha256, syncClashes } from "./storage.js";
@@ -12,6 +12,7 @@ const CANDIDATE = "candidate.json";
 const DECISION = "decision.json";
 const STANDARD = "standard.json";
 const ANSWER = "answer.json";
+const FEEDBACK = "feedback.json";
 const VERSION_FOLDER = /^v(\d{3,4})$/;
 const MAX_DEPTH = 16;
 const PREVIEW_SIDE = 256;
@@ -56,7 +57,7 @@ export class ArtLibrary {
             if (twin)
                 problems.push({ code: "duplicate_item", path: item.folder, detail: `'${item.assetId}' also exists in ${twin.folder}.` });
         }
-        return { items, references, standards: this.readStandards(problems), problems };
+        return { items, references, standards: this.readStandards(problems), feedback: this.readFeedback(problems), problems };
     }
     /** Compares the files of a version with its card, pixel by pixel. Returns null when everything matches. */
     inspectVersion(entry) {
@@ -181,7 +182,7 @@ export class ArtLibrary {
                 sheet: { file: "sheet.png", sha256: sha256(sheet.png), columns: sheet.columns, rows: sheet.rows },
                 art: { file: `art.${extension}`, sha256: sha256(input.artFile.bytes) }, ...(markers ? { markers } : {}),
                 consulted: input.consulted ?? [], measured: { ...input.measured, ...(standards ? { standards } : {}) },
-                agentOpinion: input.agentOpinion ? { author: "agent", text: input.agentOpinion } : null, createdAt: this.now().toISOString(),
+                agentOpinion: input.agentOpinion ? { author: "agent", text: input.agentOpinion } : null, selfReview: input.selfReview, createdAt: this.now().toISOString(),
             });
             const text = cardText(card);
             const target = `${folder}/versions/${versionFolder(version)}`;
@@ -238,6 +239,28 @@ export class ArtLibrary {
             throw new LibraryError("NAME_TAKEN", `There is already a rule called '${card.id}'.`);
         await this.refreshIndex();
         return { id: card.id, folder, state: "proposed", card, proposalHash: sha256(text), answer: null };
+    }
+    /**
+     * Files what a person said about art or about the way of making it, as the agent heard it. It is a record to look at
+     * before the next drawing: no state changes, and art cannot be called approved here.
+     */
+    async addFeedback(input) {
+        const card = this.parseCard(feedbackCardSchema, {
+            format: LIBRARY_FORMAT, kind: "feedback", ...input, subject: this.checkSubject(input.subject ?? {}), reportedBy: "agent", addedAt: this.now().toISOString(),
+        });
+        if (Date.parse(card.saidAt) > this.now().getTime() + 86_400_000)
+            throw new LibraryError("BAD_CARD", "saidAt is in the future.");
+        const contents = this.scan();
+        if (card.item) {
+            const item = this.findItem(contents, card.item.assetId) ?? this.findItem(contents, card.item.assetId, true);
+            if (!item || card.item.version !== undefined && !item.versions.some(({ version }) => version === card.item.version))
+                throw new LibraryError("NOT_FOUND", `The library has no '${card.item.assetId}'${card.item.version === undefined ? "" : ` version ${card.item.version}`}. Leave 'item' out, or submit the art first.`);
+        }
+        const folder = `${this.config.paths.feedback}/${card.id}`;
+        if (contents.feedback.some((entry) => sameText(entry.id, card.id)) || !await this.storage.createFolder(folder, [{ name: FEEDBACK, bytes: cardText(card) }]))
+            throw new LibraryError("NAME_TAKEN", `There is already feedback called '${card.id}'. What was said does not change: file the new words under another id.`);
+        await this.refreshIndex();
+        return { id: card.id, folder, card };
     }
     /** Writes what a person answered to a proposed rule. As with decisions, no tool leads here. */
     async recordPersonStandard(id, choice) {
@@ -345,7 +368,7 @@ export class ArtLibrary {
         return { checked: { versions: contents.items.reduce((total, item) => total + item.versions.length, 0), references: contents.references.length }, problems, repaired };
     }
     /** Summary that depends only on the cards: the same library always gives the same text. */
-    indexText({ items, references, standards }) {
+    indexText({ items, references, standards, feedback }) {
         return cardText({
             format: LIBRARY_FORMAT, kind: "index", project: this.config.project,
             items: items.map((item) => ({
@@ -353,6 +376,7 @@ export class ArtLibrary {
                 versions: item.versions.map(({ version, state, card, decision }) => ({ version, state, artHash: card?.artHash ?? null, decidedAt: decision?.decidedAt ?? null })),
             })),
             standards: standards.map(({ id, state, card }) => ({ id, state, subject: card.subject, rule: card.rule, limit: card.limit })),
+            ...(feedback.length ? { feedback: feedback.map(({ id, card }) => ({ id, target: card.target, keepMethod: card.keepMethod, subject: card.subject, item: card.item, aspects: [...new Set(card.points.map(({ aspect }) => aspect))] })) } : {}),
             references: references.map(({ id, folder, card }) => ({ id, folder, title: card.title, licenseConfirmed: card.licenseConfirmed, allowedUse: card.allowedUse })),
         });
     }
@@ -407,7 +431,7 @@ export class ArtLibrary {
     /** Every folder that holds versions, and whether it is a trial one. */
     itemFolders(problems) {
         const found = new Map();
-        const { references, standards, trials, production } = this.config.paths;
+        const { references, standards, trials, production, feedback } = this.config.paths;
         const visit = (folder, trial, depth) => {
             let names;
             try {
@@ -425,7 +449,7 @@ export class ArtLibrary {
                 return;
             for (const name of names) {
                 const child = folder ? `${folder}/${name}` : name;
-                if (!trial && [references, standards, trials, production].includes(child))
+                if (!trial && [references, standards, trials, production, feedback].includes(child))
                     continue;
                 visit(child, trial, depth + 1);
             }
@@ -433,6 +457,21 @@ export class ArtLibrary {
         visit("", false, 0);
         visit(trials, true, 0);
         return found;
+    }
+    readFeedback(problems) {
+        return this.storage.folders(this.config.paths.feedback).flatMap((id) => {
+            const folder = `${this.config.paths.feedback}/${id}`;
+            try {
+                const read = this.card(feedbackCardSchema, `${folder}/${FEEDBACK}`);
+                if (read?.value.id === id)
+                    return [{ id, folder, card: read.value }];
+                problems.push({ code: "misplaced_card", path: folder, detail: read ? `The card is about '${read.value.id}'.` : `There is no ${FEEDBACK}.` });
+            }
+            catch (error) {
+                problems.push(this.problem(error, folder));
+            }
+            return [];
+        });
     }
     readStandards(problems) {
         const found = [], replaced = new Set();
@@ -565,7 +604,7 @@ export class ArtLibrary {
         }
     }
     itemFolder(assetId, subject, trial) {
-        const { items, trials, references, standards, production } = this.config.paths;
+        const { items, trials, references, standards, production, feedback } = this.config.paths;
         if (trial)
             return `${trials}/${assetId}`;
         const values = { project: this.config.project, ...subject, assetId };
@@ -575,7 +614,7 @@ export class ArtLibrary {
         const folder = items.replace(/\{([^{}]*)\}/g, (_, field) => values[field]);
         if (folder.split("/").some((part) => !nameSchema.safeParse(part).success))
             throw new LibraryError("BAD_NAME", `'${folder}' has a folder name that is too long or not valid.`);
-        if ([references, standards, trials, production].some((fixed) => `${folder}/`.toLowerCase().startsWith(`${fixed}/`.toLowerCase())))
+        if ([references, standards, trials, production, feedback].some((fixed) => `${folder}/`.toLowerCase().startsWith(`${fixed}/`.toLowerCase())))
             throw new LibraryError("BAD_NAME", `'${folder}' is inside a folder that the library uses for something else.`);
         if (folder.split("/").includes("versions"))
             throw new LibraryError("BAD_NAME", "'versions' cannot be the name of a folder of an item.");

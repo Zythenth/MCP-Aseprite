@@ -55,6 +55,7 @@ ${paintingPolicyText("en")}
 - Do not overwrite an existing document, flatten useful structure, delete layers/frames, resize the canvas, change color mode/profile, or save/export unless requested or clearly required and the consequences and destination are known.
 
 8. FINAL AND EXPORT CHECK
+- Before you call a drawing done, call review_artwork, look at each of its pictures and answer each point. Give in lights what shines in the drawing. Judge what is there, not what you meant: a sleeve that was lit is not yet a sleeve that is lit enough. lint_pixel_art finds dirt, and says nothing of contact, light, volume or anatomy.
 - Inspect zoomed-in for cluster craft, at 1x for readability, and over every expected background when transparency or external AA is involved. For game/UI assets, confirm important states remain distinguishable by value, shape, or pattern as well as hue.
 - Verify silhouette, focal hierarchy, anatomy/perspective, light and material logic, palette and indices, unintended colors/alpha, contour rhythm, texture noise, dimensions, pixel aspect, layers, frames, tags, durations, loop boundary, tile seams, and origin/alignment consistency.
 - Preserve a stable canvas/origin across animation frames unless trimming metadata compensates for it. When preparing a sprite sheet or atlas, confirm frame order/tags, padding, and edge extrusion requirements to prevent texture bleeding. Export losslessly and re-open or inspect the exported result when possible.

@@ -12,5 +12,5 @@ export declare function joinRegions(regions: readonly PixelRegion[]): PixelRegio
  * Enlarges the same area of one or more frames, side by side on a neutral gray.
  * The panels that carry the finding get a colored frame outside the art, so no pixel is covered.
  */
-export declare function composeEvidence(images: readonly ImageBuffer[], region: PixelRegion, markedPanels?: readonly number[]): EvidenceImage;
+export declare function composeEvidence(images: readonly ImageBuffer[], region: PixelRegion, markedPanels?: readonly number[], smallestSide?: number): EvidenceImage;
 //# sourceMappingURL=evidence.d.ts.map

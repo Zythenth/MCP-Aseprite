@@ -19,6 +19,7 @@ import { registerAnimationInspectionTools } from "./tools/animation.js";
 import { registerBatchTools } from "./tools/batch.js";
 import { registerWorkflowTools } from "./tools/workflow.js";
 import { registerPixelArtTools } from "./tools/pixelArt.js";
+import { registerArtReviewTools } from "./tools/artReview.js";
 import { registerReviewTools } from "./tools/review.js";
 import { registerPixelMotionTools } from "./tools/pixelMotion.js";
 import { registerApprovalTools } from "./tools/approval.js";
@@ -82,10 +83,11 @@ export function createMcpServer(dispatcher, stateTracker, options = {}) {
     registerBatchTools(toolsOf("animation"), activeDispatcher, activeStateTracker);
     registerWorkflowTools(toolsOf("animation"), activeDispatcher, activeStateTracker, workflowState, others, approvalState);
     registerPixelMotionTools(toolsOf("animation"), activeDispatcher, activeStateTracker);
-    registerApprovalTools(toolsOf("animation"), activeDispatcher, activeStateTracker, approvalState, workflowState);
+    registerApprovalTools(toolsOf("animation"), activeDispatcher, activeStateTracker, approvalState, workflowState, reviewState);
     registerDirectionalActionTools(toolsOf("animation"), activeDispatcher, activeStateTracker);
     registerPixelArtTools(toolsOf("pixel-art"), activeDispatcher, reviewState);
-    registerLibraryTools(toolsOf("library"), activeDispatcher, new ApprovalWindow(editor, options.approvalWaitMs));
+    registerArtReviewTools(toolsOf("pixel-art"), activeDispatcher, reviewState);
+    registerLibraryTools(toolsOf("library"), activeDispatcher, new ApprovalWindow(editor, options.approvalWaitMs), reviewState);
     registerProjectProfileTools(toolsOf("library"), activeDispatcher);
     registerReviewTools(toolsOf("review"), activeDispatcher, activeStateTracker, reviewState);
     for (const name of TOOL_NAMES) {

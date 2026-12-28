@@ -8,13 +8,15 @@ import { ProjectDelivery } from "../../library/delivery.js";
 import { ArtLibrary } from "../../library/library.js";
 import { ArtProduction, countProduction, PRODUCTION_STATES } from "../../library/production.js";
 import { LibraryError, loadLibraryConfig, nameSchema, resolveLibraryRoot } from "../../library/libraryConfig.js";
-import { limitSchema } from "../../library/cards.js";
+import { FEEDBACK_ASPECTS, limitSchema } from "../../library/cards.js";
 import { LibraryQuery } from "../../library/query.js";
 import { getAllowedRoots, isPathWithinRoots, resolveProjectRoot, validateReferencePath } from "../../security/fileAccess.js";
 import { checkAgainstProfile, describeDeviation } from "../../project-profile/check.js";
 import { loadProfile } from "../../project-profile/profile.js";
 import { readPositions, writePositions } from "../../export/anchors.js";
 import { checkSprite } from "../projectProfile.js";
+import { summarizeReviews } from "../artReviews.js";
+import { hashPixels } from "../../image/pixelHash.js";
 import { bridgeToolError } from "./common.js";
 const MAX_REFERENCE_BYTES = 32 * 1024 * 1024;
 const MAX_REFERENCE_PIXELS = 16_777_216;
@@ -98,7 +100,7 @@ async function decodeReference(dispatcher, file, bytes, extension) {
     }
 }
 /** The folder of the library comes from ASEPRITE_LIBRARY_ROOT. Without it, these tools are not offered. */
-export function registerLibraryTools(server, dispatcher, window, configuredRoot = process.env.ASEPRITE_LIBRARY_ROOT) {
+export function registerLibraryTools(server, dispatcher, window, reviews, configuredRoot = process.env.ASEPRITE_LIBRARY_ROOT) {
     if (!configuredRoot?.trim())
         return;
     let opened = null;
@@ -186,11 +188,15 @@ export function registerLibraryTools(server, dispatcher, window, configuredRoot 
             const capture = await captureActiveSprite(dispatcher, library.root);
             const outsideProfile = profile && await checkSprite(dispatcher, profile, { inspection: capture.inspection, frames: capture.frames, anchors: capture.anchors, events, assetId, subject: about });
             const measured = { ...await measureCapture(capture), ...(outsideProfile ? { outsideProfile: outsideProfile.map(({ rule, message, frames, count }) => ({ rule, message, ...(frames ? { frames } : {}), ...(count ? { count } : {}) })) } : {}) };
+            const selfReview = reviews && summarizeReviews(reviews.art, capture.frames.map(hashPixels));
             const { version, card } = await library.submit({
+                selfReview: selfReview && { ...selfReview, toFix: selfReview.toFix.slice(0, 64), takenBack: selfReview.takenBack.slice(0, 64), doubtsSetAside: selfReview.doubtsSetAside.slice(0, 64) },
                 assetId, subject: about, trial, consulted, measured, markers: { anchors: capture.anchors.map(({ name, positions }) => ({ name, positions: writePositions(positions) })), events }, agentOpinion: opinion ?? null,
                 frames: capture.frames, durationsMs: capture.durationsMs, tags: capture.tags, artFile: { extension: ".aseprite", bytes: capture.document },
             });
-            return answer({ pictures: [], body: { success: true, assetId, version, state: "candidate", basedOn: card.basedOn, trial, artHash: card.artHash, measured: card.measured, next: "A person decides, in the window that library_request_decision opens. Until then this version is not approved and is not an example to follow." } });
+            return answer({ pictures: [], body: { success: true, assetId, version, state: "candidate", basedOn: card.basedOn, trial, artHash: card.artHash, measured: card.measured,
+                    ...(selfReview && selfReview.reviewed < selfReview.frames ? { notReviewed: `You did not look at ${selfReview.frames - selfReview.reviewed} of ${selfReview.frames} frame(s) aspect by aspect with review_artwork. The person sees that.` } : {}),
+                    ...(selfReview?.toFix.length ? { stillToFix: selfReview.toFix.length } : {}), next: "A person decides, in the window that library_request_decision opens. Until then this version is not approved and is not an example to follow." } });
         }
         catch (error) {
             return failure(error);
@@ -208,6 +214,24 @@ export function registerLibraryTools(server, dispatcher, window, configuredRoot 
         try {
             const { state, card } = await open().proposeStandard({ id, rule, limit, replaces, subject: about, source: { kind: sourceKind, text: source } });
             return answer({ pictures: [], body: { success: true, id, state, about: card.subject, next: "A person confirms or refuses it, in the window that library_request_decision opens. Until then it is not in force." } });
+        }
+        catch (error) {
+            return failure(error);
+        }
+    });
+    server.tool("library_record_feedback", "Files what the person said about finished art, or about the way of painting it, so that it is seen before the next drawing. Keep the two apart: pleasing work in progress is not approved art. It approves and refuses nothing, and a rule for the future goes to library_propose_standard.", {
+        id: nameSchema.describe("Short name for it"),
+        target: z.enum(["method", "art"]).describe("The way of painting, or the finished art"),
+        keepMethod: z.boolean().optional().describe("Only for a method: whether they want to go on this way"),
+        points: z.array(z.object({ aspect: z.enum(FEEDBACK_ASPECTS).describe("What it is about"), text: z.string().min(1).max(300).describe("In general words, useful for other drawings too") }).strict()).min(1).max(12).describe("What to keep or to do better"),
+        quote: z.string().min(1).max(2000).describe("Their own words"),
+        saidAt: z.string().datetime().describe("When they said it, as 2026-01-31T12:00:00Z"),
+        item: z.object({ assetId: nameSchema, version: z.number().int().positive().optional().describe("The one that they saw") }).strict().optional().describe("The art in the library that it is about"),
+        ...subject,
+    }, async ({ id, target, keepMethod, points, quote, saidAt, item, ...about }) => {
+        try {
+            const { card } = await open().addFeedback({ id, target, keepMethod, points, quote, saidAt, item, subject: about });
+            return answer({ pictures: [], body: { success: true, id: card.id, target: card.target, about: card.subject, next: "library_query shows it before drawings of this subject. The state of the art did not change." } });
         }
         catch (error) {
             return failure(error);

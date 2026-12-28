@@ -20,14 +20,14 @@ Observar -> analisar -> editar -> inspecionar novamente -> corrigir
 - **Inspeção visual rica**: previews em PNG com escala nearest-neighbor, réguas de coordenadas e grades customizáveis.
 - **Leitura precisa de pixels**: formatos hexadecimal (`#RRGGBBAA`), RGBA, indexado e compacto otimizado para economia de tokens.
 - **Edição em lote e Undo atômico**: operações em lote agrupadas em uma única entrada de histórico de Undo.
-- **156 ferramentas MCP tipadas**: pixels, formas, referências locais, arquivos, camadas/grupos, frames/tags, cels, slices, seleções, tilesets/tilemaps, preview animado, revisão visual, análise de pixel art, tween, smear, aprovação humana, pintura ao vivo, ações direcionais e exportação para engines.
+- **158 ferramentas MCP tipadas**: pixels, formas, referências locais, arquivos, camadas/grupos, frames/tags, cels, slices, seleções, tilesets/tilemaps, preview animado, revisão visual, análise de pixel art, tween, smear, aprovação humana, pintura ao vivo, ações direcionais e exportação para engines.
 - **Estrutura nativa do Aseprite**: cels vinculados, grupos aninhados, pivôs/nine-patch, blend modes, merge/flatten e exportação avançada por tag, intervalo e camada.
 - **Cada mudança no sprite certo**: toda resposta diz de qual sprite aberto ela fala (`documentId`) e em qual versão (`revision`). Se você troca de aba, fecha o arquivo ou pinta algo no meio do caminho, a ferramenta seguinte é recusada sem alterar nada, até o agente olhar de novo. Clicar em outra camada ou em outro frame não atrapalha: a pintura continua onde o agente viu, e a resposta diz a camada e o frame.
 - **Ciclo visual incremental**: preview opcional após mutações, filmstrip, onion skin, comparação exata entre frames, checkpoints e histórico de alterações por revisão.
 - **Qualidade de pixel art**: lint heurístico, CIEDE2000, análise de paleta, rampas com hue shift e dithering Bayer determinístico.
 - **Segurança de arquivos**: contenção estrita de caminhos (`ASEPRITE_ALLOWED_PATHS`), política no-clobber por padrão (`overwrite: true` explícito) e validação de arquivo esperado no salvamento.
 - **Bridge autenticado e versionado**: só conversam entre si os programas do mesmo usuário, com prova mútua de um token criado na instalação; compatibilidade de protocolo verificada.
-- **Superfície configurável**: 50 ferramentas por padrão, conjuntos para o resto e modo somente leitura.
+- **Superfície configurável**: 51 ferramentas por padrão, conjuntos para o resto e modo somente leitura.
 - **Mock Bridge em memória**: possibilita testes de integração rápidos e headless sem necessidade de abrir a interface do Aseprite.
 - **Transporte padrão stdio**: mensagens de protocolo MCP isoladas em `stdout` e registros de diagnóstico em `stderr`.
 - **Conexão persistente compartilhada**: um daemon local invisível mantém o único socket do Aseprite, enquanto todas as instâncias stdio entram como pares autenticados e podem abrir ou encerrar sem derrubar a conexão do editor.
@@ -212,15 +212,15 @@ A lista de ferramentas ocupa espaço em toda conversa, e alguns clientes têm um
 
 | `ASEPRITE_TOOLSETS` | O que o cliente recebe | Tamanho |
 |---|---|---|
-| ausente ou `standard` | 50 ferramentas para desenhar, animar, conferir, salvar e exportar | cerca de 40 mil caracteres |
-| `standard,tiles,slices` | as 50 e os conjuntos de tiles e slices completos | conforme a soma |
-| `standard,frames,cels,animation` | as 50 e tudo de animação, inclusive ações direcionais, intermediários e revisão | conforme a soma |
-| `standard,editing` | as 50 e a pintura ao vivo por etapas | conforme a soma |
-| `all` | 145, sem biblioteca e perfil configurados | cerca de 160 mil caracteres |
-| `all`, com biblioteca e perfil | as 156 | cerca de 175 mil caracteres |
+| ausente ou `standard` | 51 ferramentas para desenhar, animar, conferir, salvar e exportar | cerca de 40 mil caracteres |
+| `standard,tiles,slices` | as 51 e os conjuntos de tiles e slices completos | conforme a soma |
+| `standard,frames,cels,animation` | as 51 e tudo de animação, inclusive ações direcionais, intermediários e revisão | conforme a soma |
+| `standard,editing` | as 51 e a pintura ao vivo por etapas | conforme a soma |
+| `all` | 146, sem biblioteca e perfil configurados | cerca de 160 mil caracteres |
+| `all`, com biblioteca e perfil | as 158 | cerca de 180 mil caracteres |
 
 - Os conjuntos são `standard`, `visual`, `editing`, `files`, `shapes`, `layers`, `frames`, `palette`, `cels`, `slices`, `selection`, `tiles`, `animation`, `pixel-art`, `review` e `library`, em qualquer combinação. `aseprite_status` e `get_operation` vêm sempre.
-- Com `ASEPRITE_LIBRARY_ROOT` ou `ASEPRITE_PROJECT_PROFILE` configurado, `standard` traz também as ferramentas mais usadas da biblioteca e do perfil. Com os dois são mais seis, e a lista vai a cerca de 50 mil caracteres. A lista de peças e a manutenção vêm com `library`.
+- Com `ASEPRITE_LIBRARY_ROOT` ou `ASEPRITE_PROJECT_PROFILE` configurado, `standard` traz também as ferramentas mais usadas da biblioteca e do perfil. Com os dois são mais sete, e a lista vai a cerca de 54 mil caracteres. A lista de peças e a manutenção vêm com `library`.
 - Sem `standard`, só os conjuntos pedidos, completos.
 - A lista padrão mostra menos detalhes de cada parâmetro. As ferramentas são as mesmas, e o servidor confere tudo.
 - As instruções que o agente recebe só citam as ferramentas que ele tem. Se ele pedir uma desligada, a resposta diz qual conjunto ligar.
@@ -364,7 +364,7 @@ No Windows via PowerShell:
 
 ## Resumo das Ferramentas MCP
 
-O conjunto completo contém **156 ferramentas únicas**. O cliente recebe 50 delas, a não ser que você peça mais em [`ASEPRITE_TOOLSETS`](#conjuntos-de-ferramentas).
+O conjunto completo contém **158 ferramentas únicas**. O cliente recebe 51 delas, a não ser que você peça mais em [`ASEPRITE_TOOLSETS`](#conjuntos-de-ferramentas).
 
 ### Convenções dos parâmetros
 
@@ -432,7 +432,10 @@ Para cada cor, `linha:colunas`. O exemplo pinta com a primeira cor as colunas 4 
 
 ### Pixel art, checkpoints e waivers
 
-- `lint_pixel_art`: encontra pixels soltos, falha no contorno, banding, pillow shading, cores quase iguais ou fora de uma paleta (`palette`), borda meio transparente e emenda de tile (`asTile`). Devolve recortes ampliados do que cada aviso aponta. `warning` pede uma olhada, `info` é só observação, e `notEvaluated` diz o que não foi avaliado. Nada é corrigido sozinho.
+- `lint_pixel_art`: encontra pixels soltos, falha no contorno, banding, pillow shading, cores quase iguais ou fora de uma paleta (`palette`), borda meio transparente e emenda de tile (`asTile`). Devolve recortes ampliados do que cada aviso aponta. `warning` pede uma olhada, `info` é só observação, e `notEvaluated` diz o que não foi avaliado. Nada é corrigido sozinho. Ele não julga encontro de partes, luz, volume nem anatomia.
+- `review_artwork`: revisão da arte pronta, um aspecto de cada vez: encontro das partes, luz, volume, anatomia e coerência. Cada um vem com a imagem própria (recorte de perto, desenho sem cor, só a silhueta, espelhado), o que foi medido, o que o agente disse que faria ali e uma pergunta. O agente chama de novo com uma resposta para cada ponto: certo, corrigir ou de propósito. Quem aprova lê o que ele ainda corrigiria, o que ele disse para corrigir e depois chamou de certo sem mudar o desenho, e as dúvidas medidas que ele deixou como estão.
+  - O servidor mede e põe em dúvida (`doubt`) três coisas: partes que só se encontram por contorno ou por um vão, luz declarada em `lights` que não muda nada à volta, e parte grande sem sombra ou iluminada do lado contrário. Força da luz, anatomia, desenho das sombras e coerência não são medidas: ficam para o olhar do agente e o seu.
+  - A revisão vale para os pixels olhados e é a opinião do agente. Nunca aprova. O que ele diz que ainda falta corrigir aparece na janela em que você decide, e a janela da biblioteca diz também quando a revisão não foi feita.
 - `analyze_palette`, `find_perceptual_palette_color`, `generate_palette_ramp`, `apply_ordered_dither`. A rampa sempre contém a cor pedida e aceita uma paleta fechada em `palette`. O pontilhado fica na silhueta, ou só sobre uma cor, conforme `over`.
 - `create_review_checkpoint`, `list_review_checkpoints`, `compare_review_checkpoint`, `delete_review_checkpoint`.
 - `add_lint_waiver`, `list_lint_waivers`, `delete_lint_waiver`. Checkpoints e waivers pertencem ao sprite ativo.
@@ -449,6 +452,7 @@ Só com [`ASEPRITE_LIBRARY_ROOT`](#5-biblioteca-de-arte-aseprite_library_root).
 - `library_add_reference`: arquiva uma imagem de fora com origem e licença. Ela entra como licença não confirmada, só para consulta, e nunca vira arte aprovada. Só uma pessoa confirma a licença, na ficha.
 - `library_submit`: congela o sprite ativo como versão nova, que espera a decisão de uma pessoa. As âncoras do sprite e os eventos de `events` vão junto e aparecem na janela da decisão. Guarda separado o que o servidor mediu e o que o agente opina. Não aprova nada.
 - `library_propose_standard`: arquiva uma regra ou preferência, com a fonte e, se der, um limite que o servidor confere. Só vale depois que uma pessoa confirma. A consulta mostra as regras em vigor e, separado, o que a arte aprovada tem em comum, que nunca vira regra sozinho.
+- `library_record_feedback`: guarda o que uma pessoa disse, com as palavras dela, e mostra na consulta antes do próximo desenho. Separa o que é sobre a maneira de pintar (`method`) do que é sobre a arte pronta (`art`), porque gostar do processo não aprova o resultado. É um relato do agente: não aprova, não recusa e não muda o estado de nenhuma peça.
 - `library_request_decision`: abre no Aseprite a fila do que espera uma pessoa, uma entidade depois da outra. Mostra a versão nova em movimento, a que está em vigor ao lado, o que o programa mediu e, separado, o que o agente opina. Recusar e pedir mudanças exigem motivo e comentário, que aparecem na próxima consulta. A aprovada vai para o lugar oficial e substitui a anterior, que fica no histórico. Regras propostas são confirmadas na mesma janela.
 - `library_expect`, `library_take_next` e `library_progress`: para uma lista longa de peças. A primeira arquiva o que o projeto precisa, a segunda entrega a próxima peça e marca quem pegou, e a terceira conta quantas são esperadas, em andamento, submetidas, devolvidas, aprovadas ou deixadas de lado. O estado sai dos arquivos: depois de uma queda, o mesmo `worker` recebe de volta a peça que tinha na mão, e dois agentes nunca recebem a mesma. Peça parada há mais de 24 horas volta para a fila.
 - `library_verify` compara cada arquivo com a ficha e não muda nada. `library_repair` refaz o índice e as cópias oficiais que faltam, e nunca escreve por cima de cópia editada por alguém.

@@ -45,7 +45,7 @@ const TOOLS_BY_CLASS: Record<ToolClass, readonly string[]> = {
     "save_sprite", "save_sprite_as", "save_project", "export_png", "export_sprite_sheet", "export_animation",
     "export_engine_assets", "batch_export_sprites",
     "library_repair", "library_add_reference", "library_submit", "library_propose_standard", "library_request_decision",
-    "library_expect", "library_take_next",
+    "library_expect", "library_take_next", "library_record_feedback",
   ],
   /** Changes only what is selected in the editor. */
   context: [
@@ -68,7 +68,7 @@ const TOOLS_BY_CLASS: Record<ToolClass, readonly string[]> = {
     "record_reference_analysis", "record_animation_plan", "mark_key_pose", "review_key_poses", "record_self_review",
     "submit_animation_qa", "resolve_animation_finding", "validate_animation_completion", "reset_animation_workflow",
     "request_human_approval", "list_human_approvals", "plan_directional_animation", "analyze_directional_animation",
-    "assess_directional_mirroring", "lint_pixel_art", "analyze_palette", "find_perceptual_palette_color",
+    "assess_directional_mirroring", "lint_pixel_art", "review_artwork", "analyze_palette", "find_perceptual_palette_color",
     "generate_palette_ramp", "create_review_checkpoint", "list_review_checkpoints", "compare_review_checkpoint",
     "delete_review_checkpoint", "add_lint_waiver", "list_lint_waivers", "delete_lint_waiver",
     "library_verify", "library_query", "library_progress", "check_project_profile",
@@ -98,7 +98,7 @@ export const STANDARD_TOOLS: ReadonlySet<string> = new Set([
   "flood_fill", "replace_color", "undo", "redo", "resize_canvas", "set_selection", "clear_selection",
   "list_layer_tree", "create_layer", "delete_layer", "set_layer_visibility",
   "create_frame", "duplicate_frame", "delete_frame", "select_frame", "set_frame_durations", "create_tag",
-  "copy_cel", "unlink_cel", "get_palette", "set_palette_color", "lint_pixel_art",
+  "copy_cel", "unlink_cel", "get_palette", "set_palette_color", "lint_pixel_art", "review_artwork",
   "inspect_animation", "render_animation_preview", "compare_frames",
   "export_png", "export_animation", "find_reference_images", "load_reference_image",
   "analyze_animation_temporal", "request_human_approval",
@@ -106,7 +106,7 @@ export const STANDARD_TOOLS: ReadonlySet<string> = new Set([
 
 /** They exist only when the user configures a library or a project profile, and then come with the standard ones. */
 export const STANDARD_PROJECT_TOOLS: ReadonlySet<string> = new Set([
-  "library_query", "library_add_reference", "library_submit", "library_propose_standard", "library_request_decision", "check_project_profile",
+  "library_query", "library_add_reference", "library_submit", "library_propose_standard", "library_record_feedback", "library_request_decision", "check_project_profile",
 ]);
 
 /** What may lose something that undo does not bring back at once, or that somebody else made. */
@@ -133,7 +133,7 @@ export function isReadOnlyTool(name: string): boolean {
 const CHOOSES_DOCUMENT: ReadonlySet<string> = new Set(["new_sprite", "open_sprite", "select_document", "batch_export_sprites"]);
 
 /** These write in the art library and have nothing to do with the open sprite. */
-const ABOUT_NO_SPRITE: ReadonlySet<string> = new Set(["library_repair", "library_add_reference", "library_propose_standard", "library_request_decision", "library_expect", "library_take_next"]);
+const ABOUT_NO_SPRITE: ReadonlySet<string> = new Set(["library_repair", "library_add_reference", "library_propose_standard", "library_request_decision", "library_expect", "library_take_next", "library_record_feedback"]);
 
 /** Whether a tool leaves the open sprite alone, although it writes something. */
 export const isAboutNoSprite = (name: string): boolean => ABOUT_NO_SPRITE.has(name);

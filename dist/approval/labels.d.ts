@@ -2,6 +2,24 @@ import type { PixelArtRule } from "../image/pixelLint.js";
 import type { ALL_TEMPORAL_RULES } from "../image/temporalAnalysis.js";
 /** What the person reads about each rule of the analyses. */
 export declare const RULE_LABELS: Record<PixelArtRule | (typeof ALL_TEMPORAL_RULES)[number], string>;
+export declare const aspectForPeople: (aspect: string) => string;
+type ReviewPoints<Point> = Record<"toFix" | "takenBack" | "doubtsSetAside", ReadonlyArray<Point>>;
+/** What the person reads about the review that the AI made of its own art, one line for each thing. */
+export declare function selfReviewForPeople({ frames, reviewed, toFix, takenBack, doubtsSetAside }: {
+    frames: number;
+    reviewed: number;
+} & ReviewPoints<{
+    aspect: string;
+}>): string[];
+/** The same, for the points that a person accepts by approving. What the agent waved away is short, and one line for each aspect. */
+export declare function reviewPointsForPeople({ toFix, takenBack, doubtsSetAside }: ReviewPoints<{
+    frame: number;
+    aspect: string;
+    seen: string;
+}>): Array<{
+    from: "agent" | "program";
+    text: string;
+}>;
 export declare const warningForPeople: (rule: string, frames: string) => string;
 export declare function deviationsForPeople(deviations: ReadonlyArray<{
     rule: string;
@@ -18,4 +36,5 @@ export declare const TEXT_WIDTH = 480;
 export declare const roughWidth: (text: string) => number;
 /** Something that a person has to read whole, in one line. */
 export declare function pointText(text: string): string;
+export {};
 //# sourceMappingURL=labels.d.ts.map

@@ -12,7 +12,7 @@ export function registerPaletteTools(
   // get_palette
   server.tool(
     "get_palette",
-    "Retrieves all colors in the active sprite's color palette with index, RGBA, and HEX values.",
+    "Returns the colors of the palette, with their index.",
     {},
     async () => {
       try {
