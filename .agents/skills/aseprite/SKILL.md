@@ -5,7 +5,7 @@ description: Cria, edita, anima, revisa, salva e exporta pixel art no Aseprite u
 
 # Aseprite via MCP
 
-Use exclusivamente ferramentas cujo nome começa com `aseprite/` para observar ou modificar o Aseprite.
+Use exclusivamente as ferramentas do servidor MCP `aseprite` para observar ou modificar o Aseprite. O prefixo do nome muda de um cliente para outro (`aseprite/set_pixels`, `mcp__aseprite__set_pixels`): aqui elas aparecem sem prefixo.
 
 ## Limite de ferramentas
 
@@ -16,15 +16,28 @@ Use exclusivamente ferramentas cujo nome começa com `aseprite/` para observar o
 - Antes de agir, confirme `aseprite_status`. Não continue enquanto `connected` não for `true`.
 - Nunca descubra parâmetros fazendo chamadas de teste a ferramentas mutáveis com chaves inventadas ou valores como `invalidKey`. Consulte o schema exposto; se ainda houver dúvida, pare antes de modificar o sprite.
 
-## Desenho pixel a pixel
+## Ciclo de pintura
 
-- Converta o desenho diretamente em coordenadas explícitas `{x, y, color}`.
-- Use `set_pixels` ou operações `set_pixels` dentro de `batch_animation_edits`.
-- Uma lista em lote continua definindo cada pixel individualmente, mas não deve conter a arte completa de um frame novo em uma única operação.
-- Use formas automáticas somente quando o pedido permitir; não substitua uma matriz ou desenho pixel a pixel por elipses ou retângulos.
-- Construa cada frame novo em no mínimo três passes separados: silhueta/contorno, massas de cor/sombra e detalhes/luz. Use operações adicionais quando a complexidade exigir.
-- Após cada passe, obtenha e examine o PNG atualizado com `get_canvas` ou `get_pixel_grid_preview`; não envie o passe seguinte na mesma chamada ou antes dessa inspeção.
-- Faça uma pose por vez: planeje as coordenadas, aplique pixels explícitos em um passe limitado, inspecione visualmente e só então avance. Não pinte todos os frames em um único `batch_animation_edits`.
+<!-- Gerado de src/mcp/paintingPolicy.ts -->
+Observar, planejar uma intervenção, pintar, observar o resultado, avaliar e decidir a próxima.
+
+1. Observar: chame `observe_painting` na camada e no frame em que vai pintar. Ela devolve o sprite como está, de perto a última parte alterada, e uma autorização para uma única intervenção.
+2. Planejar: a partir dessa imagem, escolha uma coisa só, pequena o bastante para ser julgada sozinha, como a nuca ou a sombra debaixo do braço.
+3. Pintar: envie com `paint_intervention`, a autorização e a intenção. Qualquer outra ferramenta de pintura também as aceita. Os limites são os da resposta de `observe_painting`. Cubra uma massa grande com uma forma preenchida ou `flood_fill`, sozinha.
+4. Observar o resultado: olhe a imagem que volta antes de enviar qualquer outra coisa.
+5. Avaliar: a próxima `observe_painting` pede o `resultId` que veio com essa imagem e, em `evaluation`, o que ela mostra. Diga o que está lá, certo ou errado, e não o que se pretendia.
+6. Decidir: seguir ou corrigir, em `decision`. Quando o desenho piorou, use `undo_intervention`.
+
+- Nunca escreva o desenho inteiro antes para depois enviá-lo em partes. Cada intervenção é decidida pela imagem da anterior.
+- A autorização acaba quando qualquer coisa muda no sprite, também quando o usuário desenha. Observe de novo.
+- Ferramentas que fazem frames inteiros só mostram uma proposta enquanto o sprite é pintado em etapas. Pinte a partir dela, uma parte por vez.
+- Uma imagem nova entre intervenções é imposta. Entendê-la é com você, e uma avaliação sua não é aprovação do usuário.
+- Só o usuário muda os limites ou desliga as etapas, na janela da extensão. Não peça isso para ir mais rápido.
+<!-- Fim -->
+
+- Converta o desenho em coordenadas explícitas. Use formas automáticas somente quando o pedido permitir; não substitua um desenho pixel a pixel por elipses ou retângulos.
+- Trabalhe do geral para o detalhe: silhueta e contorno, massas de cor e sombra, detalhes e luz. Cada passe leva quantas intervenções precisar.
+- Faça uma pose por vez, e só avance para o frame seguinte quando a atual se sustentar sozinha.
 
 ## Referências
 
@@ -37,7 +50,6 @@ Use exclusivamente ferramentas cujo nome começa com `aseprite/` para observar o
 
 - Planeje poses-chave, intermediários, timing, spacing, frames, durações e tags antes de finalizar.
 - Traduza verbos de movimento em critérios visuais verificáveis antes de pintar. Em salto ou pulo, inclua decolagem, pelo menos uma pose inteiramente no ar com espaço transparente sob os pés/corpo e aterrissagem; não confunda alongamento preso ao chão com pose aérea. Em idle, só mantenha contato constante quando esse for realmente o movimento solicitado.
-- Use `batch_animation_edits` para mudanças lógicas que devam formar um único Undo.
 - Renderize um preview, execute a análise temporal e faça a autorrevisão antes de salvar.
 - Na revisão final, obtenha um PNG de cada frame com `get_canvas` e uma visão temporal em PNG (filmstrip/spritesheet) com a ferramenta de preview apropriada. Quando o usuário pedir exportação, gere também o spritesheet PNG com `export_sprite_sheet` e confirme o caminho gravado.
 - Trate a escala e as dimensões retornadas por previews como propriedades da mídia de revisão. Elas nunca justificam `resize_canvas`; preserve as dimensões solicitadas do sprite original.
