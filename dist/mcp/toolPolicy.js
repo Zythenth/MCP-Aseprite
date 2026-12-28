@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { contractOf } from "../bridge/contracts/commands.js";
 import { LIVE_PAINTING_STAGES } from "./livePaintingState.js";
-import { showPainted } from "./paintingResult.js";
+import { Questions, showPainted } from "./paintingResult.js";
 import { toolParameters } from "./parameters.js";
 import { isAboutNoSprite, isReadOnlyTool, toolClass, toolHints, toolNeedsDocument } from "./toolClasses.js";
 function failure(code, error, details) {
@@ -32,10 +32,10 @@ function withFields(result, document, warnings, active = null) {
     return { ...result, content: [...content, { type: "text", text: JSON.stringify({ ...about, ...(warnings.length > 0 ? { warnings } : {}) }) }] };
 }
 /** The picture that the next decision is made from goes with every intervention. */
-function withPainting(result, painted) {
+function withPainting(result, painted, ask) {
     if (result?.isError || !Array.isArray(result?.content))
         return result;
-    const { images, about } = showPainted(painted);
+    const { images, about } = showPainted(painted, ask);
     const others = result.content.filter((item) => item.type !== "image");
     return withFields({ ...result, content: [...images, ...others] }, null, [], about);
 }
@@ -82,6 +82,7 @@ function permitParameters(name) {
  * sprite it is for.
  */
 export function createPolicyToolRegistrar(server, { readOnly, offers = () => true }, work, documents) {
+    const questions = new Questions();
     const register = (name, ...rest) => {
         const changesWork = !isReadOnlyTool(name);
         if ((readOnly && changesWork) || !offers(name))
@@ -126,7 +127,7 @@ export function createPolicyToolRegistrar(server, { readOnly, offers = () => tru
                 args = { ...args, documentId: documents.lastDocumentId ?? undefined };
             const previous = documents.lastDocumentId;
             const { result: answered, document, userDrawing, painted } = await documents.run(target, () => handler(args, extra), extra?.signal, permit);
-            const result = withinAnswer(painted && permit ? withPainting(answered, painted) : answered, changesWork);
+            const result = withinAnswer(painted && permit ? withPainting(answered, painted, (image, bounds) => questions.next(document?.id ?? "", image, bounds, permit.pass)) : answered, changesWork);
             if (!result?.isError)
                 guarded?.recordSpriteMutation(name);
             work.save();

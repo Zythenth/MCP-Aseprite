@@ -33,13 +33,13 @@ export declare function buildReviewSheet(image: ImageBuffer, { lights: declared 
     }>;
 }): ReviewSheet;
 /**
- * One question for the evaluation of an intervention, about what was just painted and what it meets, or null when there is
- * nothing in particular to ask. The region holds all that has to be seen for the answer.
+ * What to ask about an intervention, from what was just painted and what it meets, the most particular first. It is empty
+ * when there is nothing to ask. The region holds all that has to be seen for the answer.
  */
-export declare function questionFor(image: ImageBuffer, bounds: PixelRegion, { pass }?: {
+export declare function questionsFor(image: ImageBuffer, bounds: PixelRegion, { pass }?: {
     pass?: string;
-}): {
+}): Array<{
     text: string;
     region?: PixelRegion;
-} | null;
+}>;
 //# sourceMappingURL=artReviewSheet.d.ts.map

@@ -6,7 +6,7 @@ import { LIVE_PAINTING_STAGES } from "./livePaintingState.js";
 import type { Toolset } from "../config.js";
 import type { DocumentSession } from "./documentSession.js";
 import type { DocumentWork } from "./documentWork.js";
-import { showPainted, type PaintedPart } from "./paintingResult.js";
+import { Questions, showPainted, type PaintedPart } from "./paintingResult.js";
 import { toolParameters } from "./parameters.js";
 import { isAboutNoSprite, isReadOnlyTool, toolClass, toolHints, toolNeedsDocument } from "./toolClasses.js";
 
@@ -42,9 +42,9 @@ function withFields(result: any, document: BridgeDocumentRef | null, warnings: s
 }
 
 /** The picture that the next decision is made from goes with every intervention. */
-function withPainting(result: any, painted: PaintedPart): any {
+function withPainting(result: any, painted: PaintedPart, ask: Parameters<typeof showPainted>[1]): any {
   if (result?.isError || !Array.isArray(result?.content)) return result;
-  const { images, about } = showPainted(painted);
+  const { images, about } = showPainted(painted, ask);
   const others = result.content.filter((item: any) => item.type !== "image");
   return withFields({ ...result, content: [...images, ...others] }, null, [], about);
 }
@@ -92,6 +92,7 @@ function permitParameters(name: string): z.ZodRawShape {
  * sprite it is for.
  */
 export function createPolicyToolRegistrar(server: McpServer, { readOnly, offers = () => true }: { readOnly: boolean; offers?: (name: string) => boolean }, work: DocumentWork, documents: DocumentSession): McpServer {
+  const questions = new Questions();
   const register = (name: string, ...rest: any[]): unknown => {
     const changesWork = !isReadOnlyTool(name);
     if ((readOnly && changesWork) || !offers(name)) return undefined;
@@ -129,7 +130,7 @@ export function createPolicyToolRegistrar(server: McpServer, { readOnly, offers 
       if (ownDocument && args.documentId === undefined) args = { ...args, documentId: documents.lastDocumentId ?? undefined };
       const previous = documents.lastDocumentId;
       const { result: answered, document, userDrawing, painted } = await documents.run(target, () => handler(args, extra), extra?.signal, permit);
-      const result = withinAnswer(painted && permit ? withPainting(answered, painted) : answered, changesWork);
+      const result = withinAnswer(painted && permit ? withPainting(answered, painted, (image, bounds) => questions.next(document?.id ?? "", image, bounds, permit.pass)) : answered, changesWork);
       if (!result?.isError) guarded?.recordSpriteMutation(name);
       work.save();
       if (result?.isError) return withFields(result, null, warnings);

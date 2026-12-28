@@ -299,14 +299,14 @@ export declare const feedbackCardSchema: z.ZodObject<{
     points: z.ZodArray<z.ZodObject<{
         aspect: z.ZodEnum<{
             palette: "palette";
-            outline: "outline";
-            silhouette: "silhouette";
             light: "light";
             contact: "contact";
             volume: "volume";
             anatomy: "anatomy";
             coherence: "coherence";
             other: "other";
+            outline: "outline";
+            silhouette: "silhouette";
             proportion: "proportion";
             detail: "detail";
             motion: "motion";

@@ -132,12 +132,13 @@ function withoutRepeats(pictures: ReviewPicture[], points: ReviewPoint[]): Revie
 }
 
 /**
- * One question for the evaluation of an intervention, about what was just painted and what it meets, or null when there is
- * nothing in particular to ask. The region holds all that has to be seen for the answer.
+ * What to ask about an intervention, from what was just painted and what it meets, the most particular first. It is empty
+ * when there is nothing to ask. The region holds all that has to be seen for the answer.
  */
-export function questionFor(image: ImageBuffer, bounds: PixelRegion, { pass }: { pass?: string } = {}): { text: string; region?: PixelRegion } | null {
-  const meeting = reviewArt(image).notes.find(({ aspect, region }) => aspect === "contact" && close(region, bounds));
-  if (meeting) return { text: `${meeting.message} What should hold or cover what, around ${meeting.region.x},${meeting.region.y}?`, region: joinRegions([meeting.region, bounds]) };
-  if (pass === "shadows") return { text: "Does this shade or light fall where the source says, strongest where it is nearest, and does it turn the form instead of drawing lines on it?" };
-  return null;
+export function questionsFor(image: ImageBuffer, bounds: PixelRegion, { pass }: { pass?: string } = {}): Array<{ text: string; region?: PixelRegion }> {
+  const questions: Array<{ text: string; region?: PixelRegion }> = reviewArt(image).notes
+    .filter(({ aspect, region }) => aspect === "contact" && close(region, bounds))
+    .map(({ message, region }) => ({ text: `${message} What should hold or cover what, around ${region.x},${region.y}?`, region: joinRegions([region, bounds]) }));
+  if (pass === "shadows") questions.push({ text: "Does this shade or light fall where the source says, strongest where it is nearest, and does it turn the form instead of drawing lines on it?" });
+  return questions;
 }

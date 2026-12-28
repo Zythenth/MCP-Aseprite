@@ -95,6 +95,30 @@ describe.skipIf(!hasRealEditor)("painting in steps, in the real editor", () => {
     }
   });
 
+  it("asks about a meeting of two parts that looks wrong, once, in the picture where it was painted", async () => {
+    await start();
+    const rows = (color: string, from: number, count: number) => ({ color, pixels: Array.from({ length: 12 * count }, (_, at) => [5 + at % 12, from + Math.floor(at / 12)]) });
+    let { authorization } = await observe();
+    const said: Array<string | undefined> = [];
+    const step = async (strokes: unknown[]) => {
+      const { json, isError } = await paint(authorization, strokes);
+      expect(isError, JSON.stringify(json)).toBe(false);
+      said.push(json.question);
+      ({ authorization } = await observe(evaluated(json)));
+      return json;
+    };
+    for (const [top, color] of [[2, "#4C74B4FF"], [12, "#A93845FF"]] as const) {
+      await step([{ color: "#20182AFF", rectangle: [4, top, 14, 10] }]);
+      for (const from of [top + 1, top + 5]) await step([rows(color, from, 4)]);
+    }
+    const asked = said.filter(Boolean);
+    expect(asked, JSON.stringify(said)).toHaveLength(1);
+    expect(asked[0]).toContain("Answer it in 'evaluation'");
+    // The red one now covers the outline of the other.
+    await step([rows("#A93845FF", 11, 2)]);
+    expect(said.at(-1)).toBeUndefined();
+  });
+
   it("many sent at once, without reading any answer: only one paints", async () => {
     await start();
     const { authorization } = await observe();

@@ -496,7 +496,7 @@ O agente não pinta uma arte inteira de uma vez. Antes de cada intervenção ele
 
 1. `observe_painting` mostra o sprite como está, de perto a última parte alterada, e entrega uma autorização que vale para uma única intervenção.
 2. `paint_intervention` pinta um conjunto pequeno de pixels com uma só intenção e devolve a imagem do resultado, sem autorização nova. As outras ferramentas de pintura também servem, com `authorization` e `intention`.
-3. O próximo `observe_painting` exige o `resultId`, um número escrito só na imagem do resultado, embaixo do desenho, o que se vê nela (`evaluation`) e o que foi decidido (`decision`): seguir ou corrigir. `undo_intervention` desfaz a última.
+3. O próximo `observe_painting` exige o `resultId`, um número escrito só na imagem do resultado, embaixo do desenho, o que se vê nela (`evaluation`) e o que foi decidido (`decision`): seguir ou corrigir. Quando duas partes parecem não se encostar, ou na passada de sombras, a resposta traz também uma pergunta (`question`) sobre aquele lugar, uma vez para cada dúvida. `undo_intervention` desfaz a última.
 
 - As imagens vêm sobre uma cor neutra que o desenho não usa, com a parte alterada ampliada até 16 vezes. Em `also`, `observe_painting` aceita `silhouette`, só a forma, e `difference`, o que mudou desde a última olhada. `get_canvas` tem o mesmo em `look`.
 - A autorização vale para um sprite, uma camada, um frame e uma conversa, e acaba quando qualquer coisa muda no sprite. Várias intervenções enviadas juntas não passam: só uma pinta.
