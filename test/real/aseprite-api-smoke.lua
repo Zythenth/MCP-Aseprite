@@ -262,16 +262,24 @@ os.remove(gifOutput)
 -- The extension starts its daemon with a command line, which each system reads in its own way.
 local here = debug.getinfo(1, "S").source:gsub("^@", ""):gsub("\\", "/"):match("^(.*)/test/real/[^/]+$") or "."
 _G.__ASEPRITE_MCP_LAUNCHER_TEST_MODE = true
-local launcher, files = dofile(here .. "/lua/aseprite-bridge.lua")
+local launcher, access = dofile(here .. "/lua/aseprite-bridge.lua")
 _G.__ASEPRITE_MCP_BRIDGE = nil
 local installed = "\\AppData\\Roaming\\Aseprite\\extensions\\bridge\\daemon.js"
 check(launcher.command("node", "C:\\Users\\Jo\u{e3}o" .. installed, true) == 'start "" /b "node" "%APPDATA%' .. installed:sub(17) .. '" >NUL 2>NUL', "path of a user with an accent")
 check(launcher.command("node", "D:\\Jo\u{e3}o\\daemon.js", true) == nil and launcher.command("node", "D:\\100%\\daemon.js", true) == nil, "paths that Windows would read wrong")
 check(launcher.command("no\"de", "/daemon.js", false) == nil and launcher.command("node", "/a\nb", false) == nil, "characters that end the command line")
 
-local home, plain = "C:\\Users\\Jo\u{e3}o", "C:\\Users\\Jo\xE3o"
-check(files.inCodePage(home .. "\\a.png", plain, home) == plain .. "\\a.png" and files.inCodePage("D:\\A\u{e7}\u{e3}o.gif") == "D:\\A\xE7\xE3o.gif", "names in the code page")
-check(files.inCodePage("D:\\\u{430}.gif") == nil and files.inCodePage("D:\\\xE3.gif") == nil, "names that the code page may not have")
+local function homes(from, config, windows) return table.concat(access.homes(from, config, windows ~= false), "|") end
+local function users(name) return "C:\\Users\\" .. name end
+local inside = "\\AppData\\Roaming\\Aseprite\\"
+check(homes(users"Ana", users"Ana" .. inside) == users"Ana" and homes(users"Ana", "D:\\Aseprite\\") == users"Ana", "folder of a user without accents")
+check(homes(users"Jo\xE3o", users"Jo\u{e3}o" .. inside) == users"Jo\xE3o" .. "|" .. users"Jo\u{e3}o", "folder of a user with an accent")
+check(homes(users"Jo\xE3o", "D:\\Portable" .. inside) == users"Jo\xE3o" .. "|" .. users"Jo\u{e3}o" .. "|D:\\Portable", "folder of a user with the preferences of another place")
+check(homes(users"????", users"\u{418}\u{432}\u{430}\u{43d}" .. inside) == users"????" .. "|" .. users"\u{418}\u{432}\u{430}\u{43d}", "folder of a user in another alphabet")
+check(homes(users"Pawel", users"Pawe\u{142}" .. inside) == users"Pawel" .. "|" .. users"Pawe\u{142}", "folder of a user with a letter that was replaced")
+local temp = users"Ana\\AppData\\Local\\Temp\\Eva"
+check(homes(temp, temp .. inside) == temp, "folder of a user inside of another one")
+check(homes(nil, users"Ana" .. inside) == users"Ana" and homes("", "") == "" and homes("/home/a", "/home/a/.config/aseprite/", false) == "/home/a", "folder of a user that the environment lacks")
 
 local windows = package.config:sub(1, 1) == "\\"
 local folder = app.fs.joinPath(app.fs.tempPath, "ase mcp (x86) & co " .. (windows and "" or "Jo\u{e3}o's $HOME `id` ") .. os.time())

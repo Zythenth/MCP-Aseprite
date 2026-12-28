@@ -37,48 +37,23 @@ local PORT, PORT_FALLBACK = parseEnvPort()
 -- ------------------------------------------------------------------------------
 local access = { nonceCount = 0 }
 
--- ------------------------------------------------------------------------------
--- Names of files. The editor uses UTF-8 everywhere, and on Windows the functions of Lua (io, os) may use the
--- code page of the user instead: a folder such as "Jo\u{e3}o" would not be found. Nothing here changes on other systems.
--- ------------------------------------------------------------------------------
-local files = { windows = package.config:sub(1, 1) == "\\" }
-
--- The folder of the user as the editor writes it, and as the functions of Lua take it.
-function files.homes()
-  local plain = os.getenv(files.windows and "USERPROFILE" or "HOME")
-  local written = files.windows and app.fs.userConfigPath:match("^(.-)[/\\]AppData[/\\]") or nil
-  return plain ~= "" and plain or nil, written
-end
-
--- The same name in the code page of the user, or nil when it cannot be told.
-function files.inCodePage(path, plainHome, writtenHome)
-  if plainHome and writtenHome and path:sub(1, #writtenHome) == writtenHome and not path:find("[\128-\255]", #writtenHome + 1) then
-    return plainHome .. path:sub(#writtenHome + 1)
+-- The folders where the user's own may be, in the order to try. On Windows the environment gives the name in the code
+-- page of the user, and files are opened in UTF-8: "Jo\u{e3}o" would not be found, and a name in another alphabet
+-- comes with other letters. The folder of the preferences comes in UTF-8.
+function access.homes(plain, config, windows)
+  local homes = {}
+  local function add(home)
+    for _, known in ipairs(homes) do if known == home then return end end
+    if home and home ~= "" then homes[#homes + 1] = home end
   end
-  -- The code page of western Europe and Latin America has the first 256 characters in the same places.
-  local bytes = {}
-  if not utf8.len(path) then return nil end
-  for _, code in utf8.codes(path) do
-    if code > 255 or (code > 127 and code < 160) then return nil end
-    bytes[#bytes + 1] = string.char(code)
+  add(plain)
+  if windows then
+    -- Western code pages have the first 256 characters in the same places.
+    if plain and not utf8.len(plain) then add((plain:gsub("[\128-\255]", function(byte) return utf8.char(byte:byte()) end))) end
+    -- The last "AppData": the folder of the user may itself be inside another one.
+    add(config:match("^(.*)[/\\]AppData[/\\]Roaming[/\\]"))
   end
-  return table.concat(bytes)
-end
-
--- The name that io and os take. A file that is there tells which one it is, once for the session.
-function files.plain(path)
-  if not files.windows or not path:find("[\128-\255]") then return path end
-  if files.takesUtf8 == nil then
-    for _, known in ipairs{ path, (debug.getinfo(1, "S").source:gsub("^@", "")), app.fs.joinPath(app.fs.userConfigPath, "aseprite.ini") } do
-      if files.takesUtf8 == nil and known:find("[\128-\255]") and app.fs.isFile(known) then
-        local file = io.open(known, "rb")
-        files.takesUtf8 = file ~= nil
-        if file then file:close() end
-      end
-    end
-  end
-  if files.takesUtf8 ~= false then return path end
-  return files.inCodePage(path, files.homes()) or path
+  return homes
 end
 
 local function parseToken(raw)
@@ -99,13 +74,16 @@ function access.readToken()
     return parseToken(configured), "ASEPRITE_BRIDGE_TOKEN is not valid"
   end
   local separator = package.config:sub(1, 1)
-  local home, written = files.homes()
-  if not home then return nil, "User folder not found" end
+  local windows = separator == "\\"
+  local homes = access.homes(os.getenv(windows and "USERPROFILE" or "HOME"), app.fs.userConfigPath, windows)
+  if #homes == 0 then return nil, "User folder not found" end
   -- Called from a Lua function on purpose: the editor asks for permission in the name of the caller,
   -- and pcall(io.open, ...) would ask again every time, even with full trust in this script.
   local opened, file = pcall(function()
-    local rest = separator .. ".aseprite-mcp" .. separator .. "bridge-token"
-    return io.open(home .. rest, "rb") or (written and written ~= home and io.open(written .. rest, "rb")) or nil
+    for _, home in ipairs(homes) do
+      local found = io.open(home .. separator .. ".aseprite-mcp" .. separator .. "bridge-token", "rb")
+      if found then return found end
+    end
   end)
   if not opened then return nil, "Allow this script to read the access token" end
   if not file then return nil, "Access token not created yet (retrying...)" end
@@ -994,13 +972,13 @@ end
 local function pngBase64Of(save)
   local path = app.fs.joinPath(app.fs.tempPath, string.format("ase_mcp_image_%d_%d.png", os.time(), math.random(1000, 9999)))
   save(path)
-  local file = io.open(files.plain(path), "rb")
+  local file = io.open(path, "rb")
   if not file then error("The temporary picture could not be read.") end
   local size = file:seek("end")
   file:seek("set", 0)
   local bytes = size <= MAX_PICTURE_BYTES and file:read("*all") or nil
   file:close()
-  os.remove(files.plain(path))
+  os.remove(path)
   if not bytes then
     fail("IMAGE_TOO_LARGE", "The picture has " .. size // 1048576 .. " MB even when compressed, and does not fit in an answer. Ask for a part of it, with region.")
   end
@@ -1070,7 +1048,6 @@ local function renderAnimationGif(params)
   -- The editor asks every GIF that a script saves to repeat for ever, whatever its preference says. Without the block
   -- that asks for it, right after the header, a GIF plays once.
   local function playOnce(path)
-    path = files.plain(path)
     local file = io.open(path, "rb")
     if not file then error("The GIF could not be read back.") end
     local data = file:read("a")
@@ -1176,7 +1153,7 @@ local function renderAnimationGif(params)
     -- remain active even while that dialog is awaiting a user decision.
     closePreviewAndRestoreSource()
     if temporary then
-      local file = io.open(files.plain(outputPath), "rb")
+      local file = io.open(outputPath, "rb")
       if not file then error("Failed to read temporary animation GIF.") end
       local sizeBytes = file:seek("end")
       if not sizeBytes or sizeBytes > 10485760 then
@@ -1194,7 +1171,7 @@ local function renderAnimationGif(params)
 
   closePreviewAndRestoreSource()
   state.isExecutingMcp = previousExecutingState
-  if temporary then pcall(function() os.remove(files.plain(outputPath)) end) end
+  if temporary then pcall(function() os.remove(outputPath) end) end
   if not ok then error(resultOrError, 0) end
   return resultOrError
 end
@@ -1743,7 +1720,7 @@ end
 -- Command Contract
 -- ------------------------------------------------------------------------------
 -- BEGIN GENERATED CONTRACT (npm run generate:contract; do not edit by hand)
-local BRIDGE_VERSION, BRIDGE_BUILD = "0.1.0", "fa63a9f0958d"
+local BRIDGE_VERSION, BRIDGE_BUILD = "0.1.0", "a437706376f1"
 local COMMAND_CONTRACT = {
   aseprite_status = { access = "read", readOnly = true, params = { } },
   get_sprite_info = { access = "read", readOnly = true, params = { } },
@@ -3926,7 +3903,6 @@ handlers.list_slices = function(params)
       }
     end)
     state.isExecutingMcp = before
-    path = files.plain(path)
     local file = ok and io.open(path, "r")
     local text = file and file:read("a")
     if file then file:close() end
@@ -5280,7 +5256,7 @@ handlers.mark_sprite_saved = function(params)
     -- Only Sprite:saveAs clears the unsaved mark. The file it writes here is discarded.
     local scratch = app.fs.joinPath(app.fs.tempPath, string.format("ase_mcp_saved_%d_%d.aseprite", os.time(), math.random(1000, 9999)))
     spr:saveAs(scratch)
-    os.remove(files.plain(scratch))
+    os.remove(scratch)
   end
   spr.filename = params.filePath
   return { success = true, filename = spr.filename, isModified = spr.isModified, documentId = document.id, revision = document.revision }
@@ -6503,13 +6479,12 @@ function approvals.readSheet(encoded)
     parts[#parts + 1] = string.char(group >> 16, (group >> 8) & 255, group & 255):sub(1, d and 3 or (c and 2 or 1))
   end
   local path = app.fs.joinPath(app.fs.tempPath, string.format("ase_mcp_review_%d_%d.png", os.time(), math.random(100000, 999999)))
-  local plain = files.plain(path)
-  local file = io.open(plain, "wb")
+  local file = io.open(path, "wb")
   if not file then error("The art could not be prepared for the window.") end
   file:write(table.concat(parts))
   file:close()
   local image = Image{ fromFile = path }
-  os.remove(plain)
+  os.remove(path)
   if not image then error("The art could not be prepared for the window.") end
   return image
 end
@@ -7053,7 +7028,7 @@ function launcher.start()
   return "The MCP server could not be started. Is Node.js installed?"
 end
 
-if rawget(_G, "__ASEPRITE_MCP_LAUNCHER_TEST_MODE") then return launcher, files end
+if rawget(_G, "__ASEPRITE_MCP_LAUNCHER_TEST_MODE") then return launcher, access end
 
 local function stopBridge()
   if documents.painting then pcall(documents.finishPainting) end
