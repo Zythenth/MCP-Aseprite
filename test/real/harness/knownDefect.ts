@@ -12,3 +12,6 @@ export function knownDefect(name: string, symptom: string, run: () => Promise<vo
     if (!(failure instanceof Error) || failure.name !== "AssertionError" || !failure.message.includes(symptom)) throw failure;
   });
 }
+
+knownDefect.skipIf = (skip: boolean): typeof knownDefect =>
+  (skip ? (name: string) => it.skip(`${name} [known defect]`, () => {}) : knownDefect) as typeof knownDefect;

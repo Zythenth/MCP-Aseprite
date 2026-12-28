@@ -36,6 +36,12 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+      - name: Check that the compiled server, the bridge contract and the extension package are up to date
+        if: matrix.os == 'ubuntu-latest' && matrix.node == 22
+        run: |
+          npm run check:generated
+          git status --porcelain -- dist lua
+          test -z "$(git status --porcelain -- dist lua)"
 
   aseprite-real:
     name: Real Aseprite / ${{ matrix.os }}

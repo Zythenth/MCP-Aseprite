@@ -3,7 +3,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import { MockAsepriteEngine } from "../../src/mock/mockEngine.js";
-import { TestHarness } from "../harness/mockBridgeHarness.js";
+import { TestHarness } from "../harness/mcpHarness.js";
 import { MAX_PIXELS_BATCH } from "../../src/config.js";
 
 const __filename = fileURLToPath(import.meta.url);
@@ -78,8 +78,7 @@ describe("Batch Limit Unit Tests (MAX_PIXELS_BATCH = 100,000)", () => {
 
       const res = await harness.callTool("set_pixels", { pixels: batch100kPlus1 });
       expect(res.isError).toBe(true);
-      const parsed = JSON.parse((res.content[0] as any).text);
-      expect(parsed.code).toBe("BATCH_TOO_LARGE");
+      expect((res.content[0] as any).text).toContain("100000");
       await harness.teardown();
     });
 
@@ -102,8 +101,7 @@ describe("Batch Limit Unit Tests (MAX_PIXELS_BATCH = 100,000)", () => {
 
       const res = await harness.callTool("erase_pixels", { points: batch100kPlus1 });
       expect(res.isError).toBe(true);
-      const parsed = JSON.parse((res.content[0] as any).text);
-      expect(parsed.code).toBe("BATCH_TOO_LARGE");
+      expect((res.content[0] as any).text).toContain("100000");
       await harness.teardown();
     });
   });

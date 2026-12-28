@@ -1,0 +1,115 @@
+/**
+ * Contract of every command the Lua bridge accepts. This file is the single source
+ * for names, parameters, access class and results: the server checks requests against
+ * it, `scripts/generate-bridge-contract.mjs` copies it into the bridge, and the contract
+ * tests run the same cases on the real editor and on the simulated one.
+ *
+ * A field is `type` when optional and `type!` when always present. Types: int, number,
+ * string, bool, color, rect, point, array, object, any, `enum:a,b`, and a trailing
+ * `|null` when null is a valid value.
+ */
+/**
+ * - read: never changes the document or the disk.
+ * - context: changes only what is selected in the editor.
+ * - paint / fill / composite: change pixels. See the painting policy.
+ * - structure: changes layers, frames, tags, palette, slices or tilesets.
+ * - history: undo and redo.
+ * - document: creates, opens or resizes the active document.
+ * - file: writes to disk.
+ */
+export type CommandAccess = "read" | "context" | "paint" | "fill" | "composite" | "structure" | "history" | "document" | "file";
+export type FieldMap = Readonly<Record<string, string>>;
+export interface CommandContract {
+    readonly access: CommandAccess;
+    readonly params: FieldMap;
+    readonly result: FieldMap;
+}
+export declare const COMMAND_CONTRACTS: {
+    aseprite_status: CommandContract;
+    get_sprite_info: CommandContract;
+    get_changes_since: CommandContract;
+    new_sprite: CommandContract;
+    open_sprite: CommandContract;
+    resize_canvas: CommandContract;
+    get_canvas: CommandContract;
+    get_pixel_grid: CommandContract;
+    inspect_sprite: CommandContract;
+    set_pixels: CommandContract;
+    set_pixel: CommandContract;
+    erase_pixels: CommandContract;
+    draw_line: CommandContract;
+    draw_rectangle: CommandContract;
+    draw_ellipse: CommandContract;
+    flood_fill: CommandContract;
+    replace_color: CommandContract;
+    batch_animation_edits: CommandContract;
+    undo: CommandContract;
+    redo: CommandContract;
+    get_palette: CommandContract;
+    set_palette_color: CommandContract;
+    find_palette_color: CommandContract;
+    list_layers: CommandContract;
+    list_layer_tree: CommandContract;
+    create_layer: CommandContract;
+    create_group: CommandContract;
+    rename_layer: CommandContract;
+    delete_layer: CommandContract;
+    select_layer: CommandContract;
+    set_layer_visibility: CommandContract;
+    set_layer_opacity: CommandContract;
+    move_layer: CommandContract;
+    move_layer_to_group: CommandContract;
+    ungroup_layer: CommandContract;
+    set_layer_blend_mode: CommandContract;
+    merge_down_layer: CommandContract;
+    flatten_layers: CommandContract;
+    get_cel: CommandContract;
+    create_cel: CommandContract;
+    delete_cel: CommandContract;
+    set_cel_position: CommandContract;
+    set_cel_opacity: CommandContract;
+    link_cel: CommandContract;
+    unlink_cel: CommandContract;
+    copy_cel: CommandContract;
+    move_cel: CommandContract;
+    list_slices: CommandContract;
+    get_slice: CommandContract;
+    create_slice: CommandContract;
+    update_slice: CommandContract;
+    delete_slice: CommandContract;
+    get_selection: CommandContract;
+    set_selection: CommandContract;
+    clear_selection: CommandContract;
+    invert_selection: CommandContract;
+    list_tilesets: CommandContract;
+    create_tileset: CommandContract;
+    delete_tileset: CommandContract;
+    get_tile: CommandContract;
+    set_tile_pixels: CommandContract;
+    create_tilemap_layer: CommandContract;
+    get_tilemap: CommandContract;
+    set_tiles: CommandContract;
+    inspect_animation: CommandContract;
+    list_frames: CommandContract;
+    select_frame: CommandContract;
+    create_frame: CommandContract;
+    duplicate_frame: CommandContract;
+    delete_frame: CommandContract;
+    set_frame_duration: CommandContract;
+    set_frame_durations: CommandContract;
+    move_frame: CommandContract;
+    list_tags: CommandContract;
+    create_tag: CommandContract;
+    update_tag: CommandContract;
+    delete_tag: CommandContract;
+    save_sprite: CommandContract;
+    save_sprite_as: CommandContract;
+    export_png: CommandContract;
+    export_sprite_sheet: CommandContract;
+    render_animation_gif: CommandContract;
+    load_reference_image: CommandContract;
+    show_human_approval: CommandContract;
+};
+export type CommandName = keyof typeof COMMAND_CONTRACTS;
+export declare function contractOf(name: string): CommandContract | undefined;
+//# sourceMappingURL=commands.d.ts.map

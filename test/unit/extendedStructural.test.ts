@@ -16,7 +16,7 @@ describe("Extended structural sprite tools", () => {
     });
     expect(created.revision).toBe(initialRevision + 1);
     expect(created.bounds).toEqual({ x: 2, y: 1, width: 3, height: 2 });
-    expect(created.pngBase64).toBeTypeOf("string");
+    expect(created.preview.rgbaBase64).toBeTypeOf("string");
 
     const moved = engine.executeCommand("set_cel_position", { frameNumber: 2, dx: -1, dy: 2 });
     expect(moved.position).toEqual({ x: 1, y: 3 });
@@ -93,7 +93,7 @@ describe("Extended structural sprite tools", () => {
     const mergeRevision = engine.revision;
     const merged = engine.executeCommand("merge_down_layer", { layerName: "Top", confirm: true, returnPreview: true });
     expect(merged.revision).toBe(mergeRevision + 1);
-    expect(merged.pngBase64).toBeTypeOf("string");
+    expect(merged.preview.rgbaBase64).toBeTypeOf("string");
 
     engine.executeCommand("create_layer", { name: "Again" });
     const flattenRevision = engine.revision;
@@ -126,7 +126,7 @@ describe("Extended structural sprite tools", () => {
       layerName: "Map", tiles: [{ x: 0, y: 0, tileIndex: 1, xFlip: true }], returnPreview: true,
     });
     expect(placed.tilesChanged).toBe(1);
-    expect(placed.pngBase64).toBeTypeOf("string");
+    expect(placed.preview.rgbaBase64).toBeTypeOf("string");
     const map = engine.executeCommand("get_tilemap", { layerName: "Map" });
     expect(map.tiles[0][0]).toEqual({ tileIndex: 1, xFlip: true, yFlip: false, diagonalFlip: false });
     expect(engine.getCompositeBuffer()[1] >>> 0).toBe(0xff0000ff);

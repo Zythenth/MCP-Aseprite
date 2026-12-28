@@ -1,0 +1,243 @@
+/**
+ * Contract of every command the Lua bridge accepts. This file is the single source
+ * for names, parameters, access class and results: the server checks requests against
+ * it, `scripts/generate-bridge-contract.mjs` copies it into the bridge, and the contract
+ * tests run the same cases on the real editor and on the simulated one.
+ *
+ * A field is `type` when optional and `type!` when always present. Types: int, number,
+ * string, bool, color, rect, point, array, object, any, `enum:a,b`, and a trailing
+ * `|null` when null is a valid value.
+ */
+
+/**
+ * - read: never changes the document or the disk.
+ * - context: changes only what is selected in the editor.
+ * - paint / fill / composite: change pixels. See the painting policy.
+ * - structure: changes layers, frames, tags, palette, slices or tilesets.
+ * - history: undo and redo.
+ * - document: creates, opens or resizes the active document.
+ * - file: writes to disk.
+ */
+export type CommandAccess =
+  | "read" | "context" | "paint" | "fill" | "composite" | "structure" | "history" | "document" | "file";
+
+export type FieldMap = Readonly<Record<string, string>>;
+
+export interface CommandContract {
+  readonly access: CommandAccess;
+  readonly params: FieldMap;
+  readonly result: FieldMap;
+}
+
+const command = (access: CommandAccess, params: FieldMap, result: FieldMap): CommandContract => ({ access, params, result });
+
+const layer = { layerName: "string", layerIndex: "int" } as const;
+const frame = { frameNumber: "int" } as const;
+const preview = { returnPreview: "bool" } as const;
+const target = { ...layer, ...frame, ...preview } as const;
+
+/** Every edit answers with these fields. */
+const edited = { success: "bool!", revision: "int!", bounds: "rect!", preview: "object" } as const;
+const maybeEdited = { ...edited, changed: "bool!" } as const;
+const painted = { pixelsModified: "int!", pixelsChanged: "int!", bounds: "rect!", revision: "int!", preview: "object" } as const;
+
+const cels = {
+  sourceLayerName: "string", sourceLayerIndex: "int", sourceFrame: "int!",
+  targetLayerName: "string", targetLayerIndex: "int", targetFrame: "int!",
+  replaceExisting: "bool", ...preview,
+} as const;
+const celTransfer = { ...edited, sourceLayer: "string!", sourceFrame: "int!", targetLayer: "string!", targetFrame: "int!" } as const;
+
+export const COMMAND_CONTRACTS = {
+  // --- Document and status
+  aseprite_status: command("read", {}, {
+    connected: "bool!", hasActiveSprite: "bool!", filename: "string!", width: "int!", height: "int!", colorMode: "string!",
+    layersCount: "int!", framesCount: "int!", activeLayer: "string!", activeFrame: "int!", revision: "int!",
+    bridgeTarget: "string", remoteMode: "bool", healthCheckCount: "int",
+  }),
+  get_sprite_info: command("read", {}, {
+    width: "int!", height: "int!", colorMode: "enum:rgb,grayscale,indexed!", layers: "array!", frames: "array!",
+    activeLayer: "string!", activeFrame: "int!", revision: "int!",
+  }),
+  get_changes_since: command("read", { sinceRevision: "any", sessionId: "string" }, {
+    changed: "bool!", sinceRevision: "any", currentRevision: "int!", sessionId: "string!", resyncRequired: "bool!", gap: "bool!",
+    fullRefreshRequired: "bool", reason: "string", pixelsChanged: "int", bounds: "rect|null", changes: "array",
+  }),
+  new_sprite: command("document", { width: "int", height: "int", colorMode: "enum:rgb,grayscale,indexed", ...preview }, {
+    success: "bool!", width: "int!", height: "int!", colorMode: "string!", revision: "int!", preview: "object",
+  }),
+  open_sprite: command("document", { filePath: "string!" }, { success: "bool!", filename: "string!", revision: "int!" }),
+  resize_canvas: command("document", {
+    width: "int!", height: "int!", anchor: "enum:top_left,center,top_right,bottom_left,bottom_right", ...preview,
+  }, {
+    ...edited, previousWidth: "int!", previousHeight: "int!", width: "int!", height: "int!",
+    oldDimensions: "object!", newDimensions: "object!", anchor: "string!", contentOffset: "point!",
+  }),
+
+  // --- Reading pixels
+  get_canvas: command("read", { frameNumber: "int", frameIndex: "int", layerName: "string" }, {
+    width: "int!", height: "int!", frameNumber: "int!", rgbaBase64: "string!", revision: "int!",
+  }),
+  get_pixel_grid: command("read", { ...layer, frameNumber: "int", frameIndex: "int", format: "enum:hex,rgba,indexed,compact", region: "rect" }, {
+    width: "int!", height: "int!", format: "string!", grid: "array!", palette: "array", indexedSource: "bool!",
+    origin: "point", region: "rect", revision: "int!",
+  }),
+  inspect_sprite: command("read", { ...layer, frameNumber: "int", frameIndex: "int", format: "enum:hex,rgba,indexed,compact", region: "rect" }, {
+    width: "int!", height: "int!", rgbaBase64: "string!", activeLayer: "string!", activeFrame: "int!", pixelGrid: "object!", revision: "int!",
+  }),
+
+  // --- Painting
+  set_pixels: command("paint", { pixels: "array!", ...target }, painted),
+  set_pixel: command("paint", { x: "int!", y: "int!", color: "color!", ...target }, painted),
+  erase_pixels: command("paint", { points: "array!", ...target }, painted),
+  draw_line: command("paint", { x1: "int!", y1: "int!", x2: "int!", y2: "int!", color: "color!", thickness: "int", ...target }, painted),
+  draw_rectangle: command("paint", { x: "int!", y: "int!", width: "int!", height: "int!", color: "color!", filled: "bool", ...target }, painted),
+  draw_ellipse: command("paint", { x: "int!", y: "int!", width: "int!", height: "int!", color: "color!", filled: "bool", ...target }, painted),
+  flood_fill: command("fill", { x: "int!", y: "int!", color: "color!", tolerance: "int", contiguous: "bool", ...target }, painted),
+  replace_color: command("fill", { fromColor: "color!", toColor: "color!", tolerance: "int", ...target }, painted),
+  batch_animation_edits: command("composite", { operations: "array!", ...preview }, {
+    ...maybeEdited, operationsApplied: "int!", framesTouched: "int!", pixelsChanged: "int!",
+  }),
+
+  // --- History
+  undo: command("history", { ...preview }, { ...edited, message: "string!" }),
+  redo: command("history", { ...preview }, { ...edited, message: "string!" }),
+
+  // --- Palette
+  get_palette: command("read", {}, { count: "int!", colors: "array!", revision: "int!" }),
+  set_palette_color: command("structure", { index: "int!", color: "color!", ...preview }, { ...edited, index: "int!", color: "string!" }),
+  find_palette_color: command("read", { color: "color!", findNearest: "bool" }, {
+    success: "bool!", found: "bool!", exact: "bool!", index: "int", hex: "string", distance: "number",
+  }),
+
+  // --- Layers
+  list_layers: command("read", {}, { layers: "array!" }),
+  list_layer_tree: command("read", {}, { success: "bool!", layers: "array!", revision: "int!" }),
+  create_layer: command("structure", { name: "string", parentGroup: "string", ...preview }, { ...edited, name: "string!", parentGroup: "string|null!" }),
+  create_group: command("structure", { name: "string", parentGroup: "string", ...preview }, { ...edited, group: "string!", parentGroup: "string|null!" }),
+  rename_layer: command("structure", { oldName: "string!", newName: "string!", ...preview }, { ...edited, oldName: "string!", newName: "string!" }),
+  delete_layer: command("structure", { name: "string!", confirm: "bool", ...preview }, { ...edited, deleted: "string!" }),
+  select_layer: command("context", { name: "string!" }, { success: "bool!", activeLayer: "string!" }),
+  set_layer_visibility: command("structure", { name: "string!", visible: "bool!", ...preview }, { ...edited, name: "string!", visible: "bool!" }),
+  set_layer_opacity: command("structure", { name: "string!", opacity: "int!", ...preview }, { ...edited, name: "string!", opacity: "int!" }),
+  move_layer: command("structure", { name: "string!", targetIndex: "int!", ...preview }, { ...edited, name: "string!", fromIndex: "int!", targetIndex: "int!" }),
+  move_layer_to_group: command("structure", { name: "string!", parentGroup: "string", targetIndex: "int", ...preview }, {
+    ...maybeEdited, name: "string!", parentGroup: "string|null!", stackIndex: "int",
+  }),
+  ungroup_layer: command("structure", { name: "string!", ...preview }, { ...edited, group: "string!", children: "array!" }),
+  set_layer_blend_mode: command("structure", { ...layer, blendMode: "string!", ...preview }, { ...maybeEdited, name: "string!", blendMode: "string!" }),
+  merge_down_layer: command("structure", { ...layer, confirm: "bool!", ...preview }, { ...edited, mergedLayer: "string!", resultLayer: "string!" }),
+  flatten_layers: command("structure", { confirm: "bool!", ...preview }, { ...maybeEdited, layerCount: "int!", layer: "string" }),
+
+  // --- Cels
+  get_cel: command("read", { ...layer, ...frame }, { success: "bool!", hasCel: "bool!", layer: "string!", frameNumber: "int!", cel: "object", revision: "int!" }),
+  create_cel: command("structure", { ...target, x: "int", y: "int", width: "int", height: "int", color: "color" }, {
+    ...edited, layer: "string!", frameNumber: "int!", position: "point!",
+  }),
+  delete_cel: command("structure", { ...target, confirm: "bool!" }, { ...edited, layer: "string!", frameNumber: "int!" }),
+  set_cel_position: command("structure", { ...target, x: "int", y: "int", dx: "int", dy: "int" }, {
+    ...maybeEdited, layer: "string", frameNumber: "int", position: "point!",
+  }),
+  set_cel_opacity: command("structure", { ...target, opacity: "int!" }, { ...maybeEdited, layer: "string", frameNumber: "int", opacity: "int!" }),
+  link_cel: command("structure", cels, { ...celTransfer, linked: "bool!" }),
+  unlink_cel: command("structure", target, { ...maybeEdited, layer: "string", frameNumber: "int", linked: "bool!" }),
+  copy_cel: command("structure", cels, { ...celTransfer, copied: "bool!" }),
+  move_cel: command("structure", cels, { ...celTransfer, moved: "bool!" }),
+
+  // --- Slices and selection
+  list_slices: command("read", {}, { success: "bool!", slices: "array!", revision: "int!" }),
+  get_slice: command("read", { name: "string!" }, { success: "bool!", slice: "object!", revision: "int!" }),
+  create_slice: command("structure", {
+    name: "string!", bounds: "rect!", center: "rect|null", pivot: "point|null", color: "color", data: "string", ...preview,
+  }, { ...edited, slice: "object!" }),
+  update_slice: command("structure", {
+    name: "string!", newName: "string", bounds: "rect", center: "rect|null", pivot: "point|null", color: "color", data: "string", ...preview,
+  }, { ...edited, slice: "object!" }),
+  delete_slice: command("structure", { name: "string!", confirm: "bool!", ...preview }, { ...edited, deleted: "string!" }),
+  get_selection: command("read", {}, { success: "bool!", isEmpty: "bool!", bounds: "rect|null!", origin: "point!", revision: "int!" }),
+  set_selection: command("context", {
+    x: "int!", y: "int!", width: "int!", height: "int!", operation: "enum:replace,add,subtract,intersect", ...preview,
+  }, { ...edited, isEmpty: "bool!", origin: "point!" }),
+  clear_selection: command("context", { ...preview }, { success: "bool!", changed: "bool!", isEmpty: "bool!", bounds: "rect|null!", origin: "point!", revision: "int!", preview: "object" }),
+  invert_selection: command("context", { ...preview }, { ...edited, changed: "bool!", isEmpty: "bool!", origin: "point!" }),
+
+  // --- Tilesets
+  list_tilesets: command("read", {}, { success: "bool!", tilesets: "array!", revision: "int!" }),
+  create_tileset: command("structure", { name: "string!", tileWidth: "int!", tileHeight: "int!", tileCount: "int", baseIndex: "int", ...preview }, { ...edited, tileset: "object!" }),
+  delete_tileset: command("structure", { tilesetIndex: "int!", confirm: "bool!", ...preview }, { ...edited, deletedTilesetIndex: "int!" }),
+  get_tile: command("read", { tilesetIndex: "int!", tileIndex: "int!" }, {
+    success: "bool!", tilesetIndex: "int!", tileIndex: "int!", width: "int!", height: "int!", color: "string|null!", data: "string!", pngBase64: "string!", revision: "int!",
+  }),
+  set_tile_pixels: command("paint", { tilesetIndex: "int!", tileIndex: "int!", pixels: "array!", ...preview }, {
+    ...maybeEdited, pixelsChanged: "int!", tilesetIndex: "int", tileIndex: "int", pngBase64: "string",
+  }),
+  create_tilemap_layer: command("structure", { name: "string!", tilesetIndex: "int!", frameNumber: "int", parentGroup: "string", ...preview }, {
+    ...edited, name: "string!", tilesetIndex: "int!", frameNumber: "int!",
+  }),
+  get_tilemap: command("read", { ...layer, ...frame }, {
+    success: "bool!", hasCel: "bool!", layer: "string!", frameNumber: "int!", width: "int", height: "int", tileWidth: "int", tileHeight: "int",
+    origin: "point", tiles: "array", revision: "int!",
+  }),
+  set_tiles: command("paint", { ...target, tiles: "array!" }, { ...maybeEdited, tilesChanged: "int!", layer: "string", frameNumber: "int" }),
+
+  // --- Frames and tags
+  inspect_animation: command("read", {}, {
+    success: "bool!", width: "int!", height: "int!", colorMode: "string!", frames: "array!", tags: "array!", layers: "array!",
+    totalLayers: "int!", totalCels: "int!", totalDurationMs: "int!", revision: "int!",
+  }),
+  list_frames: command("read", {}, { frames: "array!" }),
+  select_frame: command("context", { frameNumber: "int!" }, { success: "bool!", activeFrame: "int!" }),
+  create_frame: command("structure", { afterFrame: "int", duration: "int", ...preview }, {
+    ...edited, frameNumber: "int!", createdFrameNumber: "int!", totalFrames: "int!", durationMs: "int!",
+  }),
+  duplicate_frame: command("structure", { frameNumber: "int!", ...preview }, { ...edited, copiedFrom: "int!", newFrameNumber: "int!", totalFrames: "int!" }),
+  delete_frame: command("structure", { frameNumber: "int!", confirm: "bool", ...preview }, { ...edited, deletedFrame: "int!" }),
+  set_frame_duration: command("structure", { frameNumber: "int!", durationMs: "int!", ...preview }, { ...edited, frameNumber: "int!", durationMs: "int!" }),
+  set_frame_durations: command("structure", { durations: "array", fromFrame: "int", toFrame: "int", durationMs: "int", ...preview }, {
+    ...edited, updatedFrames: "int!", durations: "array!",
+  }),
+  move_frame: command("structure", { fromFrame: "int!", toFrame: "int!", ...preview }, {
+    success: "bool!", moved: "bool!", fromFrame: "int!", toFrame: "int!", totalFrames: "int", bounds: "rect", revision: "int!", preview: "object",
+  }),
+  list_tags: command("read", {}, { tags: "array!" }),
+  create_tag: command("structure", {
+    name: "string", fromFrame: "int!", toFrame: "int!", color: "color", direction: "enum:forward,reverse,pingpong,pingpong_reverse", repeats: "int", ...preview,
+  }, { ...edited, tag: "string!", repeats: "int!" }),
+  update_tag: command("structure", {
+    name: "string!", newName: "string", fromFrame: "int", toFrame: "int", color: "color",
+    direction: "enum:forward,reverse,pingpong,pingpong_reverse", repeats: "int", ...preview,
+  }, { success: "bool!", changed: "bool!", tag: "string!", fromFrame: "int!", toFrame: "int!", repeats: "int!", bounds: "rect", revision: "int!", preview: "object" }),
+  delete_tag: command("structure", { name: "string!", confirm: "bool!", ...preview }, { ...edited, tag: "string!", deleted: "bool!", metadata: "object!" }),
+
+  // --- Files and dialogs
+  save_sprite: command("file", { expectedFilePath: "string!" }, { success: "bool!", filename: "string!", message: "string!" }),
+  save_sprite_as: command("file", { filePath: "string!", overwrite: "bool" }, { success: "bool!", filename: "string!", message: "string!" }),
+  export_png: command("file", { outputPath: "string!", frameNumber: "int", scale: "int", overwrite: "bool" }, {
+    success: "bool!", outputPath: "string!", frameNumber: "int!", scale: "int!", width: "int!", height: "int!",
+  }),
+  export_sprite_sheet: command("file", {
+    outputPath: "string!", frameNumbers: "array", tagName: "string", fromFrame: "int", toFrame: "int", layerNames: "array",
+    layout: "enum:horizontal,vertical,grid", columns: "int", spacing: "int", scale: "int", overwrite: "bool",
+  }, {
+    success: "bool!", outputPath: "string!", frameNumbers: "array!", tagName: "string", layerNames: "array", layout: "string!",
+    columns: "int!", rows: "int!", scale: "int!", spacing: "int!", width: "int!", height: "int!",
+  }),
+  render_animation_gif: command("file", {
+    frameNumbers: "array!", tagName: "string", scale: "int", loop: "bool", outputPath: "string", overwrite: "bool",
+  }, {
+    success: "bool!", outputPath: "string", frameNumbers: "array!", durationsMs: "array!", totalDurationMs: "int!", width: "int!", height: "int!",
+    scale: "int!", loop: "bool!", gifBase64: "string", sizeBytes: "int",
+  }),
+  load_reference_image: command("read", { filePath: "string!" }, { success: "bool!", width: "int!", height: "int!", colorMode: "string!", pngBase64: "string!" }),
+  show_human_approval: command("read", { title: "string", summary: "string", frameNumber: "int" }, {
+    decision: "enum:approved,changes_requested,rejected!", feedback: "string!", frameNumber: "int!", previewShown: "bool!", revision: "int!",
+  }),
+} satisfies Record<string, CommandContract>;
+
+export type CommandName = keyof typeof COMMAND_CONTRACTS;
+
+export function contractOf(name: string): CommandContract | undefined {
+  return Object.prototype.hasOwnProperty.call(COMMAND_CONTRACTS, name)
+    ? (COMMAND_CONTRACTS as Record<string, CommandContract>)[name]
+    : undefined;
+}

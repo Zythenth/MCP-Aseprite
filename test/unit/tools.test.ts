@@ -21,11 +21,11 @@ describe("Aseprite Tools & Mock Engine Execution", () => {
     expect(info.revision).toBe(1);
   });
 
-  it("get_canvas returns pngBase64 and dimensions", () => {
+  it("get_canvas returns the pixels and dimensions", () => {
     const canvas = engine.executeCommand("get_canvas", { frameIndex: 1 });
     expect(canvas.width).toBe(32);
     expect(canvas.height).toBe(32);
-    expect(typeof canvas.pngBase64).toBe("string");
+    expect(typeof canvas.rgbaBase64).toBe("string");
     expect(canvas.revision).toBe(1);
   });
 
@@ -50,7 +50,7 @@ describe("Aseprite Tools & Mock Engine Execution", () => {
     const inspect = engine.executeCommand("inspect_sprite", { scale: 1 });
     expect(inspect.width).toBe(32);
     expect(inspect.height).toBe(32);
-    expect(typeof inspect.pngBase64).toBe("string");
+    expect(typeof inspect.rgbaBase64).toBe("string");
     expect(inspect.pixelGrid).toBeDefined();
   });
 
@@ -66,7 +66,7 @@ describe("Aseprite Tools & Mock Engine Execution", () => {
     expect(res.pixelsModified).toBe(4);
     expect(res.bounds).toEqual({ x: 5, y: 5, width: 2, height: 2 });
     expect(res.revision).toBe(2);
-    expect(typeof res.pngBase64).toBe("string");
+    expect(typeof res.preview.rgbaBase64).toBe("string");
 
     // Verify in pixel grid
     const grid = engine.executeCommand("get_pixel_grid", { format: "hex" });
@@ -243,7 +243,7 @@ describe("Aseprite Tools & Mock Engine Execution", () => {
   it("layer tools manage layer hierarchy and properties", () => {
     const created = engine.executeCommand("create_layer", { name: "Lineart" });
     expect(created.success).toBe(true);
-    expect(created.layer.name).toBe("Lineart");
+    expect(created.name).toBe("Lineart");
 
     const layersList = engine.executeCommand("list_layers", {});
     expect(layersList.layers.length).toBe(2);
@@ -284,6 +284,8 @@ describe("Aseprite Tools & Mock Engine Execution", () => {
   describe("Phase 4A: Target Selection, Color Tolerance, and Actual Change Counting", () => {
     it("layerName and layerIndex target the requested layer without changing the active layer", () => {
       engine.executeCommand("create_layer", { name: "Foreground" });
+      expect(engine.executeCommand("aseprite_status", {}).activeLayer).toBe("Foreground");
+      engine.executeCommand("select_layer", { name: "Layer 1" });
       expect(engine.activeLayerIndex).toBe(0);
 
       // Write to Foreground by layerName
@@ -319,7 +321,7 @@ describe("Aseprite Tools & Mock Engine Execution", () => {
 
     it("frameNumber targets a non-active frame without changing active frame", () => {
       engine.executeCommand("create_frame", { duration: 100 });
-      expect(engine.activeFrameNumber).toBe(1);
+      engine.executeCommand("select_frame", { frameNumber: 1 });
 
       const res = engine.executeCommand("set_pixel", {
         frameNumber: 2,
@@ -500,13 +502,13 @@ describe("Aseprite Tools & Mock Engine Execution", () => {
 
       // 1. Create a valid group
       const groupRes = engine.executeCommand("create_group", { name: "Characters" });
-      expect(groupRes.group.isGroup).toBe(true);
-      const groupIdx = groupRes.group.index;
+      expect(groupRes.group).toBe("Characters");
+      const groupIdx = engine.layers.find((layer) => layer.name === "Characters")!.index;
 
       // 2. Success: create_layer with valid parentGroup sets parentIndex
       const layerRes = engine.executeCommand("create_layer", { name: "Hero", parentGroup: "Characters" });
       expect(layerRes.success).toBe(true);
-      expect(layerRes.layer.parentIndex).toBe(groupIdx);
+      expect(layerRes.parentGroup).toBe("Characters");
       const heroLayer = engine.layers.find((l) => l.name === "Hero");
       expect(heroLayer?.parentIndex).toBe(groupIdx);
 
@@ -573,8 +575,8 @@ describe("Aseprite Tools & Mock Engine Execution", () => {
       const frame2Grid = engine.executeCommand("get_pixel_grid", { frameIndex: 2, format: "hex" });
       expect(frame2Grid.grid[4][4]).toBe("#00000000");
 
-      // Active frame adjusted from 2 to 3 because insertion occurred before/at it
-      expect(engine.activeFrameNumber).toBe(3);
+      // The new frame becomes the active one, as in the editor
+      expect(engine.activeFrameNumber).toBe(2);
 
       // Invalid afterFrame values throw before mutation
       const framesCountBefore = engine.frames.length;
@@ -862,14 +864,14 @@ describe("Aseprite Tools & Mock Engine Execution", () => {
 
       // 1. Composite canvas
       const compCanvas = engine.executeCommand("get_canvas", {});
-      expect(compCanvas.pngBase64).toBeDefined();
+      expect(compCanvas.rgbaBase64).toBeDefined();
 
       // 2. Isolated layer canvas
       const overlayCanvas = engine.executeCommand("get_canvas", { layerName: "Overlay" });
-      expect(overlayCanvas.pngBase64).toBeDefined();
+      expect(overlayCanvas.rgbaBase64).toBeDefined();
 
       // Isolated layer rendering differs from composite
-      expect(overlayCanvas.pngBase64).not.toBe(compCanvas.pngBase64);
+      expect(overlayCanvas.rgbaBase64).not.toBe(compCanvas.rgbaBase64);
 
       // Verify ZERO mutation of active state or visibility
       expect(engine.activeLayerIndex).toBe(activeLayerBefore);
@@ -879,8 +881,8 @@ describe("Aseprite Tools & Mock Engine Execution", () => {
       expect(engine.layers[1].isVisible).toBe(layer1VisBefore);
 
       // Decode PNGs with pngjs to verify exact pixels
-      const compPng = PNG.sync.read(Buffer.from(compCanvas.pngBase64, "base64"));
-      const overlayPng = PNG.sync.read(Buffer.from(overlayCanvas.pngBase64, "base64"));
+      const compPng = { data: Buffer.from(compCanvas.rgbaBase64, "base64") };
+      const overlayPng = { data: Buffer.from(overlayCanvas.rgbaBase64, "base64") };
 
       // Composite contains pixel from Layer 1 at (2, 2) [red] and Layer 2 at (5, 5) [green]
       const compIdx22 = (2 * 16 + 2) * 4;
@@ -912,7 +914,7 @@ describe("Aseprite Tools & Mock Engine Execution", () => {
       const revBeforeTranslucent = engine.revision;
       const translucentCanvas = engine.executeCommand("get_canvas", { layerName: "Overlay" });
       expect(engine.revision).toBe(revBeforeTranslucent); // get_canvas does not mutate
-      const translucentPng = PNG.sync.read(Buffer.from(translucentCanvas.pngBase64, "base64"));
+      const translucentPng = { data: Buffer.from(translucentCanvas.rgbaBase64, "base64") };
       expect(translucentPng.data[overlayIdx55 + 3]).toBe(128); // Observable alpha 128
 
       // Restore layer opacity for remaining assertions
@@ -922,7 +924,7 @@ describe("Aseprite Tools & Mock Engine Execution", () => {
       engine.executeCommand("create_frame", { duration: 100 });
       const frameCanvas = engine.executeCommand("get_canvas", { frameIndex: 2 });
       expect(frameCanvas.frameNumber).toBe(2);
-      expect(engine.activeFrameNumber).toBe(activeFrameBefore);
+      expect(engine.executeCommand("get_canvas", {}).frameNumber).toBe(2); // the new frame is the active one
 
       // 4. Error on non-existent layer
       expect(() => {
@@ -1111,10 +1113,10 @@ describe("Aseprite Tools & Mock Engine Execution", () => {
         /Sprite filename mismatch/i
       );
 
-      // Match (engine.filename default is "untitled.aseprite")
-      const res = engine.executeCommand("save_sprite", { expectedFilePath: "untitled.aseprite" });
+      // Match (engine.filename default is "Sprite")
+      const res = engine.executeCommand("save_sprite", { expectedFilePath: "Sprite" });
       expect(res.success).toBe(true);
-      expect(res.filename).toBe("untitled.aseprite");
+      expect(res.filename).toBe("Sprite");
 
       // Match with alternative slash normalization
       engine.filename = "C:\\path\\to\\my_sprite.aseprite";

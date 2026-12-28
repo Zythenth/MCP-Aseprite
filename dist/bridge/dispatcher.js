@@ -6,6 +6,7 @@ import { WebSocket } from "ws";
 import { EventEmitter } from "node:events";
 import { logger } from "../logger.js";
 import { BridgeErrorCode, BridgeError, DEFAULT_COMMAND_TIMEOUT_MS, isBridgeResponseMessage, isBridgeEventMessage, } from "./protocol.js";
+import { checkCommandParams, checkCommandResult } from "./contracts/validate.js";
 import { MAX_BRIDGE_PAYLOAD_BYTES, MAX_PENDING_COMMANDS } from "../config.js";
 export class CommandDispatcher extends EventEmitter {
     activeSocket = null;
@@ -33,6 +34,11 @@ export class CommandDispatcher extends EventEmitter {
     async send(command, params = {}, timeoutMs = DEFAULT_COMMAND_TIMEOUT_MS) {
         if (!this.isConnected()) {
             throw new BridgeError("Aseprite is not connected via WebSocket bridge. Please start the bridge script in Aseprite.", BridgeErrorCode.DISCONNECTED);
+        }
+        const problems = checkCommandParams(command, params);
+        if (problems.length > 0) {
+            this.emit("command_refused", { command, problems });
+            throw new BridgeError(`Invalid parameters for '${command}': ${problems.join("; ")}`, BridgeErrorCode.INVALID_PARAMS, { problems });
         }
         if (this.pending.size >= this.maxPendingCommands) {
             throw new BridgeError(`Maximum pending bridge requests reached (${this.maxPendingCommands})`, BridgeErrorCode.INVALID_PARAMS, { pendingCount: this.pending.size, maxPending: this.maxPendingCommands });
@@ -101,6 +107,11 @@ export class CommandDispatcher extends EventEmitter {
         const elapsed = Date.now() - deferred.sentAt;
         logger.debug(`Command '${deferred.command}' completed in ${elapsed}ms`, { id: msg.id, success: msg.success });
         if (msg.success) {
+            const problems = checkCommandResult(deferred.command, msg.result);
+            if (problems.length > 0) {
+                logger.warn(`Bridge answer for '${deferred.command}' does not match its contract`, { problems });
+                this.emit("contract_violation", { command: deferred.command, problems });
+            }
             deferred.resolve(msg.result);
         }
         else {

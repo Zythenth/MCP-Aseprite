@@ -34,7 +34,8 @@ export function registerEditingTools(
     },
     async (params) => {
       try {
-        const res = await dispatcher.send<any>("set_pixels", params, 15000);
+        const { previewScale, ...command } = params;
+        const res = await dispatcher.send<any>("set_pixels", command, 15000);
         if (typeof res.revision === "number") {
           stateTracker.setRevision(res.revision);
         }
@@ -45,7 +46,7 @@ export function registerEditingTools(
         const returnedPreview = params.returnPreview ? bridgePreviewPngBase64(res) : undefined;
         if (returnedPreview) {
           let previewData = returnedPreview;
-          const scale = params.previewScale ?? 1;
+          const scale = previewScale ?? 1;
           if (scale > 1) {
             const img = decodePngBase64Sync(previewData);
             const scaled = scaleNearestNeighbor(img.data, img.width, img.height, scale);

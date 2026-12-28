@@ -19,8 +19,10 @@
     "start.ps1"
   ],
   "scripts": {
-    "build": "tsc",
+    "build": "tsc && node scripts/prune-dist.mjs",
+    "generate:contract": "node scripts/generate-bridge-contract.mjs",
     "package:extension": "node scripts/package-extension.mjs",
+    "check:generated": "node scripts/generate-bridge-contract.mjs --check && node scripts/package-extension.mjs --check",
     "start": "node dist/index.js",
     "dev": "tsc --watch",
     "test": "vitest run",

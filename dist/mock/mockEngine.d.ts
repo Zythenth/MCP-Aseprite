@@ -109,6 +109,26 @@ export interface MockTransaction {
         frameDurationsBefore: FrameDurationSnapshot[];
         frameDurationsAfter: FrameDurationSnapshot[];
     };
+    structure?: {
+        before: MockDocumentSnapshot;
+        after: MockDocumentSnapshot;
+    };
+}
+/** Everything an undo step may restore, apart from the pixels that pixel deltas already cover. */
+export interface MockDocumentSnapshot {
+    width: number;
+    height: number;
+    layers: MockLayer[];
+    frames: MockFrame[];
+    cels: Map<string, MockCel>;
+    tilemaps: Map<string, MockTilemapCel>;
+    tilesets: MockTileset[];
+    tags: MockAsepriteEngine["tags"];
+    slices: MockSlice[];
+    selectionPixels: Set<number>;
+    palette: Uint32Array;
+    activeLayerIndex: number;
+    activeFrameNumber: number;
 }
 export declare function packRgba(r: number, g: number, b: number, a: number): number;
 export declare function unpackRgba(color: number): {
@@ -150,14 +170,37 @@ export declare class MockAsepriteEngine {
     tilesets: MockTileset[];
     tilemaps: Map<string, MockTilemapCel>;
     mockExistingFiles: Set<string>;
+    private commandDepth;
+    private snapshotBefore;
+    private savedDocuments;
     constructor(width?: number, height?: number);
     reset(width?: number, height?: number): void;
     getOrCreateCel(layerIndex: number, frameNumber: number): MockCel;
     getCelPixel(cel: MockCel, canvasX: number, canvasY: number): number;
     setCelPixel(cel: MockCel, canvasX: number, canvasY: number, color: number): void;
     private getLayerPixel;
+    /** A layer inside a hidden group does not show, even when its own eye is open. */
+    private isShown;
+    private parentOf;
+    private siblingsOf;
+    /**
+     * Puts the layers back in the order the editor lists them (each group followed by its
+     * children) and makes every index the position in that list, as layerIndex means there.
+     */
+    private reindexLayers;
+    /** Moves a layer among its siblings and returns the position it got, from 0. */
+    private placeLayer;
+    private nextLayerIndex;
+    /** Numbers the frames from 1 in their current order and moves the cels along with them. */
+    private reindexFrames;
+    private takeSnapshot;
+    private keepSavedCopy;
+    private restoreSnapshot;
     getCompositeBuffer(frameNumber?: number): Uint32Array;
+    private frameRgbaBase64;
+    private preview;
     exportFramePngBase64(frameNumber?: number, targetLayer?: MockLayer): string;
+    private frameBuffer;
     resolveTargetLayer(params: Record<string, any>, forWriting?: boolean): MockLayer;
     resolveTargetFrame(rawFrame: any): MockFrame;
     resolveAnyLayer(params: Record<string, any>, nameKey?: string, indexKey?: string): MockLayer;
@@ -166,5 +209,6 @@ export declare class MockAsepriteEngine {
     private selectionBounds;
     getStatus(): AsepriteStatusResult;
     executeCommand(command: string, params: Record<string, any>): any;
+    private runCommand;
 }
 //# sourceMappingURL=mockEngine.d.ts.map

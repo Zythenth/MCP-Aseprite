@@ -66,6 +66,20 @@ function uint32(value) {
   return output;
 }
 
+/** Names and checksums of the packaged files. The compressed bytes depend on the zlib of each Node.js. */
+function listArchive(archive) {
+  const listed = [];
+  const count = archive.readUInt16LE(archive.length - 12);
+  let position = archive.readUInt32LE(archive.length - 6);
+  for (let index = 0; index < count; index += 1) {
+    const nameLength = archive.readUInt16LE(position + 28);
+    const name = archive.toString("utf8", position + 46, position + 46 + nameLength);
+    listed.push(`${name} ${archive.readUInt32LE(position + 16)}`);
+    position += 46 + nameLength + archive.readUInt16LE(position + 30) + archive.readUInt16LE(position + 32);
+  }
+  return listed.sort();
+}
+
 async function main() {
   const runtime = await collectDaemonRuntime(path.join(root, "dist", "bridge", "daemon.js"));
   const runtimeFiles = [...runtime.values()];
@@ -107,6 +121,16 @@ async function main() {
     uint32(0x06054b50), uint16(0), uint16(0), uint16(archiveEntries.length), uint16(archiveEntries.length),
     uint32(centralDirectory.length), uint32(offset), uint16(0),
   ]);
+  if (process.argv.includes("--check")) {
+    const packaged = listArchive(await readFile(outputPath));
+    const expected = listArchive(Buffer.concat([...localRecords, centralDirectory, endRecord]));
+    const different = [...expected.filter((item) => !packaged.includes(item)), ...packaged.filter((item) => !expected.includes(item))]
+      .map((item) => item.slice(0, item.lastIndexOf(" ")));
+    if (different.length > 0) {
+      throw new Error(`The packaged extension is out of date (${[...new Set(different)].join(", ")}). Run: npm run build && npm run package:extension`);
+    }
+    return;
+  }
   await mkdir(path.dirname(outputPath), { recursive: true });
   await writeFile(outputPath, Buffer.concat([...localRecords, centralDirectory, endRecord]));
   process.stdout.write(`${outputPath}\n`);

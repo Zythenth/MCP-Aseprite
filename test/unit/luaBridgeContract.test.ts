@@ -168,14 +168,6 @@ describe("Lua Bridge Contract Parity Tests (100% Parity)", () => {
       expect(luaContent).toMatch(/app\.command\.LinkCels\s*\(\s*\)/);
     });
 
-    it("validates complete absence of revisionSnapshots in TestHarness", () => {
-      const harnessPath = path.resolve(rootDir, "test/harness/mockBridgeHarness.ts");
-      const harnessContent = fs.readFileSync(harnessPath, "utf-8");
-
-      expect(harnessContent).not.toContain("revisionSnapshots");
-      expect(harnessContent).not.toContain("recordSnapshot");
-    });
-
     it("validates that shared layer and frame resolvers exist and are called by pixel and inspection handlers", () => {
       const luaPath = path.resolve(rootDir, "lua/aseprite-bridge.lua");
       const luaContent = fs.readFileSync(luaPath, "utf-8");
@@ -379,8 +371,8 @@ describe("Lua Bridge Contract Parity Tests (100% Parity)", () => {
       expect(body).toMatch(/params\.afterFrame\s+and\s+\(params\.afterFrame\s*\+\s*1\)\s+or\s+\(#spr\.frames\s*\+\s*1\)/);
       expect(body).toMatch(/spr:newEmptyFrame\s*\(\s*pos\s*\)/);
 
-      // Duration in milliseconds converted to seconds for Aseprite
-      expect(body).toMatch(/durMs\s*\/\s*1000/);
+      // Duration in milliseconds converted to the unit of the editor
+      expect(body).toMatch(/durationSeconds\(durMs\)/);
 
       // Returns frameNumber, createdFrameNumber, totalFrames, durationMs, revision
       expect(body).toContain("frameNumber =");
@@ -591,7 +583,7 @@ describe("Lua Bridge Contract Parity Tests (100% Parity)", () => {
       expect(inspectBody).toContain("durationMs = durationMs");
       expect(inspectBody).toContain("repeats = tag.repeats or 0");
       expect(inspectBody).toContain("totalDurationMs = totalDurationMs");
-      expect(inspectBody).toContain("node.cels = {}");
+      expect(inspectBody).toContain("node.cels = listOf()");
       expect(inspectBody).toContain("frameNumber = cel.frame.frameNumber");
       expect(inspectBody).toContain("bounds = b");
       expect(inspectBody).toContain("position = { x = cel.position.x, y = cel.position.y }");

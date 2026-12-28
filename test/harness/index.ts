@@ -4,4 +4,4 @@
 
 export * from "./types.js";
 export * from "./assertions.js";
-export * from "./mockBridgeHarness.js";
+export * from "./mcpHarness.js";

@@ -27,9 +27,9 @@ export declare const batchOperationSchema: z.ZodDiscriminatedUnion<"op", [z.ZodO
         color: string;
     }[];
     op: "set_pixels";
+    frameNumber?: number | undefined;
     layerName?: string | undefined;
     layerIndex?: number | undefined;
-    frameNumber?: number | undefined;
 }, {
     pixels: {
         x: number;
@@ -37,9 +37,9 @@ export declare const batchOperationSchema: z.ZodDiscriminatedUnion<"op", [z.ZodO
         color: string;
     }[];
     op: "set_pixels";
+    frameNumber?: number | undefined;
     layerName?: string | undefined;
     layerIndex?: number | undefined;
-    frameNumber?: number | undefined;
 }>, z.ZodObject<{
     frameNumber: z.ZodOptional<z.ZodNumber>;
     layerName: z.ZodOptional<z.ZodString>;
@@ -61,18 +61,18 @@ export declare const batchOperationSchema: z.ZodDiscriminatedUnion<"op", [z.ZodO
         y: number;
     }[];
     op: "erase_pixels";
+    frameNumber?: number | undefined;
     layerName?: string | undefined;
     layerIndex?: number | undefined;
-    frameNumber?: number | undefined;
 }, {
     points: {
         x: number;
         y: number;
     }[];
     op: "erase_pixels";
+    frameNumber?: number | undefined;
     layerName?: string | undefined;
     layerIndex?: number | undefined;
-    frameNumber?: number | undefined;
 }>, z.ZodObject<{
     frameNumber: z.ZodOptional<z.ZodNumber>;
     layerName: z.ZodOptional<z.ZodString>;
@@ -84,16 +84,16 @@ export declare const batchOperationSchema: z.ZodDiscriminatedUnion<"op", [z.ZodO
     x: number;
     y: number;
     op: "set_cel_position";
+    frameNumber?: number | undefined;
     layerName?: string | undefined;
     layerIndex?: number | undefined;
-    frameNumber?: number | undefined;
 }, {
     x: number;
     y: number;
     op: "set_cel_position";
+    frameNumber?: number | undefined;
     layerName?: string | undefined;
     layerIndex?: number | undefined;
-    frameNumber?: number | undefined;
 }>, z.ZodObject<{
     frameNumber: z.ZodOptional<z.ZodNumber>;
     layerName: z.ZodOptional<z.ZodString>;
@@ -103,15 +103,15 @@ export declare const batchOperationSchema: z.ZodDiscriminatedUnion<"op", [z.ZodO
 }, "strip", z.ZodTypeAny, {
     opacity: number;
     op: "set_cel_opacity";
+    frameNumber?: number | undefined;
     layerName?: string | undefined;
     layerIndex?: number | undefined;
-    frameNumber?: number | undefined;
 }, {
     opacity: number;
     op: "set_cel_opacity";
+    frameNumber?: number | undefined;
     layerName?: string | undefined;
     layerIndex?: number | undefined;
-    frameNumber?: number | undefined;
 }>, z.ZodObject<{
     op: z.ZodLiteral<"set_frame_duration">;
     frameNumber: z.ZodNumber;
@@ -151,9 +151,9 @@ export declare const batchOperationsArraySchema: z.ZodArray<z.ZodDiscriminatedUn
         color: string;
     }[];
     op: "set_pixels";
+    frameNumber?: number | undefined;
     layerName?: string | undefined;
     layerIndex?: number | undefined;
-    frameNumber?: number | undefined;
 }, {
     pixels: {
         x: number;
@@ -161,9 +161,9 @@ export declare const batchOperationsArraySchema: z.ZodArray<z.ZodDiscriminatedUn
         color: string;
     }[];
     op: "set_pixels";
+    frameNumber?: number | undefined;
     layerName?: string | undefined;
     layerIndex?: number | undefined;
-    frameNumber?: number | undefined;
 }>, z.ZodObject<{
     frameNumber: z.ZodOptional<z.ZodNumber>;
     layerName: z.ZodOptional<z.ZodString>;
@@ -185,18 +185,18 @@ export declare const batchOperationsArraySchema: z.ZodArray<z.ZodDiscriminatedUn
         y: number;
     }[];
     op: "erase_pixels";
+    frameNumber?: number | undefined;
     layerName?: string | undefined;
     layerIndex?: number | undefined;
-    frameNumber?: number | undefined;
 }, {
     points: {
         x: number;
         y: number;
     }[];
     op: "erase_pixels";
+    frameNumber?: number | undefined;
     layerName?: string | undefined;
     layerIndex?: number | undefined;
-    frameNumber?: number | undefined;
 }>, z.ZodObject<{
     frameNumber: z.ZodOptional<z.ZodNumber>;
     layerName: z.ZodOptional<z.ZodString>;
@@ -208,16 +208,16 @@ export declare const batchOperationsArraySchema: z.ZodArray<z.ZodDiscriminatedUn
     x: number;
     y: number;
     op: "set_cel_position";
+    frameNumber?: number | undefined;
     layerName?: string | undefined;
     layerIndex?: number | undefined;
-    frameNumber?: number | undefined;
 }, {
     x: number;
     y: number;
     op: "set_cel_position";
+    frameNumber?: number | undefined;
     layerName?: string | undefined;
     layerIndex?: number | undefined;
-    frameNumber?: number | undefined;
 }>, z.ZodObject<{
     frameNumber: z.ZodOptional<z.ZodNumber>;
     layerName: z.ZodOptional<z.ZodString>;
@@ -227,15 +227,15 @@ export declare const batchOperationsArraySchema: z.ZodArray<z.ZodDiscriminatedUn
 }, "strip", z.ZodTypeAny, {
     opacity: number;
     op: "set_cel_opacity";
+    frameNumber?: number | undefined;
     layerName?: string | undefined;
     layerIndex?: number | undefined;
-    frameNumber?: number | undefined;
 }, {
     opacity: number;
     op: "set_cel_opacity";
+    frameNumber?: number | undefined;
     layerName?: string | undefined;
     layerIndex?: number | undefined;
-    frameNumber?: number | undefined;
 }>, z.ZodObject<{
     op: z.ZodLiteral<"set_frame_duration">;
     frameNumber: z.ZodNumber;

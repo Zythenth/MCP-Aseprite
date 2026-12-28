@@ -94,18 +94,6 @@ describe("Tool boundaries", () => {
       // Mock engine clips out-of-bounds coordinates (0 pixels modified)
       expect(resOob.pixelsModified).toBe(0);
     });
-
-    it("1.5 Empirical finding: Lua bridge vs MockBridgeHarness out-of-bounds behavior discrepancy", () => {
-      const luaSrc = fs.readFileSync(path.resolve(rootDir, "lua/aseprite-bridge.lua"), "utf-8");
-      
-      // Verify Lua bridge clips silently:
-      // if p.x >= 0 and p.x < spr.width and p.y >= 0 and p.y < spr.height then
-      expect(luaSrc).toMatch(/p\.x\s*>=\s*0\s+and\s+p\.x\s*<\s*spr\.width\s+and\s+p\.y\s*>=\s*0\s+and\s+p\.y\s*<\s*spr\.height/);
-
-      const harnessSrc = fs.readFileSync(path.resolve(rootDir, "test/harness/mockBridgeHarness.ts"), "utf-8");
-      // Verify MockBridgeHarness throws OUT_OF_BOUNDS:
-      expect(harnessSrc).toMatch(/throw\s*{\s*code:\s*"OUT_OF_BOUNDS"/);
-    });
   });
 
   // =========================================================================

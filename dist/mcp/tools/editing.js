@@ -19,7 +19,8 @@ export function registerEditingTools(server, dispatcher, stateTracker) {
         previewScale: z.number().int().min(1).max(16).optional().default(1).describe("Scale factor for returnPreview (default 1x)"),
     }, async (params) => {
         try {
-            const res = await dispatcher.send("set_pixels", params, 15000);
+            const { previewScale, ...command } = params;
+            const res = await dispatcher.send("set_pixels", command, 15000);
             if (typeof res.revision === "number") {
                 stateTracker.setRevision(res.revision);
             }
@@ -28,7 +29,7 @@ export function registerEditingTools(server, dispatcher, stateTracker) {
             const returnedPreview = params.returnPreview ? bridgePreviewPngBase64(res) : undefined;
             if (returnedPreview) {
                 let previewData = returnedPreview;
-                const scale = params.previewScale ?? 1;
+                const scale = previewScale ?? 1;
                 if (scale > 1) {
                     const img = decodePngBase64Sync(previewData);
                     const scaled = scaleNearestNeighbor(img.data, img.width, img.height, scale);

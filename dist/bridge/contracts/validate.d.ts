@@ -1,0 +1,7 @@
+/** Closest known name, when the typed one is a likely slip. */
+export declare function closestName(name: string, known: readonly string[]): string | undefined;
+/** Problems found in the parameters of a known command. Unknown commands are left to the bridge. */
+export declare function checkCommandParams(command: string, params: Record<string, unknown>): string[];
+/** Problems found in the result of a known command. */
+export declare function checkCommandResult(command: string, result: unknown): string[];
+//# sourceMappingURL=validate.d.ts.map

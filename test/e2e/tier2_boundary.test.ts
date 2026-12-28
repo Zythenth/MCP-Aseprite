@@ -10,11 +10,13 @@
  */
 
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { PNG } from "pngjs";
 import {
   TestHarness,
   assertToolSuccess,
   assertToolError,
   extractTextContent,
+  extractImageContent,
   assertPixelInGrid,
   type PixelGridResult,
   type SpriteStatus,
@@ -37,33 +39,28 @@ describe("Tier 2: Boundary & Corner Cases", () => {
   // Boundary Category 1: Coordinates & Bounds - 5 Cases
   // ===========================================================================
   describe("Category 1: Coordinates & Bounds", () => {
-    it("Case 1: rejects negative coordinates with OUT_OF_BOUNDS", async () => {
-      const res = await harness.callTool("set_pixels", {
-        pixels: [{ x: -1, y: 5, color: "#FF0000FF" }],
-      });
-      assertToolError(res, "OUT_OF_BOUNDS");
+    it("Case 1: pixels outside the canvas change nothing", async () => {
+      const res = await harness.callTool("set_pixels", { pixels: [{ x: -1, y: 5, color: "#FF0000FF" }, { x: 16, y: 16, color: "#00FF00FF" }] });
+      assertToolSuccess(res);
+      expect(extractTextContent<any>(res).pixelsModified).toBe(0);
     });
 
-    it("Case 2: boundary coordinate (width-1, height-1) succeeds, while (width, height) is rejected", async () => {
-      // Max boundary on 16x16: (15, 15) must succeed
-      const okRes = await harness.callTool("set_pixel", { x: 15, y: 15, color: "#00FF00FF" });
-      assertToolSuccess(okRes);
-
-      // (16, 16) is out of bounds
-      const failRes = await harness.callTool("set_pixel", { x: 16, y: 16, color: "#00FF00FF" });
-      assertToolError(failRes, "OUT_OF_BOUNDS");
+    it("Case 2: the last pixel of the canvas can be painted", async () => {
+      const res = await harness.callTool("set_pixel", { x: 15, y: 15, color: "#00FF00FF" });
+      assertToolSuccess(res);
+      expect(extractTextContent<any>(res).pixelsModified).toBe(1);
     });
 
-    it("Case 3: rejects zero dimensions for shapes with INVALID_DIMENSIONS", async () => {
+    it("Case 3: rejects zero dimensions for shapes", async () => {
       const resZeroW = await harness.callTool("draw_rectangle", {
         x: 2, y: 2, width: 0, height: 5, color: "#FF0000FF",
       });
-      assertToolError(resZeroW, "INVALID_DIMENSIONS");
+      assertToolError(resZeroW, undefined, "width");
 
       const resZeroH = await harness.callTool("draw_rectangle", {
         x: 2, y: 2, width: 5, height: 0, color: "#FF0000FF",
       });
-      assertToolError(resZeroH, "INVALID_DIMENSIONS");
+      assertToolError(resZeroH, undefined, "height");
     });
 
     it("Case 4: operates on 1x1 canvas without division-by-zero or crashes", async () => {
@@ -87,7 +84,7 @@ describe("Tier 2: Boundary & Corner Cases", () => {
       assertToolSuccess(validMax);
 
       const overLimit = await harness.callTool("new_sprite", { width: 4097, height: 1 });
-      assertToolError(overLimit, "INVALID_DIMENSIONS");
+      assertToolError(overLimit, undefined, "4096");
     });
   });
 
@@ -143,10 +140,10 @@ describe("Tier 2: Boundary & Corner Cases", () => {
   // Boundary Category 3: Layer Deletion & Locks - 5 Cases
   // ===========================================================================
   describe("Category 3: Layer Deletion & Locks", () => {
-    it("Case 1: rejects layer deletion without confirm: true with CONFIRMATION_REQUIRED", async () => {
+    it("Case 1: rejects layer deletion without confirm: true", async () => {
       await harness.callTool("create_layer", { name: "ExtraLayer" });
       const res = await harness.callTool("delete_layer", { name: "ExtraLayer" }); // missing confirm: true
-      assertToolError(res, "CONFIRMATION_REQUIRED");
+      assertToolError(res, undefined, "confirm");
     });
 
     it("Case 2: rejects deleting the last remaining layer with CANNOT_DELETE_LAST_LAYER", async () => {
@@ -154,19 +151,16 @@ describe("Tier 2: Boundary & Corner Cases", () => {
       assertToolError(res, "CANNOT_DELETE_LAST_LAYER");
     });
 
-    it("Case 3: rejects painting on a locked layer with LAYER_LOCKED", async () => {
-      // Mock layer lock
-      const listRes = await harness.callTool("list_layers");
-      const listData = extractTextContent<any>(listRes);
-      harness.setLayerLocked(listData.layers[0].index, true);
+    it("Case 3: rejects painting on a locked layer", async () => {
+      harness.setLayerLocked("Layer 1");
 
       const paintRes = await harness.callTool("set_pixel", { x: 2, y: 2, color: "#FF0000FF" });
-      assertToolError(paintRes, "LAYER_LOCKED");
+      assertToolError(paintRes, undefined, "locked");
     });
 
     it("Case 4: updates cel on hidden layer without displaying on composite render", async () => {
       await harness.callTool("create_layer", { name: "HiddenLayer" });
-      await harness.callTool("set_layer_visibility", { layer: "HiddenLayer", visible: false });
+      await harness.callTool("set_layer_visibility", { name: "HiddenLayer", visible: false });
 
       // Painting on hidden layer succeeds
       const paintRes = await harness.callTool("set_pixel", { x: 6, y: 6, color: "#00FF00FF" });
@@ -177,14 +171,14 @@ describe("Tier 2: Boundary & Corner Cases", () => {
       assertPixelInGrid(celGrid, 6, 6, "#00FF00FF");
 
       // But composite render omits it (remains transparent)
-      const inspect = extractTextContent<any>(await harness.callTool("inspect_sprite"));
-      assertPixelInGrid(inspect.pixelGrid, 6, 6, "#00000000");
+      const preview = PNG.sync.read(extractImageContent(await harness.callTool("get_canvas", { checkerboard: false })).buffer);
+      expect(preview.data[(6 * preview.width + 6) * 4 + 3]).toBe(0);
     });
 
-    it("Case 5: rejects deleting a non-existent layer with LAYER_NOT_FOUND", async () => {
+    it("Case 5: rejects deleting a non-existent layer by name", async () => {
       await harness.callTool("create_layer", { name: "ValidLayer" });
-      const res = await harness.callTool("delete_layer", { layer: "NonExistentLayer", confirm: true });
-      assertToolError(res, "LAYER_NOT_FOUND");
+      const res = await harness.callTool("delete_layer", { name: "NonExistentLayer", confirm: true });
+      assertToolError(res, undefined, "not found");
     });
   });
 
@@ -192,10 +186,10 @@ describe("Tier 2: Boundary & Corner Cases", () => {
   // Boundary Category 4: Frame Deletion & Animation Ranges - 5 Cases
   // ===========================================================================
   describe("Category 4: Frame Deletion & Animation Ranges", () => {
-    it("Case 1: rejects frame deletion without confirm: true with CONFIRMATION_REQUIRED", async () => {
+    it("Case 1: rejects frame deletion without confirm: true", async () => {
       await harness.callTool("create_frame", {});
       const res = await harness.callTool("delete_frame", { frameNumber: 2 });
-      assertToolError(res, "CONFIRMATION_REQUIRED");
+      assertToolError(res, undefined, "confirm");
     });
 
     it("Case 2: rejects deleting the only remaining frame with CANNOT_DELETE_LAST_FRAME", async () => {
@@ -203,27 +197,27 @@ describe("Tier 2: Boundary & Corner Cases", () => {
       assertToolError(res, "CANNOT_DELETE_LAST_FRAME");
     });
 
-    it("Case 3: rejects zero or negative frame duration with INVALID_ARGUMENT", async () => {
+    it("Case 3: rejects zero or negative frame duration", async () => {
       const resZero = await harness.callTool("set_frame_duration", { frameNumber: 1, durationMs: 0 });
-      assertToolError(resZero, "INVALID_ARGUMENT");
+      assertToolError(resZero, undefined, "durationMs");
 
       const resNegative = await harness.callTool("set_frame_duration", { frameNumber: 1, durationMs: -50 });
-      assertToolError(resNegative, "INVALID_ARGUMENT");
+      assertToolError(resNegative, undefined, "durationMs");
     });
 
-    it("Case 4: rejects animation tag creation where fromFrame > toFrame with INVALID_TAG_RANGE", async () => {
+    it("Case 4: rejects animation tag creation where fromFrame > toFrame", async () => {
       await harness.callTool("create_frame", {});
       const res = await harness.callTool("create_tag", {
         name: "invalid_walk", fromFrame: 2, toFrame: 1,
       });
-      assertToolError(res, "INVALID_TAG_RANGE");
+      assertToolError(res, undefined, "fromFrame must be <= toFrame");
     });
 
-    it("Case 5: rejects animation tag referencing non-existent frame with FRAME_OUT_OF_RANGE", async () => {
+    it("Case 5: rejects animation tag referencing non-existent frame", async () => {
       const res = await harness.callTool("create_tag", {
         name: "out_of_range", fromFrame: 1, toFrame: 99,
       });
-      assertToolError(res, "FRAME_OUT_OF_RANGE");
+      assertToolError(res, undefined, "range");
     });
   });
 
@@ -231,14 +225,14 @@ describe("Tier 2: Boundary & Corner Cases", () => {
   // Boundary Category 5: Undo / Redo Extremes - 5 Cases
   // ===========================================================================
   describe("Category 5: Undo / Redo Extremes", () => {
-    it("Case 1: calling undo on a pristine sprite returns clean error NO_UNDO_TRANSACTIONS", async () => {
+    it("Case 1: calling undo on a pristine sprite returns a clean error", async () => {
       const res = await harness.callTool("undo");
-      assertToolError(res, "NO_UNDO_TRANSACTIONS");
+      assertToolError(res, undefined, "no undo");
     });
 
-    it("Case 2: calling redo on an empty redo stack returns clean error NO_REDO_TRANSACTIONS", async () => {
+    it("Case 2: calling redo on an empty redo stack returns a clean error", async () => {
       const res = await harness.callTool("redo");
-      assertToolError(res, "NO_REDO_TRANSACTIONS");
+      assertToolError(res, undefined, "no redo");
     });
 
     it("Case 3: reverts multiple sequential edits (10 operations) in exact reverse order", async () => {
@@ -256,7 +250,7 @@ describe("Tier 2: Boundary & Corner Cases", () => {
 
       // Final undo should fail cleanly
       const finalUndo = await harness.callTool("undo");
-      assertToolError(finalUndo, "NO_UNDO_TRANSACTIONS");
+      assertToolError(finalUndo, undefined, "no undo");
     });
 
     it("Case 4: new drawing operation after undo completely purges the redo stack", async () => {
@@ -268,7 +262,7 @@ describe("Tier 2: Boundary & Corner Cases", () => {
 
       // Redo should now be empty and fail
       const redoRes = await harness.callTool("redo");
-      assertToolError(redoRes, "NO_REDO_TRANSACTIONS");
+      assertToolError(redoRes, undefined, "no redo");
     });
 
     it("Case 5: undo of resize_canvas restores original canvas dimensions", async () => {

@@ -127,7 +127,10 @@ export function registerVisualTools(
     },
     async (params) => {
       try {
-        const res = await dispatcher.send<any>("get_canvas", params, 10000);
+        const res = await dispatcher.send<any>("get_canvas", {
+          frameIndex: params.frameIndex,
+          layerName: params.layerName,
+        }, 10000);
         if (typeof res.revision === "number") {
           stateTracker.setRevision(res.revision);
         }
@@ -231,13 +234,14 @@ export function registerVisualTools(
     },
     async (params) => {
       try {
-        const res = await dispatcher.send<any>("inspect_sprite", params, 10000);
+        const { scale: imageScale, includePixels, ...command } = params;
+        const res = await dispatcher.send<any>("inspect_sprite", command, 10000);
         if (typeof res.revision === "number") {
           stateTracker.setRevision(res.revision);
         }
 
         let pngBase64 = bridgeCanvasPngBase64(res);
-        const scale = params.scale ?? 4;
+        const scale = imageScale ?? 4;
         if (scale > 1) {
           const img = decodeBridgeCanvas(res);
           const scaled = scaleNearestNeighbor(img.data, img.width, img.height, scale);

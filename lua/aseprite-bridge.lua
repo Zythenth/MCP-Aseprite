@@ -74,6 +74,17 @@ local MAX_CHANGE_JOURNAL_ENTRIES = 128
 local RECONNECT_FALLBACK_DELAY_SECONDS = 6
 local JSON_NULL = {}
 
+-- An empty Lua table is both an empty list and an empty object; this mark says which one it is.
+local JSON_LIST = {}
+local function listOf(items) return setmetatable(items or {}, JSON_LIST) end
+
+-- The editor cuts fractions of a millisecond, so 1001 / 1000 would be stored as 1000.
+local function durationSeconds(milliseconds) return (milliseconds + 0.25) / 1000 end
+
+local function frameDurationMs(frame)
+  return math.floor((frame.duration or 0.1) * 1000 + 0.5)
+end
+
 -- ------------------------------------------------------------------------------
 -- Dedicated, Sandboxed, Pure-Data JSON Codec (bridgeJson)
 -- Safe recursive cursor parser without eval/load/require/dofile primitives.
@@ -258,7 +269,7 @@ function bridgeJson.decode(text)
   local function parseArray(depth)
     pos = pos + 1 -- skip '['
     skipWhitespace()
-    local arr = {}
+    local arr = listOf()
     if pos <= len and text:byte(pos) == 93 then -- ']'
       pos = pos + 1
       return arr
@@ -431,7 +442,7 @@ local function isSequentialArray(tbl)
     count = count + 1
   end
   if count == 0 then
-    return false, 0
+    return getmetatable(tbl) == JSON_LIST, 0
   end
   for i = 1, count do
     if tbl[i] == nil then
@@ -860,7 +871,7 @@ local function renderAnimationGif(params)
         previewSprite:newCel(previewLayer, targetFrame, frameImage, Point(0, 0))
       end
       targetFrame.duration = sourceFrame.duration
-      local durationMs = math.floor((sourceFrame.duration or 0.1) * 1000)
+      local durationMs = frameDurationMs(sourceFrame)
       table.insert(durationsMs, durationMs)
       totalDurationMs = totalDurationMs + durationMs
     end
@@ -929,6 +940,15 @@ end
 -- ------------------------------------------------------------------------------
 -- Helper: Ensure Canvas-Sized Cel
 -- ------------------------------------------------------------------------------
+local function celBounds(cel)
+  return {
+    x = cel.position.x,
+    y = cel.position.y,
+    width = cel.image.width,
+    height = cel.image.height
+  }
+end
+
 local function ensureCanvasSizedCel(spr, layer, frame)
   local cel = layer:cel(frame)
   if not cel then
@@ -1109,9 +1129,166 @@ local function colorDiff(c1, c2)
 end
 
 -- ------------------------------------------------------------------------------
+-- Command Contract
+-- ------------------------------------------------------------------------------
+-- BEGIN GENERATED CONTRACT (npm run generate:contract; do not edit by hand)
+local COMMAND_CONTRACT = {
+  aseprite_status = { access = "read", params = { } },
+  get_sprite_info = { access = "read", params = { } },
+  get_changes_since = { access = "read", params = { sinceRevision = "any", sessionId = "string" } },
+  new_sprite = { access = "document", params = { width = "int", height = "int", colorMode = "enum:rgb,grayscale,indexed", returnPreview = "bool" } },
+  open_sprite = { access = "document", params = { filePath = "string!" } },
+  resize_canvas = { access = "document", params = { width = "int!", height = "int!", anchor = "enum:top_left,center,top_right,bottom_left,bottom_right", returnPreview = "bool" } },
+  get_canvas = { access = "read", params = { frameNumber = "int", frameIndex = "int", layerName = "string" } },
+  get_pixel_grid = { access = "read", params = { layerName = "string", layerIndex = "int", frameNumber = "int", frameIndex = "int", format = "enum:hex,rgba,indexed,compact", region = "rect" } },
+  inspect_sprite = { access = "read", params = { layerName = "string", layerIndex = "int", frameNumber = "int", frameIndex = "int", format = "enum:hex,rgba,indexed,compact", region = "rect" } },
+  set_pixels = { access = "paint", params = { pixels = "array!", layerName = "string", layerIndex = "int", frameNumber = "int", returnPreview = "bool" } },
+  set_pixel = { access = "paint", params = { x = "int!", y = "int!", color = "color!", layerName = "string", layerIndex = "int", frameNumber = "int", returnPreview = "bool" } },
+  erase_pixels = { access = "paint", params = { points = "array!", layerName = "string", layerIndex = "int", frameNumber = "int", returnPreview = "bool" } },
+  draw_line = { access = "paint", params = { x1 = "int!", y1 = "int!", x2 = "int!", y2 = "int!", color = "color!", thickness = "int", layerName = "string", layerIndex = "int", frameNumber = "int", returnPreview = "bool" } },
+  draw_rectangle = { access = "paint", params = { x = "int!", y = "int!", width = "int!", height = "int!", color = "color!", filled = "bool", layerName = "string", layerIndex = "int", frameNumber = "int", returnPreview = "bool" } },
+  draw_ellipse = { access = "paint", params = { x = "int!", y = "int!", width = "int!", height = "int!", color = "color!", filled = "bool", layerName = "string", layerIndex = "int", frameNumber = "int", returnPreview = "bool" } },
+  flood_fill = { access = "fill", params = { x = "int!", y = "int!", color = "color!", tolerance = "int", contiguous = "bool", layerName = "string", layerIndex = "int", frameNumber = "int", returnPreview = "bool" } },
+  replace_color = { access = "fill", params = { fromColor = "color!", toColor = "color!", tolerance = "int", layerName = "string", layerIndex = "int", frameNumber = "int", returnPreview = "bool" } },
+  batch_animation_edits = { access = "composite", params = { operations = "array!", returnPreview = "bool" } },
+  undo = { access = "history", params = { returnPreview = "bool" } },
+  redo = { access = "history", params = { returnPreview = "bool" } },
+  get_palette = { access = "read", params = { } },
+  set_palette_color = { access = "structure", params = { index = "int!", color = "color!", returnPreview = "bool" } },
+  find_palette_color = { access = "read", params = { color = "color!", findNearest = "bool" } },
+  list_layers = { access = "read", params = { } },
+  list_layer_tree = { access = "read", params = { } },
+  create_layer = { access = "structure", params = { name = "string", parentGroup = "string", returnPreview = "bool" } },
+  create_group = { access = "structure", params = { name = "string", parentGroup = "string", returnPreview = "bool" } },
+  rename_layer = { access = "structure", params = { oldName = "string!", newName = "string!", returnPreview = "bool" } },
+  delete_layer = { access = "structure", params = { name = "string!", confirm = "bool", returnPreview = "bool" } },
+  select_layer = { access = "context", params = { name = "string!" } },
+  set_layer_visibility = { access = "structure", params = { name = "string!", visible = "bool!", returnPreview = "bool" } },
+  set_layer_opacity = { access = "structure", params = { name = "string!", opacity = "int!", returnPreview = "bool" } },
+  move_layer = { access = "structure", params = { name = "string!", targetIndex = "int!", returnPreview = "bool" } },
+  move_layer_to_group = { access = "structure", params = { name = "string!", parentGroup = "string", targetIndex = "int", returnPreview = "bool" } },
+  ungroup_layer = { access = "structure", params = { name = "string!", returnPreview = "bool" } },
+  set_layer_blend_mode = { access = "structure", params = { layerName = "string", layerIndex = "int", blendMode = "string!", returnPreview = "bool" } },
+  merge_down_layer = { access = "structure", params = { layerName = "string", layerIndex = "int", confirm = "bool!", returnPreview = "bool" } },
+  flatten_layers = { access = "structure", params = { confirm = "bool!", returnPreview = "bool" } },
+  get_cel = { access = "read", params = { layerName = "string", layerIndex = "int", frameNumber = "int" } },
+  create_cel = { access = "structure", params = { layerName = "string", layerIndex = "int", frameNumber = "int", returnPreview = "bool", x = "int", y = "int", width = "int", height = "int", color = "color" } },
+  delete_cel = { access = "structure", params = { layerName = "string", layerIndex = "int", frameNumber = "int", returnPreview = "bool", confirm = "bool!" } },
+  set_cel_position = { access = "structure", params = { layerName = "string", layerIndex = "int", frameNumber = "int", returnPreview = "bool", x = "int", y = "int", dx = "int", dy = "int" } },
+  set_cel_opacity = { access = "structure", params = { layerName = "string", layerIndex = "int", frameNumber = "int", returnPreview = "bool", opacity = "int!" } },
+  link_cel = { access = "structure", params = { sourceLayerName = "string", sourceLayerIndex = "int", sourceFrame = "int!", targetLayerName = "string", targetLayerIndex = "int", targetFrame = "int!", replaceExisting = "bool", returnPreview = "bool" } },
+  unlink_cel = { access = "structure", params = { layerName = "string", layerIndex = "int", frameNumber = "int", returnPreview = "bool" } },
+  copy_cel = { access = "structure", params = { sourceLayerName = "string", sourceLayerIndex = "int", sourceFrame = "int!", targetLayerName = "string", targetLayerIndex = "int", targetFrame = "int!", replaceExisting = "bool", returnPreview = "bool" } },
+  move_cel = { access = "structure", params = { sourceLayerName = "string", sourceLayerIndex = "int", sourceFrame = "int!", targetLayerName = "string", targetLayerIndex = "int", targetFrame = "int!", replaceExisting = "bool", returnPreview = "bool" } },
+  list_slices = { access = "read", params = { } },
+  get_slice = { access = "read", params = { name = "string!" } },
+  create_slice = { access = "structure", params = { name = "string!", bounds = "rect!", center = "rect|null", pivot = "point|null", color = "color", data = "string", returnPreview = "bool" } },
+  update_slice = { access = "structure", params = { name = "string!", newName = "string", bounds = "rect", center = "rect|null", pivot = "point|null", color = "color", data = "string", returnPreview = "bool" } },
+  delete_slice = { access = "structure", params = { name = "string!", confirm = "bool!", returnPreview = "bool" } },
+  get_selection = { access = "read", params = { } },
+  set_selection = { access = "context", params = { x = "int!", y = "int!", width = "int!", height = "int!", operation = "enum:replace,add,subtract,intersect", returnPreview = "bool" } },
+  clear_selection = { access = "context", params = { returnPreview = "bool" } },
+  invert_selection = { access = "context", params = { returnPreview = "bool" } },
+  list_tilesets = { access = "read", params = { } },
+  create_tileset = { access = "structure", params = { name = "string!", tileWidth = "int!", tileHeight = "int!", tileCount = "int", baseIndex = "int", returnPreview = "bool" } },
+  delete_tileset = { access = "structure", params = { tilesetIndex = "int!", confirm = "bool!", returnPreview = "bool" } },
+  get_tile = { access = "read", params = { tilesetIndex = "int!", tileIndex = "int!" } },
+  set_tile_pixels = { access = "paint", params = { tilesetIndex = "int!", tileIndex = "int!", pixels = "array!", returnPreview = "bool" } },
+  create_tilemap_layer = { access = "structure", params = { name = "string!", tilesetIndex = "int!", frameNumber = "int", parentGroup = "string", returnPreview = "bool" } },
+  get_tilemap = { access = "read", params = { layerName = "string", layerIndex = "int", frameNumber = "int" } },
+  set_tiles = { access = "paint", params = { layerName = "string", layerIndex = "int", frameNumber = "int", returnPreview = "bool", tiles = "array!" } },
+  inspect_animation = { access = "read", params = { } },
+  list_frames = { access = "read", params = { } },
+  select_frame = { access = "context", params = { frameNumber = "int!" } },
+  create_frame = { access = "structure", params = { afterFrame = "int", duration = "int", returnPreview = "bool" } },
+  duplicate_frame = { access = "structure", params = { frameNumber = "int!", returnPreview = "bool" } },
+  delete_frame = { access = "structure", params = { frameNumber = "int!", confirm = "bool", returnPreview = "bool" } },
+  set_frame_duration = { access = "structure", params = { frameNumber = "int!", durationMs = "int!", returnPreview = "bool" } },
+  set_frame_durations = { access = "structure", params = { durations = "array", fromFrame = "int", toFrame = "int", durationMs = "int", returnPreview = "bool" } },
+  move_frame = { access = "structure", params = { fromFrame = "int!", toFrame = "int!", returnPreview = "bool" } },
+  list_tags = { access = "read", params = { } },
+  create_tag = { access = "structure", params = { name = "string", fromFrame = "int!", toFrame = "int!", color = "color", direction = "enum:forward,reverse,pingpong,pingpong_reverse", repeats = "int", returnPreview = "bool" } },
+  update_tag = { access = "structure", params = { name = "string!", newName = "string", fromFrame = "int", toFrame = "int", color = "color", direction = "enum:forward,reverse,pingpong,pingpong_reverse", repeats = "int", returnPreview = "bool" } },
+  delete_tag = { access = "structure", params = { name = "string!", confirm = "bool!", returnPreview = "bool" } },
+  save_sprite = { access = "file", params = { expectedFilePath = "string!" } },
+  save_sprite_as = { access = "file", params = { filePath = "string!", overwrite = "bool" } },
+  export_png = { access = "file", params = { outputPath = "string!", frameNumber = "int", scale = "int", overwrite = "bool" } },
+  export_sprite_sheet = { access = "file", params = { outputPath = "string!", frameNumbers = "array", tagName = "string", fromFrame = "int", toFrame = "int", layerNames = "array", layout = "enum:horizontal,vertical,grid", columns = "int", spacing = "int", scale = "int", overwrite = "bool" } },
+  render_animation_gif = { access = "file", params = { frameNumbers = "array!", tagName = "string", scale = "int", loop = "bool", outputPath = "string", overwrite = "bool" } },
+  load_reference_image = { access = "read", params = { filePath = "string!" } },
+  show_human_approval = { access = "read", params = { title = "string", summary = "string", frameNumber = "int" } },
+}
+-- END GENERATED CONTRACT
+
+-- Integers past 2^53 lose precision in the JSON of the server.
+local function isWholeNumber(value)
+  return type(value) == "number" and math.abs(value) <= 9007199254740991 and math.floor(value) == value
+end
+
+local function matchesContractType(expected, value)
+  if expected:sub(1, 5) == "enum:" then
+    return type(value) == "string" and ("," .. expected:sub(6) .. ","):find("," .. value .. ",", 1, true) ~= nil
+  end
+  if expected == "any" then return true end
+  if expected == "int" then return isWholeNumber(value) end
+  if expected == "number" then return type(value) == "number" and value == value and math.abs(value) < math.huge end
+  if expected == "string" or expected == "color" then return type(value) == "string" end
+  if expected == "bool" then return type(value) == "boolean" end
+  if type(value) ~= "table" or value == JSON_NULL then return false end
+  if expected == "array" or getmetatable(value) == JSON_LIST then return expected == "array" and getmetatable(value) == JSON_LIST end
+  if expected == "rect" or expected == "point" then
+    local fields = expected == "rect" and { "x", "y", "width", "height" } or { "x", "y" }
+    for _, name in ipairs(fields) do
+      if not isWholeNumber(value[name]) then return false end
+    end
+  end
+  return true
+end
+
+-- The server already checks requests, but the bridge cannot assume who is asking.
+local function checkCommandParams(command, params)
+  local fields = COMMAND_CONTRACT[command].params
+  for name, value in pairs(params) do
+    local declared = fields[name]
+    if not declared then
+      fail("INVALID_PARAMS", "Unknown parameter '" .. tostring(name) .. "' for '" .. command .. "'.")
+    end
+    local expected = declared:gsub("!$", "")
+    local nullable = expected:sub(-5) == "|null"
+    if nullable then expected = expected:sub(1, -6) end
+    if not (value == JSON_NULL and nullable) and not matchesContractType(expected, value) then
+      fail("INVALID_PARAMS", "Parameter '" .. name .. "' of '" .. command .. "' must be " .. expected .. ".")
+    end
+  end
+  for name, declared in pairs(fields) do
+    if declared:sub(-1) == "!" and params[name] == nil then
+      fail("INVALID_PARAMS", "Missing parameter '" .. name .. "' for '" .. command .. "'.")
+    end
+  end
+end
+
+-- ------------------------------------------------------------------------------
 -- Command Handlers
 -- ------------------------------------------------------------------------------
 local handlers = {}
+
+local BLEND_MODES = {
+  normal = BlendMode.NORMAL, src = BlendMode.SRC, multiply = BlendMode.MULTIPLY,
+  screen = BlendMode.SCREEN, overlay = BlendMode.OVERLAY, darken = BlendMode.DARKEN,
+  lighten = BlendMode.LIGHTEN, color_dodge = BlendMode.COLOR_DODGE, color_burn = BlendMode.COLOR_BURN,
+  hard_light = BlendMode.HARD_LIGHT, soft_light = BlendMode.SOFT_LIGHT, difference = BlendMode.DIFFERENCE,
+  exclusion = BlendMode.EXCLUSION, hsl_hue = BlendMode.HSL_HUE,
+  hsl_saturation = BlendMode.HSL_SATURATION, hsl_color = BlendMode.HSL_COLOR,
+  hsl_luminosity = BlendMode.HSL_LUMINOSITY, addition = BlendMode.ADDITION,
+  subtract = BlendMode.SUBTRACT, divide = BlendMode.DIVIDE
+}
+
+local function blendModeName(mode)
+  for name, value in pairs(BLEND_MODES) do
+    if value == mode then return name end
+  end
+  return JSON_NULL
+end
 
 handlers.aseprite_status = function(params)
   local spr = app.sprite
@@ -1145,7 +1322,7 @@ handlers.get_sprite_info = function(params)
       isVisible = l.isVisible,
       isEditable = l.isEditable,
       opacity = l.opacity or 255,
-      blendMode = tostring(l.blendMode),
+      blendMode = blendModeName(l.blendMode),
       isGroup = l.isGroup,
       isBackground = l.isBackground
     })
@@ -1155,7 +1332,7 @@ handlers.get_sprite_info = function(params)
   for i, f in ipairs(spr.frames) do
     table.insert(frames, {
       frameNumber = f.frameNumber,
-      duration = math.floor((f.duration or 0.1) * 1000)
+      duration = frameDurationMs(f)
     })
   end
 
@@ -1837,7 +2014,7 @@ handlers.batch_animation_edits = function(params)
       -- 2. Apply frame duration changes via ipairs
       for _, fd in ipairs(frameDurationList) do
         if fd.changed then
-          fd.frame.duration = fd.finalDurationMs / 1000
+          fd.frame.duration = durationSeconds(fd.finalDurationMs)
         end
       end
 
@@ -2127,7 +2304,7 @@ handlers.get_changes_since = function(params)
       gap = false,
       pixelsChanged = 0,
       bounds = JSON_NULL,
-      changes = {}
+      changes = listOf()
     }
   end
 
@@ -2143,7 +2320,7 @@ handlers.get_changes_since = function(params)
   local totalPixels = 0
   local minX, minY = 1e9, 1e9
   local maxX, maxY = -1e9, -1e9
-  local changes = {}
+  local changes = listOf()
   local fullRefreshRequired = false
 
   for r = since + 1, state.revision do
@@ -2193,7 +2370,7 @@ handlers.get_palette = function(params)
   local spr = app.sprite
   if not spr then error("No active sprite.") end
   local pal = spr.palettes[1]
-  local colors = {}
+  local colors = listOf()
   if pal then
     for i = 0, #pal - 1 do
       local c = pal:getColor(i)
@@ -2275,7 +2452,7 @@ end
 handlers.list_layers = function(params)
   local spr = app.sprite
   if not spr then error("No active sprite.") end
-  local layers = {}
+  local layers = listOf()
   local allLayers = {}
   collectLayersRecursive(spr, allLayers)
   for i, l in ipairs(allLayers) do
@@ -2462,17 +2639,8 @@ handlers.move_layer = function(params)
 end
 
 -- Explicit cel tools
-local function celBounds(cel)
-  return {
-    x = cel.position.x,
-    y = cel.position.y,
-    width = cel.image.width,
-    height = cel.image.height
-  }
-end
-
 local function linkedCelsForCel(spr, cel)
-  local linked = {}
+  local linked = listOf()
   local imageId = cel.image and cel.image.id or nil
   for _, other in ipairs(spr.cels or {}) do
     local otherId = other.image and other.image.id or nil
@@ -2488,7 +2656,7 @@ local function linkedCelsForCel(spr, cel)
 end
 
 local function linkedFramesForCel(spr, layer, cel)
-  local frames = {}
+  local frames = listOf()
   for _, linked in ipairs(linkedCelsForCel(spr, cel)) do
     if linked.layer == layer.name then table.insert(frames, linked.frameNumber) end
   end
@@ -2777,7 +2945,7 @@ handlers.list_layer_tree = function(params)
   if not spr then error("No active sprite.") end
   local flatIndex = 0
   local function visit(container)
-    local nodes = {}
+    local nodes = listOf()
     for _, layer in ipairs(container.layers or {}) do
       local node = {
         index = flatIndex,
@@ -2840,7 +3008,7 @@ handlers.ungroup_layer = function(params)
   if not group.isGroup then error("Layer is not a group: " .. tostring(params.name)) end
   local parent = group.parent or spr
   local groupIndex = group.stackIndex
-  local children = {}
+  local children = listOf()
   for _, child in ipairs(group.layers or {}) do table.insert(children, child) end
   executeMcpMutation(function()
     app.transaction("MCP ungroup layer", function()
@@ -2852,21 +3020,10 @@ handlers.ungroup_layer = function(params)
     end)
     app.refresh()
   end)
-  local names = {}
+  local names = listOf()
   for _, child in ipairs(children) do table.insert(names, child.name) end
   return finishMutation(params, { group = params.name, children = names }, "layers", rectToTable(spr.bounds), nil, true)
 end
-
-local BLEND_MODES = {
-  normal = BlendMode.NORMAL, src = BlendMode.SRC, multiply = BlendMode.MULTIPLY,
-  screen = BlendMode.SCREEN, overlay = BlendMode.OVERLAY, darken = BlendMode.DARKEN,
-  lighten = BlendMode.LIGHTEN, color_dodge = BlendMode.COLOR_DODGE, color_burn = BlendMode.COLOR_BURN,
-  hard_light = BlendMode.HARD_LIGHT, soft_light = BlendMode.SOFT_LIGHT, difference = BlendMode.DIFFERENCE,
-  exclusion = BlendMode.EXCLUSION, hsl_hue = BlendMode.HSL_HUE,
-  hsl_saturation = BlendMode.HSL_SATURATION, hsl_color = BlendMode.HSL_COLOR,
-  hsl_luminosity = BlendMode.HSL_LUMINOSITY, addition = BlendMode.ADDITION,
-  subtract = BlendMode.SUBTRACT, divide = BlendMode.DIVIDE
-}
 
 handlers.set_layer_blend_mode = function(params)
   local spr = app.sprite
@@ -2960,7 +3117,7 @@ end
 handlers.list_slices = function(params)
   local spr = app.sprite
   if not spr then error("No active sprite.") end
-  local slices = {}
+  local slices = listOf()
   for _, slice in ipairs(spr.slices or {}) do table.insert(slices, sliceToTable(slice)) end
   return { success = true, slices = slices, revision = state.revision }
 end
@@ -3140,7 +3297,7 @@ handlers.list_tilesets = function(params)
   local spr = app.sprite
   if not spr then error("No active sprite.") end
   requireTilemapApi()
-  local result = {}
+  local result = listOf()
   for index, tileset in ipairs(spr.tilesets or {}) do table.insert(result, tilesetToTable(tileset, index - 1)) end
   return { success = true, tilesets = result, revision = state.revision }
 end
@@ -3295,7 +3452,7 @@ handlers.get_tilemap = function(params)
   local frame = resolveTargetFrame(spr, params.frameNumber)
   local cel = layer:cel(frame)
   if not cel then return { success = true, hasCel = false, layer = layer.name, frameNumber = frame.frameNumber, revision = state.revision } end
-  local rows = {}
+  local rows = listOf()
   for y = 0, cel.image.height - 1 do
     local row = {}
     for x = 0, cel.image.width - 1 do
@@ -3378,7 +3535,7 @@ handlers.inspect_animation = function(params)
   local totalLayers = 0
   local totalCels = 0
   local function visit(container, parentPath)
-    local nodes = {}
+    local nodes = listOf()
     for _, layer in ipairs(container.layers or {}) do
       totalLayers = totalLayers + 1
       if totalLayers > 512 then error("Animation inspection is limited to 512 layers.") end
@@ -3393,12 +3550,12 @@ handlers.inspect_animation = function(params)
         isImage = layer.isImage,
         isTilemap = layer.isTilemap,
         celCount = 0,
-        celFrames = {}
+        celFrames = listOf()
       }
       if layer.isGroup then
         node.children = visit(layer, layerPath)
       else
-        node.cels = {}
+        node.cels = listOf()
         for _, cel in ipairs(layer.cels or {}) do
           totalCels = totalCels + 1
           if totalCels > 100000 then error("Animation inspection is limited to 100,000 cels.") end
@@ -3421,10 +3578,10 @@ handlers.inspect_animation = function(params)
   end
   local layers = visit(spr, "")
 
-  local frames = {}
+  local frames = listOf()
   local totalDurationMs = 0
   for _, frame in ipairs(spr.frames) do
-    local durationMs = math.floor((frame.duration or 0.1) * 1000)
+    local durationMs = frameDurationMs(frame)
     totalDurationMs = totalDurationMs + durationMs
     table.insert(frames, {
       frameNumber = frame.frameNumber,
@@ -3432,7 +3589,7 @@ handlers.inspect_animation = function(params)
       celCount = frameCelCounts[frame.frameNumber] or 0
     })
   end
-  local tags = {}
+  local tags = listOf()
   for _, tag in ipairs(spr.tags) do
     local direction = "forward"
     if tag.aniDir == AniDir.REVERSE then direction = "reverse"
@@ -3465,11 +3622,11 @@ end
 handlers.list_frames = function(params)
   local spr = app.sprite
   if not spr then error("No active sprite.") end
-  local frames = {}
+  local frames = listOf()
   for i, f in ipairs(spr.frames) do
     table.insert(frames, {
       frameNumber = f.frameNumber,
-      durationMs = math.floor((f.duration or 0.1) * 1000)
+      durationMs = frameDurationMs(f)
     })
   end
   return { frames = frames }
@@ -3504,7 +3661,7 @@ handlers.create_frame = function(params)
 
   local f = executeMcpMutation(function()
     local newF = spr:newEmptyFrame(pos)
-    newF.duration = durMs / 1000
+    newF.duration = durationSeconds(durMs)
     app.refresh()
     return newF
   end)
@@ -3513,7 +3670,7 @@ handlers.create_frame = function(params)
     frameNumber = f.frameNumber,
     createdFrameNumber = f.frameNumber,
     totalFrames = #spr.frames,
-    durationMs = math.floor(f.duration * 1000)
+    durationMs = frameDurationMs(f)
   }, "frames", rectToTable(spr.bounds), f.frameNumber, true)
 end
 
@@ -3556,7 +3713,7 @@ handlers.set_frame_duration = function(params)
   if not spr then error("No active sprite.") end
   local f = spr.frames[params.frameNumber]
   if not f then error("Frame not found.") end
-  executeMcpMutation(function() f.duration = params.durationMs / 1000 end)
+  executeMcpMutation(function() f.duration = durationSeconds(params.durationMs) end)
   return finishMutation(params, { frameNumber = f.frameNumber, durationMs = params.durationMs }, "frames", rectToTable(spr.bounds), f.frameNumber, false)
 end
 
@@ -3728,7 +3885,7 @@ handlers.set_frame_durations = function(params)
     app.transaction("MCP set frame durations", function()
       for _, item in ipairs(normalizedDurations) do
         local f = spr.frames[item.frameNumber]
-        f.duration = item.durationMs / 1000
+        f.duration = durationSeconds(item.durationMs)
         updatedCount = updatedCount + 1
       end
     end)
@@ -3787,7 +3944,7 @@ end
 handlers.list_tags = function(params)
   local spr = app.sprite
   if not spr then error("No active sprite.") end
-  local tags = {}
+  local tags = listOf()
   for _, t in ipairs(spr.tags) do
     local direction = "forward"
     if t.aniDir == AniDir.REVERSE then direction = "reverse"
@@ -4574,8 +4731,12 @@ initWebSocket = function(dlg)
         elseif not state.authenticated then
           state.wsOpen = false
           deferSocketStopAndScheduleReconnect(dlg, generation)
-        elseif req.id and req.command and handlers[req.command] then
-          local success, resultOrErr = pcall(handlers[req.command], req.params or {})
+        elseif req.id and req.command and handlers[req.command] and COMMAND_CONTRACT[req.command] then
+          local success, resultOrErr = pcall(function()
+            local params = req.params or {}
+            checkCommandParams(req.command, params)
+            return handlers[req.command](params)
+          end)
           local response = { id = req.id, success = success }
           if success then
             response.result = resultOrErr

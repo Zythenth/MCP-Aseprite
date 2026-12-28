@@ -168,9 +168,9 @@ export function registerLayerTools(server, dispatcher, stateTracker) {
             "hsl_hue", "hsl_saturation", "hsl_color", "hsl_luminosity", "addition", "subtract", "divide",
         ]),
         returnPreview: z.boolean().optional().default(false),
-    }, async (params) => {
+    }, async ({ name, ...command }) => {
         try {
-            return bridgeToolResult(await dispatcher.send("set_layer_blend_mode", params, 10000), stateTracker, params.returnPreview);
+            return bridgeToolResult(await dispatcher.send("set_layer_blend_mode", { ...command, layerName: name }, 10000), stateTracker, command.returnPreview);
         }
         catch (error) {
             return bridgeToolError(error);
@@ -181,11 +181,11 @@ export function registerLayerTools(server, dispatcher, stateTracker) {
         layerIndex: z.number().int().min(0).optional(),
         confirm: z.boolean(),
         returnPreview: z.boolean().optional().default(false),
-    }, async (params) => {
-        if (!params.confirm)
+    }, async ({ name, ...command }) => {
+        if (!command.confirm)
             return confirmationError("merge_down_layer");
         try {
-            return bridgeToolResult(await dispatcher.send("merge_down_layer", params, 15000), stateTracker, params.returnPreview);
+            return bridgeToolResult(await dispatcher.send("merge_down_layer", { ...command, layerName: name }, 15000), stateTracker, command.returnPreview);
         }
         catch (error) {
             return bridgeToolError(error);

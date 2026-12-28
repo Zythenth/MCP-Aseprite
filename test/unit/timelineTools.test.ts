@@ -11,7 +11,7 @@ describe("Timeline Advanced Tools (copy_cel, move_cel, move_frame, set_frame_dur
   describe("copy_cel", () => {
     it("copies a cel independently to another frame and clones its pixel buffer", () => {
       engine.executeCommand("create_frame", { duration: 100 });
-      engine.executeCommand("set_pixel", { x: 2, y: 2, color: "#FF0000FF" });
+      engine.executeCommand("set_pixel", { frameNumber: 1, x: 2, y: 2, color: "#FF0000FF" });
 
       const initialRev = engine.revision;
       const copyResult = engine.executeCommand("copy_cel", {
@@ -97,7 +97,7 @@ describe("Timeline Advanced Tools (copy_cel, move_cel, move_frame, set_frame_dur
   describe("move_cel", () => {
     it("moves a cel to another frame, preserves identity and metadata, and removes it from the source frame", () => {
       engine.executeCommand("create_frame", { duration: 100 });
-      engine.executeCommand("set_pixel", { x: 3, y: 3, color: "#112233FF" });
+      engine.executeCommand("set_pixel", { frameNumber: 1, x: 3, y: 3, color: "#112233FF" });
 
       const initialCel = engine.cels.get("0:1")!;
       initialCel.zIndex = 7;
@@ -194,9 +194,9 @@ describe("Timeline Advanced Tools (copy_cel, move_cel, move_frame, set_frame_dur
 
       const info = engine.executeCommand("get_sprite_info", {});
       expect(info.frames.length).toBe(3);
-      expect(info.frames[0].duration).toBe(0.2); // was frame 2
-      expect(info.frames[1].duration).toBe(0.3); // was frame 3
-      expect(info.frames[2].duration).toBe(0.1); // was frame 1
+      expect(info.frames[0].duration).toBe(200); // was frame 2
+      expect(info.frames[1].duration).toBe(300); // was frame 3
+      expect(info.frames[2].duration).toBe(100); // was frame 1
 
       expect(engine.executeCommand("get_pixel_grid", { frameNumber: 1, format: "hex" }).grid[0][0]).toBe("#00FF00FF");
       expect(engine.executeCommand("get_pixel_grid", { frameNumber: 2, format: "hex" }).grid[0][0]).toBe("#0000FFFF");
@@ -217,9 +217,9 @@ describe("Timeline Advanced Tools (copy_cel, move_cel, move_frame, set_frame_dur
       expect(moveRes.moved).toBe(true);
 
       const info = engine.executeCommand("get_sprite_info", {});
-      expect(info.frames[0].duration).toBe(0.3);
-      expect(info.frames[1].duration).toBe(0.1);
-      expect(info.frames[2].duration).toBe(0.2);
+      expect(info.frames[0].duration).toBe(300);
+      expect(info.frames[1].duration).toBe(100);
+      expect(info.frames[2].duration).toBe(200);
 
       expect(engine.executeCommand("get_pixel_grid", { frameNumber: 1, format: "hex" }).grid[1][1]).toBe("#333333FF");
       expect(engine.executeCommand("get_pixel_grid", { frameNumber: 2, format: "hex" }).grid[1][1]).toBe("#111111FF");
@@ -241,11 +241,11 @@ describe("Timeline Advanced Tools (copy_cel, move_cel, move_frame, set_frame_dur
       const introTag = tags.find((t: any) => t.name === "intro");
       const actionTag = tags.find((t: any) => t.name === "action");
       expect(introTag).toBeDefined();
-      expect(introTag.fromFrame).toBe(1);
-      expect(introTag.toFrame).toBe(2);
+      expect(introTag.from).toBe(1);
+      expect(introTag.to).toBe(2);
       expect(actionTag).toBeDefined();
-      expect(actionTag.fromFrame).toBe(3);
-      expect(actionTag.toFrame).toBe(4);
+      expect(actionTag.from).toBe(3);
+      expect(actionTag.to).toBe(4);
     });
 
     it("preserves MockCel identity and metadata when moving frame", () => {
@@ -299,9 +299,9 @@ describe("Timeline Advanced Tools (copy_cel, move_cel, move_frame, set_frame_dur
       expect(res.updatedFrames).toBe(3);
 
       const info = engine.executeCommand("get_sprite_info", {});
-      expect(info.frames[0].duration).toBe(0.15);
-      expect(info.frames[1].duration).toBe(0.25);
-      expect(info.frames[2].duration).toBe(0.35);
+      expect(info.frames[0].duration).toBe(150);
+      expect(info.frames[1].duration).toBe(250);
+      expect(info.frames[2].duration).toBe(350);
     });
 
     it("rejects invalid duration values or non-existent frame numbers without partial modifications", () => {
@@ -357,9 +357,9 @@ describe("Timeline Advanced Tools (copy_cel, move_cel, move_frame, set_frame_dur
       ]);
 
       const info = engine.executeCommand("get_sprite_info", {});
-      expect(info.frames[0].duration).toBe(0.22);
-      expect(info.frames[1].duration).toBe(0.22);
-      expect(info.frames[2].duration).toBe(0.22);
+      expect(info.frames[0].duration).toBe(220);
+      expect(info.frames[1].duration).toBe(220);
+      expect(info.frames[2].duration).toBe(220);
     });
 
     it("rejects mixing durations list with range parameters without altering durations or revision", () => {
@@ -472,8 +472,8 @@ describe("Timeline Advanced Tools (copy_cel, move_cel, move_frame, set_frame_dur
       expect(tags.find((t: any) => t.name === "walk")).toBeUndefined();
       const runTag = tags.find((t: any) => t.name === "run");
       expect(runTag).toBeDefined();
-      expect(runTag.fromFrame).toBe(2);
-      expect(runTag.toFrame).toBe(3);
+      expect(runTag.from).toBe(2);
+      expect(runTag.to).toBe(3);
       expect(runTag.direction).toBe("pingpong");
       expect(runTag.repeats).toBe(0);
     });

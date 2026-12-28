@@ -163,9 +163,9 @@ export function assertPixelInGrid(
   expectedHex: string
 ): void {
   expect(grid).toBeDefined();
-  expect(grid.pixels || grid.matrix).toBeDefined();
+  expect(grid.grid).toBeDefined();
 
-  const matrix = (grid.pixels || grid.matrix) as any[][];
+  const matrix = grid.grid as any[][];
   expect(matrix.length).toBeGreaterThan(y);
   expect(matrix[y].length).toBeGreaterThan(x);
 

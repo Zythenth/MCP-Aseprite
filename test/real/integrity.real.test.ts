@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { mountSmallDisk, remountReadOnly } from "./harness/disk.js";
+import { canMount, mountSmallDisk, remountReadOnly } from "./harness/disk.js";
 import { celPixels, hasRealEditor, RealEditor, sleep } from "./harness/editor.js";
 import { knownDefect } from "./harness/knownDefect.js";
 
@@ -51,7 +51,7 @@ describe.skipIf(!hasRealEditor)("artwork integrity in the real editor", () => {
     expect(celPixels(await editor.onDisk(), "Map")).toEqual(before);
   });
 
-  knownDefect("merging a layer by name merges that layer, not the active one", "another layer was merged", async () => {
+  it("merging a layer by name merges that layer, not the active one", async () => {
     for (const [x, name] of ["A", "B", "C"].entries()) {
       await editor.ok("create_layer", { name });
       await editor.ok("set_pixel", { layerName: name, x, y: 0, color: RED });
@@ -86,7 +86,7 @@ describe.skipIf(!hasRealEditor)("artwork integrity in the real editor", () => {
     expect(active, "another document became active").toBe(name);
   });
 
-  knownDefect("saving to a read-only folder is an error and the sprite stays unsaved", "a failed save was reported as done", async () => {
+  knownDefect.skipIf(!canMount)("saving to a read-only folder is an error and the sprite stays unsaved", "a failed save was reported as done", async () => {
     const folder = path.join(editor.workspace, "read-only");
     const unmount = mountSmallDisk(folder, 256);
     try {
@@ -98,7 +98,7 @@ describe.skipIf(!hasRealEditor)("artwork integrity in the real editor", () => {
     } finally { unmount(); }
   });
 
-  knownDefect("running out of disk space never damages the previous file", "a failed save was reported as done", async () => {
+  knownDefect.skipIf(!canMount)("running out of disk space never damages the previous file", "a failed save was reported as done", async () => {
     const folder = path.join(editor.workspace, "small-disk");
     const unmount = mountSmallDisk(folder, 64);
     try {

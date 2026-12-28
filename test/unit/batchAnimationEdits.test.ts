@@ -348,7 +348,7 @@ describe("batch_animation_edits Unit & Mock Tests", () => {
       expect(updatedCel.data).toBe("custom_metadata");
     });
 
-    it("returns pngBase64 preview when returnPreview is requested", () => {
+    it("returns a preview when returnPreview is requested", () => {
       const res = engine.executeCommand("batch_animation_edits", {
         operations: [
           {
@@ -362,8 +362,8 @@ describe("batch_animation_edits Unit & Mock Tests", () => {
       });
 
       expect(res.success).toBe(true);
-      expect(typeof res.pngBase64).toBe("string");
-      expect(res.pngBase64.length).toBeGreaterThan(0);
+      expect(typeof res.preview.rgbaBase64).toBe("string");
+      expect(res.preview.rgbaBase64.length).toBeGreaterThan(0);
     });
 
     describe("Boundary and limit validation in MockEngine", () => {

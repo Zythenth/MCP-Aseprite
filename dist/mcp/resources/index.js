@@ -1,3 +1,4 @@
+import { bridgeCanvasPngBase64 } from "../../image/bridgeCanvas.js";
 export function registerMcpResources(server, dispatcher, _stateTracker) {
     // 1. aseprite://active-sprite/info
     server.resource("active-sprite-info", "aseprite://active-sprite/info", { mimeType: "application/json" }, async () => {
@@ -60,7 +61,7 @@ export function registerMcpResources(server, dispatcher, _stateTracker) {
                     {
                         uri: "aseprite://active-sprite/preview",
                         mimeType: "image/png",
-                        blob: canvas.pngBase64,
+                        blob: bridgeCanvasPngBase64(canvas),
                     },
                 ],
             };

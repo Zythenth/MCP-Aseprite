@@ -1,6 +1,7 @@
 // src/mcp/resources/index.ts
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { CommandDispatcher } from "../../bridge/dispatcher.js";
+import { bridgeCanvasPngBase64 } from "../../image/bridgeCanvas.js";
 import { BridgeState } from "../../bridge/state.js";
 
 export function registerMcpResources(
@@ -83,7 +84,7 @@ export function registerMcpResources(
             {
               uri: "aseprite://active-sprite/preview",
               mimeType: "image/png",
-              blob: canvas.pngBase64,
+              blob: bridgeCanvasPngBase64(canvas),
             },
           ],
         };

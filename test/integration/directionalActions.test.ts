@@ -182,7 +182,7 @@ describe("directional action MCP tools", () => {
     const frames: any = await client.callTool({ name: "list_frames", arguments: {} });
     const tags: any = await client.callTool({ name: "list_tags", arguments: {} });
     expect(text(frames).frames).toHaveLength(2);
-    expect(text(tags).tags).toEqual([expect.objectContaining({ name: "source_sequence", fromFrame: 1, toFrame: 2 })]);
+    expect(text(tags).tags).toEqual([expect.objectContaining({ name: "source_sequence", from: 1, to: 2 })]);
   });
 
   it("compares grounded contact duration when reviewing a run", async () => {
