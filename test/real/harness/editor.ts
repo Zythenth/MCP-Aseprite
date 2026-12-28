@@ -232,6 +232,7 @@ export class RealEditor {
         const socket = net.connect(this.port, "127.0.0.1", () => { socket.destroy(); resolve(true); });
         socket.once("error", () => resolve(false));
       });
+      if (this.daemon.exitCode !== null) throw new Error(`The daemon of the test ended, and another program may have its port:\n${this.daemonLog()}`);
       if (open) return;
       await sleep(50);
     }

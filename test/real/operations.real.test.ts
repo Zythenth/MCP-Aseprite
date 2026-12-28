@@ -38,9 +38,10 @@ describe.skipIf(!hasRealEditor)("changes whose answer does not come, in the real
       const ended = new Promise((resolve) => editor.daemon.once("exit", resolve));
       editor.daemon.kill("SIGKILL");
       await ended;
-      wake();
+      // Before the editor goes on: when it is late, the server starts a daemon of its own, and the next round would wait for the end of the wrong one.
       await editor.startDaemon();
       const started = Date.now();
+      wake();
       const { json } = await painting;
       expect(Date.now() - started, "it does not wait for an answer that cannot come").toBeLessThan(process.env.CI ? 15_000 : 5_000);
       await editor.waitConnected();
