@@ -2,6 +2,7 @@
 // bridge checks names, parameters and access classes by itself. Run after `npm run build`.
 // With --check it only reports whether the bridge is up to date.
 import { readFile, writeFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -12,17 +13,21 @@ const END = "-- END GENERATED CONTRACT";
 
 const { COMMAND_CONTRACTS, isReadOnlyCommand, needsDocument } = await import(pathToFileURL(path.join(root, "dist/bridge/contracts/commands.js")));
 
+const { version } = JSON.parse(await readFile(path.join(root, "package.json"), "utf8"));
+
 const lines = Object.entries(COMMAND_CONTRACTS).map(([name, contract]) => {
   const params = Object.entries(contract.params).map(([field, type]) => `${field} = ${JSON.stringify(type)}`);
   return `  ${name} = { access = "${contract.access}", ${isReadOnlyCommand(name, contract.params) ? "readOnly = true, " : ""}${needsDocument(name, contract.params) ? "needsDocument = true, " : ""}params = { ${params.join(", ")}${params.length ? " " : ""}} },`;
 });
-const block = [BEGIN, "local COMMAND_CONTRACT = {", ...lines, "}", END].join("\n");
+const makeBlock = (build) => [BEGIN, `local BRIDGE_VERSION, BRIDGE_BUILD = "${version}", "${build}"`, "local COMMAND_CONTRACT = {", ...lines, "}", END].join("\n");
 
 const source = await readFile(bridgePath, "utf8");
 const start = source.indexOf(BEGIN);
 const end = source.indexOf(END);
 if (start < 0 || end < 0) throw new Error("The Lua bridge does not contain the generated contract markers.");
-const updated = source.slice(0, start) + block + source.slice(end + END.length);
+const withBuild = (build) => source.slice(0, start) + makeBlock(build) + source.slice(end + END.length);
+// Identifies this exact bridge, so that aseprite_status can tell when Aseprite runs another one.
+const updated = withBuild(createHash("sha256").update(withBuild("")).digest("hex").slice(0, 12));
 
 if (process.argv.includes("--check")) {
   if (updated !== source) {

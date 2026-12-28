@@ -8,19 +8,12 @@ installStdoutGuard();
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { config } from "./config.js";
 import { createMcpServer } from "./mcp/server.js";
-import { SharedBridgeClient } from "./bridge/sharedClient.js";
-import { launchBridgeDaemon } from "./bridge/daemonLauncher.js";
+import { DaemonConnection } from "./bridge/connection.js";
 import { CommandDispatcher } from "./bridge/dispatcher.js";
 import { BridgeState } from "./bridge/state.js";
 
-const BRIDGE_RETRY_DELAY_MS = 1_000;
-const DAEMON_SPAWN_COOLDOWN_MS = 5_000;
-
-function isConnectionRefused(error: unknown): boolean {
-  if (typeof error !== "object" || error === null) return false;
-  if ("code" in error && (error as NodeJS.ErrnoException).code === "ECONNREFUSED") return true;
-  return error instanceof Error && error.message.includes("ECONNREFUSED");
-}
+/** How long the end of the process may wait for the connections to close. */
+const SHUTDOWN_LIMIT_MS = 1_500;
 
 async function main(): Promise<void> {
   logger.info(`Starting ${config.serverName} v${config.serverVersion}...`);
@@ -42,101 +35,20 @@ async function main(): Promise<void> {
   await server.connect(transport);
   logger.info(`${config.serverName} connected to stdio transport successfully.`);
 
-  // 5. Every stdio process joins a persistent local bridge daemon. The daemon is
-  // auto-started on demand and outlives individual conversations, so Aseprite
-  // keeps one stable socket while MCP clients come and go.
-  let sharedBridge: SharedBridgeClient | null = null;
-  let retryTimer: NodeJS.Timeout | null = null;
+  const connection = new DaemonConnection(dispatcher, state, { host: config.host, port: config.port });
+
+  // 5. Graceful Shutdown and Lifecycle Hooks
   let isShuttingDown = false;
-  let bridgeStartInProgress = false;
-  let lastDaemonSpawnAt = 0;
-
-  const scheduleBridgeRetry = () => {
-    if (retryTimer || isShuttingDown) return;
-    retryTimer = setTimeout(() => {
-      retryTimer = null;
-      void startBridge().catch((retryError: unknown) => {
-        logger.error("Bridge retry failed unexpectedly:", retryError);
-      });
-    }, BRIDGE_RETRY_DELAY_MS);
-  };
-
-  const startBridge = async (): Promise<void> => {
-    if (isShuttingDown || sharedBridge || bridgeStartInProgress) return;
-    bridgeStartInProgress = true;
-
-    logger.info(`Joining persistent Aseprite bridge on ${config.host}:${config.port}...`);
-    const peer = new SharedBridgeClient(dispatcher, state, {
-      host: config.host,
-      port: config.port,
-    });
-    sharedBridge = peer;
-    peer.once("disconnect", () => {
-      if (sharedBridge !== peer) return;
-      sharedBridge = null;
-      if (isShuttingDown) return;
-      state.setConnectionIssue("Persistent bridge stopped; restarting it automatically.");
-      scheduleBridgeRetry();
-    });
-
-    try {
-      await peer.connect();
-      if (isShuttingDown) {
-        await peer.close();
-        return;
-      }
-      if (sharedBridge !== peer || !peer.isConnected()) {
-        sharedBridge = null;
-        state.setConnectionIssue("Persistent bridge stopped; restarting it automatically.");
-        scheduleBridgeRetry();
-        return;
-      }
-      logger.info(`Joined persistent Aseprite bridge on ws://${config.host}:${config.port}.`);
-    } catch (error: unknown) {
-      if (sharedBridge === peer) sharedBridge = null;
-      await peer.close().catch(() => undefined);
-      if (isShuttingDown) return;
-
-      if (isConnectionRefused(error) && Date.now() - lastDaemonSpawnAt >= DAEMON_SPAWN_COOLDOWN_MS) {
-        lastDaemonSpawnAt = Date.now();
-        const daemon = launchBridgeDaemon();
-        state.setConnectionIssue(
-          `Starting the persistent Aseprite bridge daemon on port ${config.port}; retrying automatically.`
-        );
-        logger.info(`Persistent bridge daemon launch requested (pid ${daemon.pid ?? "pending"}).`);
-      } else {
-        state.setConnectionIssue(
-          `Could not join the persistent bridge on port ${config.port}: ${error instanceof Error ? error.message : String(error)} ` +
-            "aseprite-mcp will keep retrying automatically."
-        );
-        logger.warn(`Persistent bridge join failed: ${error instanceof Error ? error.message : String(error)}`);
-      }
-      scheduleBridgeRetry();
-    } finally {
-      bridgeStartInProgress = false;
-    }
-  };
-
-  // 6. Graceful Shutdown and Lifecycle Hooks
-  const shutdown = async (signal: string) => {
+  const shutdown = async (reason: string) => {
     if (isShuttingDown) return;
     isShuttingDown = true;
-    logger.info(`Received ${signal}. Starting graceful shutdown...`);
-
+    logger.info(`${reason}. Starting graceful shutdown...`);
+    setTimeout(() => process.exit(0), SHUTDOWN_LIMIT_MS).unref();
     try {
-      if (retryTimer) {
-        clearTimeout(retryTimer);
-        retryTimer = null;
-      }
-      if (sharedBridge) {
-        await sharedBridge.close();
-        sharedBridge = null;
-        logger.info("Shared bridge peer closed.");
-      }
-      if (server && typeof server.close === "function") {
-        await server.close();
-        logger.info("MCP server closed.");
-      }
+      // Whoever sends its last requests and closes the input still gets the answers.
+      while (dispatcher.getPendingCount() > 0) await new Promise((resolve) => setTimeout(resolve, 20));
+      await connection.close();
+      await server.close();
     } catch (err) {
       logger.error("Error encountered during graceful shutdown:", err);
     } finally {
@@ -144,10 +56,11 @@ async function main(): Promise<void> {
     }
   };
 
-  process.on("SIGINT", () => void shutdown("SIGINT"));
-  process.on("SIGTERM", () => void shutdown("SIGTERM"));
-
-  await startBridge();
+  process.on("SIGINT", () => void shutdown("Received SIGINT"));
+  process.on("SIGTERM", () => void shutdown("Received SIGTERM"));
+  // A client ends a conversation by closing the input, and may be gone without sending a signal.
+  process.stdin.once("end", () => void shutdown("The client closed the input"));
+  process.stdin.once("close", () => void shutdown("The client closed the input"));
 
   process.on("uncaughtException", (error: Error) => {
     logger.error("Uncaught exception in server process:", error);
@@ -157,6 +70,8 @@ async function main(): Promise<void> {
   process.on("unhandledRejection", (reason: unknown) => {
     logger.error("Unhandled promise rejection in server process:", reason);
   });
+
+  await connection.start();
 }
 
 main().catch((err: unknown) => {

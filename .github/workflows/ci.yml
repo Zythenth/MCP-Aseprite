@@ -42,6 +42,19 @@ jobs:
           npm run check:generated
           git status --porcelain -- dist lua
           test -z "$(git status --porcelain -- dist lua)"
+      - name: Install the extension with the Windows installer
+        if: matrix.os == 'windows-latest'
+        shell: powershell
+        run: |
+          $aseprite = Join-Path ([Environment]::GetFolderPath('ApplicationData')) 'Aseprite'
+          New-Item -ItemType Directory -Force (Join-Path $aseprite 'scripts') | Out-Null
+          Set-Content (Join-Path $aseprite 'scripts\aseprite-bridge.lua') 'old'
+          foreach ($round in 1, 2) { .\install.ps1 -SkipTests; if ($LASTEXITCODE) { exit $LASTEXITCODE } }
+          $extension = Join-Path $aseprite 'extensions\aseprite-mcp-bridge'
+          foreach ($file in 'package.json', 'aseprite-mcp-bridge.lua', 'server\dist\bridge\daemon.js', '__info.json') {
+            if (-not (Test-Path (Join-Path $extension $file))) { throw "Missing $file" }
+          }
+          if (Test-Path (Join-Path $aseprite 'scripts\aseprite-bridge.lua')) { throw 'The old copy of the bridge is still there' }
 
   audit:
     name: Known vulnerabilities

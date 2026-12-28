@@ -79,9 +79,11 @@ describe("authentication of the local connection", () => {
         connection.send({ event: "authenticate", data: { ...identity, ...extra } });
         expect(await connection.next()).toMatchObject({ event: "hello_rejected", data: { code: "AUTHENTICATION_FAILED" } });
         expect(await connection.closed).toEqual({ code: 1008, reason: "Invalid bridge authentication" });
+        // One refusal can come from an editor that was held for a while. Restarting it would lose work.
+        if (Object.keys(extra).length === 0) expect(state.getConnectionIssue()?.code).not.toBe("EXTENSION_TOKEN_DIFFERS");
       }
       expectNobodyInside();
-      if (role === "bridge") expect(state.getConnectionIssue()).toMatch(/another access token/);
+      if (role === "bridge") expect(state.getConnectionIssue()?.message).toMatch(/another access token/);
     });
   }
 
@@ -133,7 +135,7 @@ describe("authentication of the local connection", () => {
     const client = new SharedBridgeClient(new CommandDispatcher(), new BridgeState(), { host: "127.0.0.1", port: server.getPort(), token: TOKEN });
     const peerState = (client as unknown as { state: BridgeState }).state;
     await client.connect();
-    expect(peerState.getConnectionIssue()).toMatch(/from another version/);
+    expect(peerState.getConnectionIssue()?.message).toMatch(/from another version/);
     await (await connect()).authenticate("bridge", TOKEN, bridgeIdentity());
     await vi.waitFor(() => expect(peerState.getConnectionIssue()).toBeNull());
     await client.close();
@@ -218,7 +220,7 @@ describe("authentication of the local connection", () => {
         connection.send(new ConnectionHandshake(role, own.getPort(), token).hello());
         expect(await connection.next()).toMatchObject({ event: "hello_rejected", data: { code: "TOKEN_UNAVAILABLE" } });
       }
-      expect(ownState.getConnectionIssue()).toMatch(/cannot read the access token/);
+      expect(ownState.getConnectionIssue()?.message).toMatch(/cannot read the access token/);
       expect(own.getPeerCount()).toBe(1);
       rotateBridgeToken();
       expect(await (await attempt()).authenticate("client", ensureBridgeToken(), clientIdentity())).toMatchObject({ event: "peer_ack" });

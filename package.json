@@ -19,7 +19,7 @@
     "start.ps1"
   ],
   "scripts": {
-    "build": "tsc && node scripts/prune-dist.mjs",
+    "build": "tsc -p tsconfig.build.json && node scripts/prune-dist.mjs",
     "generate:contract": "node scripts/generate-bridge-contract.mjs",
     "package:extension": "node scripts/package-extension.mjs",
     "setup:token": "node dist/bridge/setupToken.js",

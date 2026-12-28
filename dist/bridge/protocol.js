@@ -32,6 +32,7 @@ export var BridgeErrorCode;
     BridgeErrorCode["DOCUMENT_CLOSED"] = "DOCUMENT_CLOSED";
     BridgeErrorCode["REVISION_CHANGED"] = "REVISION_CHANGED";
     BridgeErrorCode["DOCUMENT_RESERVED"] = "DOCUMENT_RESERVED";
+    BridgeErrorCode["EDITOR_WAITING"] = "EDITOR_WAITING";
     BridgeErrorCode["AMBIGUOUS_LAYER"] = "AMBIGUOUS_LAYER";
     BridgeErrorCode["READ_ONLY"] = "READ_ONLY";
     BridgeErrorCode["PATH_NOT_ALLOWED"] = "PATH_NOT_ALLOWED";

@@ -161,7 +161,7 @@ local function parseBridgeHost()
 end
 
 local BRIDGE_HOST, REMOTE_MODE = parseBridgeHost()
-local WS_BASE_URL = "ws://" .. BRIDGE_HOST .. ":" .. PORT
+local WS_BASE_URL = "ws://" .. (BRIDGE_HOST:find(":") and "[" .. BRIDGE_HOST .. "]" or BRIDGE_HOST) .. ":" .. PORT
 local WS_URL = WS_BASE_URL
 
 local MAX_PIXELS_BATCH = 100000
@@ -517,7 +517,22 @@ function bridgeJson.decode(text)
   return result
 end
 
+-- A name written by another program may not be UTF-8, and the other side drops a connection that
+-- sends such a text. What cannot be read becomes the usual mark for it.
+local function validUtf8(s)
+  local length, wrong = utf8.len(s)
+  if length then return s end
+  local parts, from = {}, 1
+  while not length do
+    table.insert(parts, s:sub(from, wrong - 1) .. "\u{FFFD}")
+    from = wrong + 1
+    length, wrong = utf8.len(s, from)
+  end
+  return table.concat(parts) .. s:sub(from)
+end
+
 local function escapeString(s)
+  s = validUtf8(s)
   return '"' .. s:gsub('["\\%z%c]', function(c)
     local b = string.byte(c)
     if b == 34 then return '\\"'
@@ -662,13 +677,13 @@ state.authenticated = false
 -- What the server already knows about the active sprite.
 state.reported = {}
 state.connectionGeneration = 0
+state.installedAs = "script"
 state.reconnectEnabled = true
 state.reconnectTimer = nil
 state.socketStopTimer = nil
 state.wsOpen = false
 state.healthTimer = nil
 state.healthCheckCount = 0
-state.daemonLaunchAttempted = false
 
 -- ------------------------------------------------------------------------------
 -- Helper: Errors with a stable code
@@ -1517,6 +1532,7 @@ end
 -- Command Contract
 -- ------------------------------------------------------------------------------
 -- BEGIN GENERATED CONTRACT (npm run generate:contract; do not edit by hand)
+local BRIDGE_VERSION, BRIDGE_BUILD = "0.1.0", "60624ca9cce8"
 local COMMAND_CONTRACT = {
   aseprite_status = { access = "read", readOnly = true, params = { } },
   get_sprite_info = { access = "read", readOnly = true, params = { } },
@@ -5100,8 +5116,26 @@ function documents.watch(document)
   pcall(function() spr.events:on('filenamechange', function() documents.report() end) end)
 end
 
-local function runCommand(command, params, access, wanted, client)
+local runCommand
+
+-- The editor only gives a turn to another command while the first one waits in a window. Until
+-- the user answers it, the sprites can be looked at and nothing else.
+local function runWhileWaiting(command, params, access, wanted, client)
+  if COMMAND_CONTRACT[command].access ~= "read" then
+    fail("EDITOR_WAITING", "Nothing was done: Aseprite has a window open by '" .. state.runningCommand .. "' that waits for the user. Ask them to look at Aseprite, and try again after it.")
+  end
+  local running = { state.runningCommand, documents.client, documents.wanted, approximations }
+  local ok, result = pcall(runCommand, command, params, access, wanted, client, true)
+  state.runningCommand, documents.client, documents.wanted, approximations = table.unpack(running, 1, 4)
+  if not ok then error(result, 0) end
+  if command == "aseprite_status" then result.waitingFor = state.runningCommand end
+  return result
+end
+
+runCommand = function(command, params, access, wanted, client, whileWaiting)
+  if state.runningCommands > 0 and not whileWaiting then return runWhileWaiting(command, params, access, wanted, client) end
   documents.client = client or "daemon"
+  state.runningCommand = command
   checkCommandParams(command, params)
   requireAccess(command, params, access)
   documents.check(command, params, wanted)
@@ -5141,6 +5175,14 @@ end
 -- UI Status Indicator & WebSocket Client Initializer
 -- ------------------------------------------------------------------------------
 local initWebSocket
+
+-- The window only shows the connection. Closing it does not end anything.
+local window = {}
+
+function window.tell(text)
+  state.statusText = text
+  if state.dialog then state.dialog:modify{ id = "status_lbl", text = text } end
+end
 
 local function stopReconnectFallback()
   if state.reconnectTimer then
@@ -5198,7 +5240,7 @@ handlers.show_human_approval = function(params)
   }
 end
 
-local function scheduleReconnectFallback(dlg, generation, delay)
+local function scheduleReconnectFallback(generation, delay)
   if not state.reconnectEnabled or state.connectionGeneration ~= generation or state.authenticated then
     return
   end
@@ -5222,7 +5264,7 @@ local function scheduleReconnectFallback(dlg, generation, delay)
         if staleWs then
           pcall(function() staleWs:close() end)
         end
-        initWebSocket(dlg)
+        initWebSocket()
       end
     end
   }
@@ -5235,7 +5277,7 @@ end
 -- onreceive: Aseprite dispatches that callback from the socket's UI timer.
 -- Deferring the stop by one UI tick shuts down that native retry loop safely,
 -- then the guarded fallback below owns the next attempt.
-local function deferSocketStopAndScheduleReconnect(dlg, generation)
+local function deferSocketStopAndScheduleReconnect(generation)
   if not state.reconnectEnabled or state.connectionGeneration ~= generation or state.socketStopTimer then
     return
   end
@@ -5257,7 +5299,7 @@ local function deferSocketStopAndScheduleReconnect(dlg, generation)
       if activeWs then
         pcall(function() activeWs:close() end)
       end
-      scheduleReconnectFallback(dlg, generation)
+      scheduleReconnectFallback(generation)
     end
   }
   state.socketStopTimer = timer
@@ -5267,7 +5309,7 @@ end
 -- A TCP peer can disappear without an immediate CLOSE/ERROR notification on
 -- some Aseprite 1.3 builds. A small ping from Aseprite makes that failure
 -- observable, while the existing guarded fallback performs the replacement.
-local function startBridgeHealthCheck(dlg)
+local function startBridgeHealthCheck()
   if state.healthTimer then
     return
   end
@@ -5276,7 +5318,7 @@ local function startBridgeHealthCheck(dlg)
   timer = Timer{
     interval = 3,
     ontick = function()
-      if not state.reconnectEnabled or state.dialog ~= dlg then
+      if not state.reconnectEnabled then
         pcall(function() timer:stop() end)
         if state.healthTimer == timer then
           state.healthTimer = nil
@@ -5289,7 +5331,7 @@ local function startBridgeHealthCheck(dlg)
       if state.runningCommands == 0 then documents.report() end
       if not state.authenticated then
         if not state.reconnectTimer and not state.socketStopTimer then
-          scheduleReconnectFallback(dlg, state.connectionGeneration)
+          scheduleReconnectFallback(state.connectionGeneration)
         end
         return
       end
@@ -5302,7 +5344,7 @@ local function startBridgeHealthCheck(dlg)
         state.wsOpen = false
         state.authenticated = false
         if not state.reconnectTimer and not state.socketStopTimer then
-          scheduleReconnectFallback(dlg, state.connectionGeneration)
+          scheduleReconnectFallback(state.connectionGeneration)
         end
       end
     end
@@ -5311,7 +5353,7 @@ local function startBridgeHealthCheck(dlg)
   timer:start()
 end
 
-initWebSocket = function(dlg)
+initWebSocket = function()
   stopReconnectFallback()
   stopDeferredSocketClose()
   state.reconnectEnabled = true
@@ -5328,20 +5370,20 @@ initWebSocket = function(dlg)
   local token, problem = access.readToken()
   if not token then
     -- The daemon that this extension has just started may still be creating it.
-    dlg:modify{ id = "status_lbl", text = problem }
-    scheduleReconnectFallback(dlg, generation, 1)
+    window.tell(problem)
+    scheduleReconnectFallback(generation, 1)
     return
   end
   local nonce
   local daemonVerified = false
   local function giveUp(status)
-    dlg:modify{ id = "status_lbl", text = status }
+    window.tell(status)
     state.wsOpen = false
     state.authenticated = false
-    deferSocketStopAndScheduleReconnect(dlg, generation)
+    deferSocketStopAndScheduleReconnect(generation)
   end
 
-  dlg:modify{ id = "status_lbl", text = "Connecting to " .. BRIDGE_HOST .. ":" .. PORT .. "..." }
+  window.tell("Connecting to " .. BRIDGE_HOST .. ":" .. PORT .. "...")
 
   state.ws = WebSocket{
     url = WS_URL,
@@ -5359,7 +5401,7 @@ initWebSocket = function(dlg)
         daemonVerified = false
         -- The socket reconnects on its own, so a new number is needed each time it opens.
         nonce = access.createNonce(token)
-        dlg:modify{ id = "status_lbl", text = "Authenticating (" .. PORT .. ")..." }
+        window.tell("Authenticating (" .. PORT .. ")...")
         local hello = {
           event = "hello",
           data = { bridgeProtocolVersion = BRIDGE_PROTOCOL_VERSION, role = "bridge", nonce = nonce }
@@ -5370,14 +5412,14 @@ initWebSocket = function(dlg)
       elseif msgType == WebSocketMessageType.CLOSE then
         state.wsOpen = false
         state.authenticated = false
-        dlg:modify{ id = "status_lbl", text = "Disconnected (Reconnecting...)" }
-        deferSocketStopAndScheduleReconnect(dlg, generation)
+        window.tell("Disconnected (Reconnecting...)")
+        deferSocketStopAndScheduleReconnect(generation)
 
       elseif msgType == WebSocketMessageType.ERROR then
         state.wsOpen = false
         state.authenticated = false
-        dlg:modify{ id = "status_lbl", text = "MCP server unavailable on " .. BRIDGE_HOST .. ":" .. PORT .. " (retrying...)" }
-        deferSocketStopAndScheduleReconnect(dlg, generation)
+        window.tell("MCP server unavailable on " .. BRIDGE_HOST .. ":" .. PORT .. " (retrying...)")
+        deferSocketStopAndScheduleReconnect(generation)
 
       elseif msgType == WebSocketMessageType.TEXT then
         local ok, req = pcall(bridgeJson.decode, data)
@@ -5403,6 +5445,7 @@ initWebSocket = function(dlg)
                 apiVersion = tonumber(app.apiVersion) or 0,
                 sessionId = state.sessionId,
                 revision = documents.active() and documents.active().revision or 0,
+                extension = { version = BRIDGE_VERSION, build = BRIDGE_BUILD, installedAs = state.installedAs },
                 capabilities = {
                   animationBatch = true,
                   changeJournal = true,
@@ -5424,7 +5467,7 @@ initWebSocket = function(dlg)
             state.reported = {}
             documents.report()
             local syncStatus = details.resyncRequired and "resync required" or "in sync"
-            dlg:modify{ id = "status_lbl", text = "Connected (" .. PORT .. ") [" .. syncStatus .. "]" }
+            window.tell("Connected (" .. PORT .. ") [" .. syncStatus .. "]")
             app.tip("Connected to MCP Server (" .. BRIDGE_HOST .. ":" .. PORT .. ")", 3)
           elseif req.event == "hello_rejected" then
             local reasons = {
@@ -5466,99 +5509,104 @@ initWebSocket = function(dlg)
   state.ws:connect()
 end
 
-local function initBridge()
-  if state.dialog then
-    return
+-- A command line that starts the daemon, whatever characters its folder has.
+local launcher = {}
+
+function launcher.command(node, daemon, windows)
+  if (node .. daemon):find("[%c\"]") then return nil end
+  if not windows then
+    local function quoted(value) return "'" .. value:gsub("'", "'\\''") .. "'" end
+    return quoted(node) .. " " .. quoted(daemon) .. " >/dev/null 2>&1 &"
   end
+  -- The command line is read in the code page of the user, and the editor gives the path in UTF-8.
+  -- The part that has the name of the user goes as a variable, which Windows expands by itself.
+  local folder, rest = daemon:match("^(.-[/\\]AppData[/\\]Roaming)([/\\].*)$")
+  if folder and folder:find("[\128-\255]") then daemon = "%APPDATA%" .. rest end
+  if (rest or daemon):find("%", 1, true) or daemon:find("[\128-\255]") then return nil end
+  return 'start "" /b "' .. node .. '" "' .. daemon .. '" >NUL 2>NUL'
+end
+
+-- The extension carries its own daemon, and starts it when the editor opens. Says what happened.
+function launcher.start()
+  local source = debug.getinfo(1, "S").source:gsub("^@", "")
+  local separator = package.config:sub(1, 1)
+  local folder = source:match("^(.*)[/\\][^/\\]+$")
+  local daemon = folder and table.concat({ folder, "server", "dist", "bridge", "daemon.js" }, separator)
+  if not daemon or not app.fs.isFile(daemon) then return "Connecting..." end
+
+  local command = launcher.command(os.getenv("ASEPRITE_NODE_PATH") or "node", daemon, separator == "\\")
+  if not command then
+    return "Start your MCP client: the folder of this extension has a name that Aseprite cannot run programs from"
+  end
+  -- Inside a function so that the permission given to this script counts.
+  local ok, result = pcall(function() return os.execute(command) end)
+  if ok and result then return "Starting the MCP server..." end
+  return "The MCP server could not be started. Is Node.js installed?"
+end
+
+if rawget(_G, "__ASEPRITE_MCP_LAUNCHER_TEST_MODE") then return launcher end
+
+local function stopBridge()
+  state.reconnectEnabled = false
+  state.connectionGeneration = state.connectionGeneration + 1
+  state.wsOpen = false
+  state.authenticated = false
+  stopReconnectFallback()
+  stopDeferredSocketClose()
+  stopBridgeHealthCheck()
+  if state.ws then
+    pcall(function() state.ws:close() end)
+    state.ws = nil
+  end
+end
+
+function window.show()
+  if state.dialog then return end
+  local dlg
+  dlg = Dialog{
+    title = "Aseprite MCP Bridge",
+    onclose = function()
+      state.windowBounds = dlg.bounds
+      state.dialog = nil
+      if state.reconnectEnabled then app.tip("The MCP bridge goes on working. File > Scripts > Aseprite MCP Bridge shows it again.", 4) end
+    end
+  }
+  dlg:label{ id = "status_lbl", label = "Status:", text = state.statusText or "" }
+  dlg:label{ id = "port_lbl", label = "Target:", text = WS_BASE_URL .. (PORT_FALLBACK and " (fallback default)" or "") }
+  dlg:button{ id = "reconnect_btn", text = "Reconnect", onclick = function()
+    stopBridge()
+    initWebSocket()
+    startBridgeHealthCheck()
+  end }
+  dlg:button{ id = "disconnect_btn", text = "Disconnect", onclick = function()
+    stopBridge()
+    window.tell("Disconnected. Reconnect brings it back.")
+  end }
+  dlg:button{ id = "close_btn", text = "Hide", onclick = function() dlg:close() end }
+  dlg:show{ wait = false }
+  state.dialog = dlg
+  -- In the corner next to the tools, and not over the middle of the drawing.
+  pcall(function()
+    local bounds = state.windowBounds or Rectangle(app.window.width - dlg.bounds.width - 32, 32, dlg.bounds.width, dlg.bounds.height)
+    dlg.bounds = bounds
+  end)
+end
+
+state.showWindow = window.show
+
+local function initBridge()
   -- Extensions are also discovered by headless CLI invocations. There is no
   -- Dialog object in that mode, so leave the bridge dormant instead of
   -- failing extension initialization. A normal interactive editor calls this
   -- function again through init(plugin) and starts the connection there.
-  if not app.isUIAvailable then
+  if state.started or not app.isUIAvailable then
     return
   end
-  local function startBundledDaemon()
-    if state.daemonLaunchAttempted then return false end
-    state.daemonLaunchAttempted = true
-
-    local sourceInfo = debug.getinfo(1, "S")
-    local sourcePath = sourceInfo and sourceInfo.source or ""
-    if sourcePath:sub(1, 1) == "@" then sourcePath = sourcePath:sub(2) end
-    local extensionDirectory = sourcePath:match("^(.*)[/\\\\][^/\\\\]+$")
-    if not extensionDirectory or extensionDirectory == "" then return false end
-
-    local function isShellSafePath(value)
-      return type(value) == "string" and #value > 0 and #value <= 1024 and value:match("^[%w%s%._%-%:%/\\\\]+$") ~= nil
-    end
-    if not isShellSafePath(extensionDirectory) then return false end
-
-    local separator = package.config:sub(1, 1)
-    local daemonPath = extensionDirectory .. separator .. "server" .. separator .. "dist" .. separator .. "bridge" .. separator .. "daemon.js"
-    if not isShellSafePath(daemonPath) then return false end
-    local daemonFile = io.open(daemonPath, "rb")
-    if not daemonFile then return false end
-    daemonFile:close()
-
-    local nodeExecutable = os.getenv("ASEPRITE_NODE_PATH") or "node"
-    if not isShellSafePath(nodeExecutable) then return false end
-    local command
-    if separator == "\\" then
-      command = 'start "" /b "' .. nodeExecutable .. '" "' .. daemonPath .. '" >NUL 2>NUL'
-    else
-      command = '"' .. nodeExecutable .. '" "' .. daemonPath .. '" >/dev/null 2>&1 &'
-    end
-    -- Inside a function so that the permission given to this script counts.
-    local ok, result = pcall(function() return os.execute(command) end)
-    return ok and result ~= nil and result ~= false
-  end
-
-  local launchedBundledDaemon = startBundledDaemon()
-  local dlg = Dialog{
-    title = "Aseprite MCP Bridge",
-    onclose = function()
-      state.reconnectEnabled = false
-      state.connectionGeneration = state.connectionGeneration + 1
-      state.wsOpen = false
-      stopReconnectFallback()
-      stopDeferredSocketClose()
-      stopBridgeHealthCheck()
-      if state.sitechangeListenerId then
-        pcall(function() app.events:off(state.sitechangeListenerId) end)
-        state.sitechangeListenerId = nil
-      end
-      if state.spriteListeners then
-        for _, l in pairs(state.spriteListeners) do
-          pcall(function() l.spr.events:off(l.code) end)
-        end
-        state.spriteListeners = {}
-      end
-      if state.ws then
-        pcall(function() state.ws:close() end)
-        state.ws = nil
-      end
-      if _G.__ASEPRITE_MCP_BRIDGE == state then
-        _G.__ASEPRITE_MCP_BRIDGE = nil
-      end
-      app.tip("Aseprite MCP Bridge stopped", 2)
-    end
-  }
-
-  local portNote = PORT_FALLBACK and " (fallback default)" or ""
-  dlg:label{ id = "status_lbl", label = "Status:", text = launchedBundledDaemon and "Starting bundled MCP server..." or "Connecting..." }
-  dlg:label{ id = "port_lbl", label = "Target:", text = WS_BASE_URL .. portNote }
-  dlg:button{ id = "reconnect_btn", text = "Reconnect", onclick = function()
-    state.connectionGeneration = state.connectionGeneration + 1
-    state.wsOpen = false
-    stopReconnectFallback()
-    if state.ws then pcall(function() state.ws:close() end) end
-    initWebSocket(dlg)
-  end }
-  dlg:button{ id = "close_btn", text = "Close", onclick = function() dlg:close() end }
-
-  dlg:show{ wait = false }
-  state.dialog = dlg
-  initWebSocket(dlg)
-  startBridgeHealthCheck(dlg)
+  state.started = true
+  window.tell(launcher.start())
+  window.show()
+  initWebSocket()
+  startBridgeHealthCheck()
 end
 
 -- During a command the active sprite may be a temporary one, so what changed is told at its end.
@@ -5574,11 +5622,16 @@ initBridge()
 -- idempotent guard in initBridge keeps the direct File > Scripts behavior
 -- intact while allowing the packaged extension to reconnect on editor startup.
 function init(plugin)
+  state.installedAs = "extension"
+  plugin:newCommand{ id = "AsepriteMcpBridge", title = "Aseprite MCP Bridge", group = "file_scripts", onclick = function()
+    -- The script run by hand takes the place of the extension, with a window of its own.
+    local current = _G.__ASEPRITE_MCP_BRIDGE
+    if current and current.showWindow then current.showWindow() end
+  end }
   initBridge()
 end
 
 function exit(plugin)
-  if state.dialog then
-    state.dialog:close()
-  end
+  stopBridge()
+  if state.dialog then state.dialog:close() end
 end

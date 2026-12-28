@@ -33,6 +33,7 @@ export enum BridgeErrorCode {
   DOCUMENT_CLOSED = "DOCUMENT_CLOSED",
   REVISION_CHANGED = "REVISION_CHANGED",
   DOCUMENT_RESERVED = "DOCUMENT_RESERVED",
+  EDITOR_WAITING = "EDITOR_WAITING",
   AMBIGUOUS_LAYER = "AMBIGUOUS_LAYER",
   READ_ONLY = "READ_ONLY",
   PATH_NOT_ALLOWED = "PATH_NOT_ALLOWED",
@@ -141,6 +142,16 @@ export interface BridgeHelloData {
   sessionId: string;
   revision: number;
   capabilities: Record<string, boolean>;
+  extension?: ExtensionInfo;
+  /** Not the editor: an imitation of it, for tests. */
+  simulated?: boolean;
+}
+
+export interface ExtensionInfo {
+  version: string;
+  build: string;
+  /** "extension" when the editor starts it, "script" when the user runs it from File > Scripts. */
+  installedAs: "extension" | "script";
 }
 
 /** What an authenticated MCP server says about itself. */
@@ -173,6 +184,8 @@ export interface BridgePeerAckMessage {
   data: {
     bridgeProtocolVersion: string;
     sharedBridgeProtocolVersion: string;
+    /** Absent in daemons from before it existed. */
+    daemon?: { version: string; build: string };
     status: BridgeStatusResult;
   };
 }
@@ -255,6 +268,12 @@ export class BridgeError extends Error {
   }
 }
 
+/** Why there is no connection, and what the user can do about it. */
+export interface ConnectionIssue {
+  code: string;
+  message: string;
+}
+
 // Common Payload Models
 export interface BridgeBounds {
   x: number;
@@ -287,7 +306,9 @@ export interface BridgeStatusResult {
   compatible?: boolean;
   capabilities?: Record<string, boolean>;
   /** Why the extension is not connected, when the daemon knows it. */
-  connectionIssue?: string | null;
+  connectionIssue?: ConnectionIssue | null;
+  extension?: ExtensionInfo | null;
+  simulated?: boolean;
   sync?: {
     revision: number;
     sessionId: string | null;

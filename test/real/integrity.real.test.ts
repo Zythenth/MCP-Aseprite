@@ -325,6 +325,15 @@ describe.skipIf(!hasRealEditor)("artwork integrity in the real editor", () => {
     expect((await editor.sprite()).filename).toBe(active);
   });
 
+  it("names that are not UTF-8, as other programs may write, do not end the connection", async () => {
+    await editor.lua(`app.sprite.layers[1].name = "Fran\\xe7a \\xff" app.sprite:newTag(1, 1).name = "\\xc3" return ""`);
+    expect((await editor.ok("aseprite_status")).activeLayer).toBe("Fran\uFFFDa \uFFFD");
+    const { layers } = await editor.ok("list_layers");
+    await editor.ok("set_pixel", { x: 1, y: 1, color: RED, layerName: layers[0].layerId });
+    expect((await editor.ok("list_tags")).tags[0].name).toBe("\uFFFD");
+    await editor.ok("rename_layer", { oldName: layers[0].layerId, newName: "Layer 1" });
+  });
+
   it("a damaged sprite is refused before the editor opens a window about it", async () => {
     const [whole, cut] = ["whole.aseprite", "cut.aseprite"].map((name) => path.join(editor.workspace, name));
     await editor.lua(`app.sprite:saveCopyAs(${JSON.stringify(whole)}) return ""`);

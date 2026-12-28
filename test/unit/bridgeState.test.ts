@@ -16,9 +16,9 @@ function hello(sessionId: string, revision: number) {
 describe("BridgeState synchronization", () => {
   it("clears a startup issue when the bridge connects", () => {
     const state = new BridgeState();
-    state.setConnectionIssue("Bridge port is occupied");
+    state.setConnectionIssue({ code: "PORT_IN_USE", message: "Bridge port is occupied" });
 
-    expect(state.getConnectionIssue()).toBe("Bridge port is occupied");
+    expect(state.getConnectionIssue()?.code).toBe("PORT_IN_USE");
 
     state.setConnected(true, "127.0.0.1");
     expect(state.getConnectionIssue()).toBeNull();

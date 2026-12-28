@@ -7,18 +7,21 @@ import { randomUUID } from "node:crypto";
 import { WebSocketServer, WebSocket } from "ws";
 import { createServer } from "node:http";
 import { logger } from "../logger.js";
+import { ownBuild, parseBuild } from "./build.js";
 import { BRIDGE_PROTOCOL_VERSION, SHARED_BRIDGE_PROTOCOL_VERSION, DEFAULT_BRIDGE_HOST, DEFAULT_BRIDGE_PORT, isBridgeProtocolCompatible, isBridgeEventMessage, isBridgeRequestMessage, BridgeError, BridgeErrorCode, } from "./protocol.js";
 import { MAX_BRIDGE_PAYLOAD_BYTES, MAX_COMMAND_TIMEOUT_MS, MAX_PENDING_COMMANDS, MIN_COMMAND_TIMEOUT_MS, } from "../config.js";
 import { MAX_HANDSHAKE_MESSAGE_LENGTH, createNonce, createProof, isNonce, isProof } from "./handshake.js";
 import { ensureBridgeToken } from "./token.js";
 import { MAX_ACCESS_BYTES, combineAccessRules, daemonAccessRules, parseAccessRules, refuseCommand } from "./accessRules.js";
+/** Refusals because of the token before the user is told to restart Aseprite. */
+const REFUSALS_TO_ADVISE = 3;
 /** Everything that a connection may send until it proves the token. */
 const MAX_HANDSHAKE_BYTES = MAX_ACCESS_BYTES + 4 * MAX_HANDSHAKE_MESSAGE_LENGTH;
 const TOKEN_UNAVAILABLE = {
     code: "TOKEN_UNAVAILABLE",
     closeCode: 1011,
     reason: "The access token cannot be read",
-    advice: "The daemon cannot read the access token. Create a new one with: npm run setup:token -- --rotate. Then restart Aseprite.",
+    advice: { code: "TOKEN_UNAVAILABLE", message: "The daemon cannot read the access token. Create a new one with: npm run setup:token -- --rotate. Then restart Aseprite." },
 };
 export class BridgeWebSocketServer {
     static MAX_PENDING_HANDSHAKES = MAX_PENDING_COMMANDS;
@@ -42,7 +45,10 @@ export class BridgeWebSocketServer {
     allowedRemoteIps;
     accessLimits;
     peerAccess = new WeakMap();
+    /** Extensions refused because of the token, since the last one that was not. */
+    refusedProofs = 0;
     peerIds = new WeakMap();
+    onRetire;
     dispatcher;
     state;
     constructor(dispatcher, state, options = {}) {
@@ -53,6 +59,7 @@ export class BridgeWebSocketServer {
         this.pingIntervalMs = options.pingIntervalMs || 15000;
         this.maxPayload = options.maxPayload !== undefined ? options.maxPayload : MAX_BRIDGE_PAYLOAD_BYTES;
         this.accessLimits = options.accessLimits ?? daemonAccessRules();
+        this.onRetire = options.onRetire;
         const { token } = options;
         this.resolveToken = token !== undefined ? () => token : ensureBridgeToken;
         this.handshakeTimeoutMs = options.handshakeTimeoutMs ?? 5000;
@@ -193,7 +200,9 @@ export class BridgeWebSocketServer {
             };
             if (socket.readyState === WebSocket.OPEN)
                 socket.send(JSON.stringify(rejection));
-            if (isBridge && advice && !this.isConnected() && this.state.getConnectionIssue() !== advice) {
+            // An editor that was held answers the question of an earlier connection once, and then the right one.
+            const once = code === "AUTHENTICATION_FAILED" && isBridge && ++this.refusedProofs < REFUSALS_TO_ADVISE;
+            if (isBridge && advice && !once && !this.isConnected() && this.state.getConnectionIssue()?.code !== advice.code) {
                 this.state.setConnectionIssue(advice);
                 this.broadcastPeerStatus();
             }
@@ -273,6 +282,7 @@ export class BridgeWebSocketServer {
                         data: {
                             bridgeProtocolVersion: BRIDGE_PROTOCOL_VERSION,
                             sharedBridgeProtocolVersion: SHARED_BRIDGE_PROTOCOL_VERSION,
+                            daemon: this.describeSelf(),
                             status: this.state.getStatus(),
                         },
                     };
@@ -292,6 +302,7 @@ export class BridgeWebSocketServer {
                 this.activeSocket = socket;
                 const sync = this.state.handleHello(handshake.data);
                 this.state.setConnected(true, remoteIp);
+                this.refusedProofs = 0;
                 this.dispatcher.setActiveSocket(socket);
                 const acknowledgement = {
                     event: "hello_ack",
@@ -376,7 +387,7 @@ export class BridgeWebSocketServer {
                 code: "INCOMPATIBLE_PROTOCOL",
                 closeCode: 1002,
                 reason: `Incompatible bridge protocol; server requires ${BRIDGE_PROTOCOL_VERSION}`,
-                advice: "The Aseprite extension is from another version of aseprite-mcp. Install the extension of this version and restart Aseprite.",
+                advice: { code: "EXTENSION_INCOMPATIBLE", message: "The Aseprite extension is from another version of aseprite-mcp. Install the extension of this version and restart Aseprite." },
             };
         }
         if ((role !== "bridge" && role !== "client") || !isNonce(nonce)) {
@@ -396,7 +407,7 @@ export class BridgeWebSocketServer {
                 code: "AUTHENTICATION_FAILED",
                 closeCode: 1008,
                 reason: "Invalid bridge authentication",
-                advice: "The Aseprite extension uses another access token. Restart Aseprite, and check that ASEPRITE_BRIDGE_TOKEN is the same everywhere or not set at all.",
+                advice: { code: "EXTENSION_TOKEN_DIFFERS", message: "The Aseprite extension uses another access token. Save the work, restart Aseprite, and check that ASEPRITE_BRIDGE_TOKEN is the same everywhere or not set at all." },
             };
         }
         const invalid = (reason) => ({ ok: false, code: "INVALID_HANDSHAKE", closeCode: 1002, reason });
@@ -429,6 +440,7 @@ export class BridgeWebSocketServer {
             capabilities.some(([name, enabled]) => name.length < 1 || name.length > 64 || typeof enabled !== "boolean")) {
             return invalid("Invalid capabilities in bridge hello");
         }
+        const extension = parseBuild(data.extension);
         return {
             ok: true,
             role: "bridge",
@@ -439,6 +451,8 @@ export class BridgeWebSocketServer {
                 sessionId: data.sessionId,
                 revision: data.revision,
                 capabilities: Object.fromEntries(capabilities),
+                ...(extension ? { extension: { ...extension, installedAs: data.extension.installedAs === "extension" ? "extension" : "script" } } : {}),
+                ...(data.simulated === true ? { simulated: true } : {}),
             },
         };
     }
@@ -461,6 +475,12 @@ export class BridgeWebSocketServer {
         }
         catch {
             socket.close(1002, "Shared bridge request must be valid JSON");
+            return;
+        }
+        // A server with other code asks for the place, and starts its own daemon there.
+        if (message?.event === "retire" && this.onRetire) {
+            logger.info("Another version of the server asked to take the place of this daemon.");
+            this.onRetire();
             return;
         }
         if (!isBridgeRequestMessage(message)) {
@@ -571,6 +591,11 @@ export class BridgeWebSocketServer {
                 }
             }
         }, this.pingIntervalMs);
+    }
+    describeSelf = ownBuild;
+    /** Frees the port. Who is connected stays connected. */
+    stopListening() {
+        this.http?.close();
     }
     async close() {
         if (this.heartbeatTimer) {

@@ -70,7 +70,7 @@ export class CommandDispatcher extends EventEmitter {
   ): Promise<T> {
     if (!this.isConnected()) {
       throw new BridgeError(
-        "Aseprite is not connected via WebSocket bridge. Please start the bridge script in Aseprite.",
+        "Aseprite is not connected. aseprite_status says why, and what to do.",
         BridgeErrorCode.DISCONNECTED
       );
     }
@@ -106,7 +106,7 @@ export class CommandDispatcher extends EventEmitter {
       const timer = setTimeout(() => {
         this.pending.delete(id);
         const timeoutError = new BridgeError(
-          `Command '${command}' timed out after ${timeoutMs}ms`,
+          `Command '${command}' timed out after ${timeoutMs}ms. Aseprite may be busy, or have a window open that waits for a click. The command may still run: look at the sprite before trying again.`,
           BridgeErrorCode.TIMEOUT
         );
         logger.warn(`Command timeout`, { id, command, timeoutMs });
@@ -211,7 +211,7 @@ export class CommandDispatcher extends EventEmitter {
         clearTimeout(req.timer);
         req.reject(
           new BridgeError(
-            `Command '${req.command}' aborted: ${reason}`,
+            `It is not known whether '${req.command}' was done: ${reason}. Look at the sprite before doing it again.`,
             BridgeErrorCode.DISCONNECTED
           )
         );

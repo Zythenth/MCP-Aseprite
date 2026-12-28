@@ -1,7 +1,6 @@
 # start.ps1 - Launch Aseprite MCP Server on Windows
 [CmdletBinding()]
 param(
-    [switch]$Mock,
     [switch]$ManualBridgeServer,
     [int]$Port,
     [string]$BridgeToken,
@@ -169,12 +168,5 @@ if (-not (Test-Path -LiteralPath $distIndex)) {
     }
 }
 
-if ($Mock) {
-    Write-Host "[Start] Starting with in-memory Mock Bridge on port $effectivePort..." -ForegroundColor Cyan
-    $env:ASEPRITE_MCP_MOCK = "1"
-    node dist/index.js
-} else {
-    Remove-Item Env:\ASEPRITE_MCP_MOCK -ErrorAction SilentlyContinue
-    Write-Host "[Start] Starting Aseprite MCP Server on port $effectivePort..." -ForegroundColor Cyan
-    node dist/index.js
-}
+Write-Host "[Start] Starting Aseprite MCP Server on port $effectivePort..." -ForegroundColor Cyan
+node dist/index.js

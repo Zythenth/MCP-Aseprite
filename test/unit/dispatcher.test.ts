@@ -25,7 +25,7 @@ describe("CommandDispatcher Unit Tests", () => {
   it("should reject send() when not connected", async () => {
     expect(dispatcher.isConnected()).toBe(false);
     await expect(dispatcher.send("test_cmd", {})).rejects.toThrow(
-      "Aseprite is not connected via WebSocket bridge"
+      "Aseprite is not connected"
     );
   });
 

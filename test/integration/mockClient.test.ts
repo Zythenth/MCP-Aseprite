@@ -81,7 +81,7 @@ describe("MockBridge WebSocket Integration Tests", () => {
     const sendPromise = dispatcher.send("hang_test", {}, 5000);
     // Attach the rejection handler before closing the socket. On faster CI runners,
     // the close event can reject in the same turn as stop().
-    const rejection = expect(sendPromise).rejects.toThrow("aborted");
+    const rejection = expect(sendPromise).rejects.toThrow("not known whether");
     // Disconnect the mock bridge
     await mockBridge.stop();
     mockBridge = null;

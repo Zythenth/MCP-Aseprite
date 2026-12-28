@@ -70,6 +70,7 @@ export const COMMAND_CONTRACTS = {
     connected: "bool!", hasActiveSprite: "bool!", filename: "string!", width: "int!", height: "int!", colorMode: "string!",
     layersCount: "int!", framesCount: "int!", activeLayer: "string!", activeLayerId: "string!", activeFrame: "int!",
     openDocuments: "array!", bridgeTarget: "string", remoteMode: "bool", healthCheckCount: "int",
+    waitingFor: "string",
   }),
   get_sprite_info: command("read", {}, {
     width: "int!", height: "int!", colorMode: "enum:rgb,grayscale,indexed!", layers: "array!", frames: "array!",

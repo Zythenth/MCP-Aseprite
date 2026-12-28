@@ -8,6 +8,8 @@ import { CommandDispatcher } from "./dispatcher.js";
 import { BridgeState } from "./state.js";
 import { BridgeWebSocketServer } from "./wsServer.js";
 
+const RETIRE_LIMIT_MS = 10_000;
+
 function parseIdleTimeout(value: string | undefined): number | null {
   if (!value || !/^\d+$/.test(value.trim())) return null;
   const parsed = Number(value);
@@ -24,10 +26,9 @@ async function main(): Promise<void> {
     port: config.port,
     allowRemote: config.remoteMode,
     allowedRemoteIps: config.remotePeers,
+    onRetire: () => retire(),
   });
   let shuttingDown = false;
-  let mockStarted = false;
-  let stopMockBridge: (() => Promise<void>) | null = null;
   let idleTimer: NodeJS.Timeout | null = null;
 
   const shutdown = async (signal: string) => {
@@ -35,9 +36,19 @@ async function main(): Promise<void> {
     shuttingDown = true;
     logger.info(`Persistent bridge daemon received ${signal}; shutting down.`);
     if (idleTimer) clearInterval(idleTimer);
-    if (mockStarted && stopMockBridge) await stopMockBridge();
     await server.close();
     process.exit(0);
+  };
+
+  /** Lets the commands that are running end first. */
+  const retire = (): void => {
+    server.stopListening();
+    const deadline = Date.now() + RETIRE_LIMIT_MS;
+    const wait = setInterval(() => {
+      if (dispatcher.getPendingCount() > 0 && Date.now() < deadline) return;
+      clearInterval(wait);
+      void shutdown("a request for its place");
+    }, 20);
   };
 
   process.on("SIGINT", () => void shutdown("SIGINT"));
@@ -45,16 +56,6 @@ async function main(): Promise<void> {
 
   await server.start();
   logger.info(`Persistent Aseprite bridge daemon listening on ws://${config.host}:${config.port}.`);
-
-  if (process.env.ASEPRITE_MCP_MOCK === "1") {
-    const mockBridge = await import("../mock/index.js");
-    await mockBridge.startMockBridge({
-      host: config.host,
-      port: config.port,
-    });
-    stopMockBridge = mockBridge.stopMockBridge;
-    mockStarted = true;
-  }
 
   const idleTimeoutMs = parseIdleTimeout(process.env.ASEPRITE_MCP_DAEMON_IDLE_MS);
   if (idleTimeoutMs !== null) {

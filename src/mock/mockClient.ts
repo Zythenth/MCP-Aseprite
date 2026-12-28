@@ -89,6 +89,7 @@ export class MockClient {
           const identity: BridgeHelloData = {
             bridgeProtocolVersion: BRIDGE_PROTOCOL_VERSION,
             asepriteVersion: "mock",
+            simulated: true,
             apiVersion: 0,
             sessionId: this.sessionId,
             revision: this.engine.hasActiveSprite ? this.engine.revision : 0,

@@ -125,6 +125,21 @@ describe("shared Aseprite bridge", () => {
     expect(status.hasActiveSprite).toBe(true);
   });
 
+  it("the daemon ends in the middle of a command: the answer comes at once, and does not say that nothing was done", async () => {
+    const dispatcher = new CommandDispatcher(), state = new BridgeState();
+    trackBridgeEvents(dispatcher, state);
+    const peer = new SharedBridgeClient(dispatcher, state, { host: "127.0.0.1", port: ownerServer.getPort() });
+    peers.push(peer);
+    await peer.connect();
+    const asked = new Promise<void>((resolve) => { ownerDispatcher.send = () => { resolve(); return new Promise(() => undefined); }; });
+    const began = Date.now();
+    const answer = dispatcher.send("set_pixel", { x: 1, y: 1, color: "#FF0000FF" }, 20_000).catch((error) => error);
+    await asked;
+    await ownerServer.close();
+    expect(await answer).toMatchObject({ code: "DISCONNECTED", message: expect.stringMatching(/not known whether 'set_pixel' was done.*Look at the sprite/) });
+    expect(Date.now() - began).toBeLessThan(3_000);
+  });
+
   it("requires the configured bridge token for shared peers", async () => {
     const token = "SharedBridgeToken_123456789.valid";
     const securedServer = new BridgeWebSocketServer(

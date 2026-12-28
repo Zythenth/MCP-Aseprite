@@ -11,6 +11,8 @@ export interface WsServerOptions {
     port?: number;
     pingIntervalMs?: number;
     maxPayload?: number;
+    /** Called when a server with other code asks for the place of this daemon. */
+    onRetire?: () => void;
     /** Replaces the token of the current user, for tests. A connection without the token is never accepted. */
     token?: string;
     handshakeTimeoutMs?: number;
@@ -41,7 +43,10 @@ export declare class BridgeWebSocketServer {
     private readonly allowedRemoteIps;
     private readonly accessLimits;
     private readonly peerAccess;
+    /** Extensions refused because of the token, since the last one that was not. */
+    private refusedProofs;
     private readonly peerIds;
+    private readonly onRetire?;
     private readonly dispatcher;
     private readonly state;
     constructor(dispatcher: CommandDispatcher, state: BridgeState, options?: WsServerOptions);
@@ -67,6 +72,9 @@ export declare class BridgeWebSocketServer {
     private broadcastBridgeEvent;
     private broadcastPeerStatus;
     private startHeartbeat;
+    private readonly describeSelf;
+    /** Frees the port. Who is connected stays connected. */
+    stopListening(): void;
     close(): Promise<void>;
     isConnected(): boolean;
     getPeerCount(): number;

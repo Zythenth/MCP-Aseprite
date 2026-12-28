@@ -56,6 +56,10 @@ export interface SpriteDump {
 }
 
 export interface EditorOptions {
+  /** Name of the folder of the extension. */
+  extensionFolder?: string;
+  /** Another daemon, as when an old one is still running. */
+  daemonPath?: string;
   /** Lua bridge under test; MCP_TEST_BRIDGE overrides the default to compare versions. */
   bridgePath?: string;
   env?: Record<string, string>;
@@ -127,7 +131,7 @@ export class RealEditor {
 
   private installExtensions(): void {
     const config = path.join(this.home, ".config/aseprite");
-    const bridge = path.join(config, "extensions/bridge");
+    const bridge = path.join(config, "extensions", this.options.extensionFolder ?? "bridge");
     const probe = path.join(config, "extensions/probe");
     for (const directory of [bridge, probe, this.probeDir, this.framebuffer]) fs.mkdirSync(directory, { recursive: true });
     if (this.options.packaged) {
@@ -194,7 +198,7 @@ export class RealEditor {
 
   public async startDaemon(): Promise<void> {
     const log = fs.openSync(path.join(this.home, "daemon.log"), "a");
-    this.daemon = spawn(process.execPath, [path.join(REPO, "dist/bridge/daemon.js")], { env: this.env, stdio: ["ignore", log, log] });
+    this.daemon = spawn(process.execPath, [this.options.daemonPath ?? path.join(REPO, "dist/bridge/daemon.js")], { env: this.env, stdio: ["ignore", log, log] });
     for (let attempt = 0; attempt < 100; attempt++) {
       const open = await new Promise<boolean>((resolve) => {
         const socket = net.connect(this.port, "127.0.0.1", () => { socket.destroy(); resolve(true); });

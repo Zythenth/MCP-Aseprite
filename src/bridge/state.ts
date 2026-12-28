@@ -6,11 +6,14 @@
 
 import { EventEmitter } from "node:events";
 import { logger } from "../logger.js";
+import type { BuildInfo } from "./build.js";
 import {
   type ActiveSpriteMetadata,
   type BridgeEventData,
   type BridgeHelloData,
   type BridgeStatusResult,
+  type ConnectionIssue,
+  type ExtensionInfo,
   isBridgeProtocolCompatible,
 } from "./protocol.js";
 
@@ -32,7 +35,10 @@ export class BridgeState extends EventEmitter {
   private _capabilities: Record<string, boolean> = {};
   private _resyncRequired: boolean = true;
   private _gap: boolean = true;
-  private _connectionIssue: string | null = null;
+  private _connectionIssue: ConnectionIssue | null = null;
+  private _extension: ExtensionInfo | null = null;
+  private _simulated = false;
+  private _daemon: BuildInfo | null = null;
 
   public isConnected(): boolean {
     return this._connected;
@@ -73,15 +79,32 @@ export class BridgeState extends EventEmitter {
     return { ...this._capabilities };
   }
 
-  public getConnectionIssue(): string | null {
+  public getConnectionIssue(): ConnectionIssue | null {
     return this._connectionIssue;
   }
 
-  public setConnectionIssue(issue: string | null): void {
-    if (this._connectionIssue === issue) return;
+  public setConnectionIssue(issue: ConnectionIssue | null): void {
+    if (this._connectionIssue?.message === issue?.message) return;
 
     this._connectionIssue = issue;
     this.emit("connection_issue", { issue });
+  }
+
+  /** The program in the middle, when this state is of an MCP server that joined one. */
+  public setDaemon(daemon: BuildInfo | null): void {
+    this._daemon = daemon;
+  }
+
+  public getDaemon(): BuildInfo | null {
+    return this._daemon;
+  }
+
+  public getExtension(): ExtensionInfo | null {
+    return this._extension;
+  }
+
+  public isSimulated(): boolean {
+    return this._simulated;
   }
 
   public isCompatible(): boolean {
@@ -99,6 +122,8 @@ export class BridgeState extends EventEmitter {
     this._asepriteVersion = data.asepriteVersion;
     this._apiVersion = data.apiVersion;
     this._capabilities = { ...data.capabilities };
+    this._extension = data.extension ?? null;
+    this._simulated = data.simulated === true;
     this._revision = data.revision;
     this._resyncRequired = reconnecting;
     this._gap = sessionChanged;
@@ -170,6 +195,8 @@ export class BridgeState extends EventEmitter {
     this._sessionId = reportedSessionId;
     this._previousSessionId = status.previousSessionId ?? (sessionChanged ? previousSessionId : this._previousSessionId);
     this._capabilities = status.capabilities === undefined ? this._capabilities : { ...status.capabilities };
+    this._extension = status.extension === undefined ? this._extension : status.extension;
+    this._simulated = status.simulated ?? this._simulated;
     this._resyncRequired = status.sync?.resyncRequired ?? !status.connected;
     this._gap = status.sync?.gap ?? !status.connected;
     this.setConnectionIssue(status.connected ? null : status.connectionIssue ?? null);
@@ -230,6 +257,8 @@ export class BridgeState extends EventEmitter {
       compatible: this.isCompatible(),
       capabilities: { ...this._capabilities },
       connectionIssue: this._connectionIssue,
+      extension: this._extension,
+      simulated: this._simulated,
       sync: {
         revision: this._revision,
         sessionId: this._sessionId,

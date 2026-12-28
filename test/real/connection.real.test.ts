@@ -8,6 +8,7 @@ import { CommandDispatcher } from "../../src/bridge/dispatcher.js";
 import { createProof } from "../../src/bridge/handshake.js";
 import { BRIDGE_PROTOCOL_VERSION } from "../../src/bridge/protocol.js";
 import { BridgeState } from "../../src/bridge/state.js";
+import { SharedBridgeClient } from "../../src/bridge/sharedClient.js";
 import { BridgeWebSocketServer } from "../../src/bridge/wsServer.js";
 import { RawConnection, bridgeIdentity, clientIdentity } from "../harness/rawConnection.js";
 import { REPO, RealEditor, hasRealEditor, sleep } from "./harness/editor.js";
@@ -140,6 +141,67 @@ describe.skipIf(!hasRealEditor)("connection of the real editor", () => {
     await editor.startDaemon();
     await editor.waitConnected();
     expect((await editor.ok("aseprite_status")).hasActiveSprite).toBe(true);
+  });
+
+  it("closing the window does not end the bridge, and the menu brings it back in a corner", async () => {
+    editor = await RealEditor.start();
+    const bridge = "_G.__ASEPRITE_MCP_BRIDGE";
+    const [x, y, width, middleX, middleY] = JSON.parse(await editor.lua(`local b = ${bridge}.dialog.bounds return "[" .. table.concat({ b.x, b.y, b.width, app.window.width // 2, app.window.height // 2 }, ",") .. "]"`));
+    expect(x).toBeGreaterThan(middleX - width / 4);
+    expect(y).toBeLessThan(middleY / 2);
+    await editor.lua(`${bridge}.dialog.bounds = Rectangle(40, 50, ${bridge}.dialog.bounds.width, ${bridge}.dialog.bounds.height) ${bridge}.dialog:close()`);
+    expect(await editor.lua(`return ${bridge}.dialog`)).toBe("nil");
+    expect((await editor.ok("new_sprite", { width: 4, height: 4 })).success).toBe(true);
+    await sleep(3500);
+    expect((await editor.ok("set_pixel", { x: 1, y: 1, color: "#FF0000FF" })).pixelsModified).toBe(1);
+    await editor.lua("app.command.AsepriteMcpBridge()");
+    expect(await editor.lua(`return ${bridge}.dialog.bounds.x .. "," .. ${bridge}.dialog.bounds.y .. " " .. ${bridge}.statusText`)).toMatch(/^40,50 Connected/);
+    await editor.lua("app.command.AsepriteMcpBridge()");
+  });
+
+  it("a daemon with other code gives its place, and the editor and the other conversation find the new one", async () => {
+    const old = fs.mkdtempSync(path.join(REPO, "node_modules/.old-daemon-"));
+    try {
+      fs.cpSync(path.join(REPO, "dist"), old, { recursive: true });
+      fs.appendFileSync(path.join(old, "bridge/dispatcher.js"), "\n// other code\n");
+      editor = await RealEditor.start({ daemonPath: path.join(old, "bridge/daemon.js"), withServer: false, env: { ASEPRITE_MCP_DAEMON_IDLE_MS: "3000" } });
+      const ended = new Promise((resolve) => editor!.daemon!.once("exit", resolve));
+      editor.client = await editor.connectClient();
+      await ended;
+      await editor.waitConnected();
+      await editor.ok("new_sprite", { width: 4, height: 4 });
+      const { parts, warnings } = await editor.ok("aseprite_status");
+      expect(parts.daemon).toBe(parts.server);
+      expect(parts.extension).toMatch(/^0\.\d+\.\d+ \(\w{12}\), extension$/);
+      expect(warnings).toBeUndefined();
+    } finally { fs.rmSync(old, { recursive: true, force: true }); }
+  });
+
+  it("aseprite_status tells when the extension is another build, and when a window holds the editor", async () => {
+    const other = path.join(REPO, "node_modules/.other-bridge.lua");
+    fs.writeFileSync(other, fs.readFileSync(path.join(REPO, "lua/aseprite-bridge.lua"), "utf8").replace(/(BRIDGE_BUILD = "[^"]*", )"\w+"/, '$1"abcabcabcabc"'));
+    try {
+      editor = await RealEditor.start({ bridgePath: other });
+      expect((await editor.ok("aseprite_status")).warnings).toEqual([expect.stringContaining("Install the extension of this version")]);
+      const cut = path.join(editor.workspace, "cut.aseprite");
+      await editor.lua(`local s = Sprite(16, 16) s:saveCopyAs(${JSON.stringify(cut)}) s:close()`);
+      fs.writeFileSync(cut, fs.readFileSync(cut).subarray(0, -40));
+      const dispatcher = new CommandDispatcher();
+      const peer = new SharedBridgeClient(dispatcher, new BridgeState(), { host: "127.0.0.1", port: editor.port, token: editor.token, access: editor.access });
+      await peer.connect();
+      const opening = dispatcher.send("open_sprite", { filePath: cut }, 4_000).catch((error) => error);
+      await sleep(500);
+      const status = await editor.call("aseprite_status");
+      expect(status.json).toMatchObject({ connected: true, answering: false, code: "ASEPRITE_NOT_ANSWERING", message: expect.stringContaining("window") });
+      expect((await editor.call("new_sprite", { width: 4, height: 4 })).json).toMatchObject({ code: "EDITOR_WAITING" });
+      expect((await opening).message).toMatch(/window open.*look at the sprite/);
+      await peer.close();
+    } finally { fs.rmSync(other, { force: true }); }
+  });
+
+  it("the packaged extension starts its daemon from a folder with accents, spaces, parentheses and quotes", async () => {
+    editor = await RealEditor.start({ packaged: true, extensionFolder: "Ação do João (x86) $HOME `id` & 'teste'", withDaemon: false, withServer: false, env: { ASEPRITE_MCP_DAEMON_IDLE_MS: "8000" } });
+    await expect.poll(() => editor!.lua("return _G.__ASEPRITE_MCP_BRIDGE.statusText"), { timeout: 20_000 }).toMatch(/^Connected/);
   });
 
   it("the packaged extension starts its own daemon and connects without asking anything", async () => {

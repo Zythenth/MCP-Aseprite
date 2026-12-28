@@ -1,57 +1,52 @@
+import { expectedExtensionBuild, ownBuild } from "../../bridge/build.js";
+import { BridgeError, BridgeErrorCode } from "../../bridge/protocol.js";
 import { config } from "../../config.js";
 import { logger } from "../../logger.js";
-export function registerStatusTool(server, dispatcher, stateTracker) {
-    server.tool("aseprite_status", "Returns connection status with Aseprite, open document details, dimensions, color mode, layers, frames, active layer/frame, and revision.", {}, async () => {
-        // Graceful fallback when bridge is disconnected
-        if (!dispatcher.isConnected() && !stateTracker.isConnected()) {
-            logger.debug("[Tool:aseprite_status] Bridge disconnected - returning fallback status");
-            const connectionIssue = stateTracker.getConnectionIssue();
-            const fallback = {
-                connected: false,
-                message: connectionIssue ?? "Aseprite is not connected. Please ensure Aseprite is open and lua/aseprite-bridge.lua is running, or start the Mock Bridge for testing.",
-                code: connectionIssue ? "BRIDGE_STARTUP_BLOCKED" : undefined,
-                port: config.port,
-                hasActiveSprite: false,
-                revision: 0,
+const textResult = (value, isError = false) => ({ content: [{ type: "text", text: JSON.stringify(value, null, 2) }], ...(isError ? { isError } : {}) });
+const named = (build) => (build ? `${build.version} (${build.build})` : "unknown");
+const notAnswering = (message) => ({ answering: false, code: "ASEPRITE_NOT_ANSWERING", message });
+/** Which code each part runs, and what does not match. */
+function describeParts(state) {
+    const [server, daemon, extension] = [ownBuild(), state.getDaemon(), state.getExtension()];
+    const warnings = [];
+    if (state.isSimulated())
+        warnings.push("This is a simulated editor, for tests. Nothing is drawn in Aseprite.");
+    else if (state.isConnected()) {
+        const expected = expectedExtensionBuild();
+        if (expected && extension?.build !== expected) {
+            warnings.push(`The extension running in Aseprite is from another build (${named(extension)}, expected ${expected}). Install the extension of this version and restart Aseprite.`);
+        }
+    }
+    if (daemon && daemon.build !== server.build)
+        warnings.push(`The bridge daemon runs other code than this server (${named(daemon)}, expected ${named(server)}). It ends when that Node.js process is closed.`);
+    return {
+        parts: { server: named(server), daemon: named(daemon), extension: extension ? `${named(extension)}, ${extension.installedAs}` : state.isConnected() ? "unknown" : null },
+        ...(state.isSimulated() ? { simulated: true } : {}),
+        ...(warnings.length ? { warnings } : {}),
+    };
+}
+export function registerStatusTool(server, dispatcher, state) {
+    server.tool("aseprite_status", "Returns connection status with Aseprite, open document details, dimensions, color mode, layers, frames, active layer/frame, and revision. Without a connection, it says why and what to do.", {}, async () => {
+        if (!dispatcher.isConnected() && !state.isConnected()) {
+            const issue = state.getConnectionIssue() ?? {
+                code: "ASEPRITE_NOT_CONNECTED",
+                message: "Aseprite is not connected. Open Aseprite with the aseprite-mcp extension installed. If it is open, File > Scripts > Aseprite MCP Bridge shows the state of the connection.",
             };
-            return {
-                content: [
-                    {
-                        type: "text",
-                        text: JSON.stringify(fallback, null, 2),
-                    },
-                ],
-                isError: false,
-            };
+            return textResult({ connected: false, ...issue, port: config.port, hasActiveSprite: false, revision: 0, ...describeParts(state) });
         }
         try {
-            logger.debug("[Tool:aseprite_status] Querying status from bridge dispatcher...");
             const result = await dispatcher.send("aseprite_status", {}, 5000);
-            stateTracker.applyStatus(result, stateTracker.getClientAddress() ?? undefined);
-            return {
-                content: [
-                    {
-                        type: "text",
-                        text: JSON.stringify(result, null, 2),
-                    },
-                ],
-            };
+            state.applyStatus(result, state.getClientAddress() ?? undefined);
+            const { waitingFor, ...status } = result;
+            return textResult({ ...status, ...(waitingFor ? notAnswering(`Aseprite has a window open that waits for a click, since '${waitingFor}'. Nothing can be changed until the user answers it.`) : {}), ...describeParts(state) });
         }
-        catch (err) {
-            logger.error(`[Tool:aseprite_status] Query failed: ${err.message}`);
-            return {
-                content: [
-                    {
-                        type: "text",
-                        text: JSON.stringify({
-                            connected: false,
-                            error: err.message ?? "Failed to query Aseprite bridge status",
-                            code: "STATUS_QUERY_FAILED",
-                        }, null, 2),
-                    },
-                ],
-                isError: true,
-            };
+        catch (error) {
+            logger.error(`aseprite_status failed: ${error instanceof Error ? error.message : String(error)}`);
+            if (error instanceof BridgeError && error.code === BridgeErrorCode.TIMEOUT) {
+                const issue = notAnswering("Aseprite is open and does not answer. A window may be open in it, waiting for a click, or it is busy with a large command. Ask the user to look at Aseprite.");
+                return textResult({ connected: true, ...issue, ...describeParts(state) });
+            }
+            return textResult({ connected: false, code: "STATUS_QUERY_FAILED", error: error instanceof Error ? error.message : "Failed to query Aseprite bridge status" }, true);
         }
     });
 }

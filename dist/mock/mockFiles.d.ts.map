@@ -1,1 +1,0 @@
-{"version":3,"file":"mockFiles.d.ts","sourceRoot":"","sources":["../../src/mock/mockFiles.ts"],"names":[],"mappings":"AAIA,sGAAsG;AACtG,MAAM,WAAW,QAAQ;IACvB,KAAK,EAAE,MAAM,CAAC;IACd,MAAM,EAAE,MAAM,CAAC;IACf,MAAM,EAAE,MAAM,CAAC;IACf,iDAAiD;IACjD,MAAM,CAAC,EAAE,WAAW,CAAC;CACtB;AA4BD,yGAAyG;AACzG,wBAAgB,aAAa,CAAC,IAAI,EAAE,MAAM,EAAE,OAAO,EAAE,QAAQ,GAAG,IAAI,CAInE"}

@@ -1,4 +1,6 @@
 import { EventEmitter } from "node:events";
+import { type ConnectionIssue } from "./protocol.js";
+import { type BuildInfo } from "./build.js";
 import { type AccessRules } from "./accessRules.js";
 import type { CommandDispatcher } from "./dispatcher.js";
 import type { BridgeState } from "./state.js";
@@ -11,9 +13,15 @@ export interface SharedBridgeClientOptions {
     /** Rules that the daemon must enforce on this connection. By default, the configured ones. */
     access?: AccessRules;
 }
+/** Why a connection to the daemon failed. The other side is not trusted, so its own words are never repeated here. */
+export declare class ConnectionProblem extends Error implements ConnectionIssue {
+    readonly code: string;
+    constructor(code: string, message: string);
+}
 export declare class SharedBridgeClient extends EventEmitter {
     private socket;
     private closing;
+    private daemon;
     private readonly dispatcher;
     private readonly state;
     private readonly host;
@@ -23,10 +31,14 @@ export declare class SharedBridgeClient extends EventEmitter {
     private readonly access?;
     constructor(dispatcher: CommandDispatcher, state: BridgeState, options: SharedBridgeClientOptions);
     connect(): Promise<void>;
-    /** The other side is not trusted yet, so its own words are never repeated here. */
+    private otherPort;
     private explainRejection;
     private applyOwnerStatus;
     private deactivate;
+    /** Which code the daemon runs, or null when it is from before daemons told it. */
+    getDaemon(): BuildInfo | null;
+    /** Asks the daemon to end, after the commands that are running, so that another one can take its place. */
+    retireDaemon(): void;
     isConnected(): boolean;
     close(): Promise<void>;
 }

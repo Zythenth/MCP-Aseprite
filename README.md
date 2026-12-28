@@ -71,7 +71,7 @@ O servidor registra as ferramentas MCP, valida parâmetros de entrada e encaminh
 
 ### Usuário final: extensão recomendada
 
-No Aseprite, abra **Edit > Preferences > Extensions > Add Extension** e selecione o arquivo `aseprite-mcp-bridge.aseprite-extension` distribuído com o projeto. Ao abrir o editor, a extensão inicia o bridge e o daemon local empacotado; a janela do editor passa por `Starting bundled MCP server`, `Connecting` e `Connected`.
+No Aseprite, abra **Edit > Preferences > Extensions > Add Extension** e selecione o arquivo `aseprite-mcp-bridge.aseprite-extension` distribuído com o projeto. Ao abrir o editor, a extensão inicia o bridge e o daemon local empacotado; a janela do editor passa por `Starting the MCP server`, `Connecting` e `Connected`.
 
 Isso elimina copiar o Lua e abrir um terminal para iniciar o bridge. O Node.js continua necessário como runtime local, e o cliente de IA ainda precisa apontar para `dist/index.js` uma vez, conforme a seção de configuração do cliente MCP.
 
@@ -101,7 +101,7 @@ O script `install.ps1`:
 3. Compila o projeto TypeScript gerando `dist/`;
 4. Executa a suíte de testes (a menos que `-SkipTests` seja informado);
 5. Verifica que servidor e bridge declaram a mesma versão de protocolo;
-6. Copia `lua/aseprite-bridge.lua` para `%APPDATA%\Aseprite\scripts` caso o Aseprite seja detectado (ou se `-InstallLuaToAseprite` for fornecido) e confere o SHA-256 da cópia.
+6. Instala a extensão em `%APPDATA%\Aseprite\extensions\aseprite-mcp-bridge` caso o Aseprite seja detectado (ou se `-InstallLuaToAseprite` for fornecido) e confere o SHA-256 da ponte instalada.
 
 ### Instalação manual (Todas as plataformas)
 
@@ -119,13 +119,13 @@ O ponto de entrada compilado será gerado em `dist/index.js`.
 
 ### Extensão em um clique (recomendado)
 
-Para gerar o pacote a partir do código-fonte, execute `npm run build` e `npm run package:extension`. O resultado é `dist/aseprite-mcp-bridge.aseprite-extension`. No Aseprite, use **Edit > Preferences > Extensions > Add Extension** e selecione esse arquivo. A extensão inclui o daemon compilado e a dependência WebSocket, inicia-o localmente quando o editor abre e mantém uma pequena janela com `Starting bundled MCP server`, `Connecting`, `Connected` ou reconexão. Não é necessário copiar Lua nem abrir um terminal para iniciar o bridge.
+Para gerar o pacote a partir do código-fonte, execute `npm run build` e `npm run package:extension`. O resultado é `dist/aseprite-mcp-bridge.aseprite-extension`. No Aseprite, use **Edit > Preferences > Extensions > Add Extension** e selecione esse arquivo. A extensão inclui o daemon compilado e a dependência WebSocket, inicia-o localmente quando o editor abre e mostra o estado numa pequena janela no canto. Fechar a janela não encerra nada: ela volta por **File > Scripts > Aseprite MCP Bridge**, e o botão **Disconnect** é o que desliga a conexão. Não é necessário copiar Lua nem abrir um terminal para iniciar o bridge.
 
 > A extensão não baixa executáveis: o runtime Node.js já instalado continua sendo um requisito. Use `ASEPRITE_NODE_PATH` somente se `node` não estiver no `PATH`. O daemon inicia no host/porta já configurados e permanece em loopback por padrão; ela não abre portas públicas.
 
 ### Script avulso (legado)
 
-Caso o script não tenha sido copiado automaticamente pelo instalador:
+Só para quem não pode usar a extensão. O `install.ps1` instala a extensão e apaga a cópia avulsa que versões antigas dele deixavam, para não haver duas pontes de versões diferentes.
 
 1. Abra o Aseprite;
 2. Acesse o menu **File > Scripts > Open Scripts Folder**;
@@ -135,7 +135,7 @@ Caso o script não tenha sido copiado automaticamente pelo instalador:
 
 O diálogo do bridge exibirá o estado da conexão (`Connecting...`, `Connected` ou `Disconnected (Reconnecting...)`). Ele tenta se conectar ao servidor em `127.0.0.1:PORT` e reconecta automaticamente. Se a retomada nativa do WebSocket não abrir uma sessão em até seis segundos, o bridge substitui a conexão automaticamente; não é necessário clicar em **Reconnect**.
 
-Inspeções de canvas e previews retornados pelas ferramentas de pintura são transportados em memória e não precisam gravar PNG temporário. Na primeira exportação ou preview temporal que precise gravar GIF/PNG, o Aseprite ainda pode pedir autorização de arquivo. Depois de conferir que o caminho exibido é exatamente o `aseprite-bridge.lua` instalado na pasta de scripts, marque **Give full trust to this script** e confirme **Give Script Full Access** para não repetir a confirmação a cada saída. Não conceda essa confiança a outro script ou a uma cópia cuja origem você não verificou.
+Inspeções de canvas e previews retornados pelas ferramentas de pintura são transportados em memória e não precisam gravar PNG temporário. Na primeira exportação ou preview temporal que precise gravar GIF/PNG, o Aseprite ainda pode pedir autorização de arquivo. Depois de conferir que o caminho exibido é o da extensão instalada (`aseprite-mcp-bridge.lua`), marque **Give full trust to this script** e confirme **Give Script Full Access** para não repetir a confirmação a cada saída. Não conceda essa confiança a outro script ou a uma cópia cuja origem você não verificou.
 
 > [!IMPORTANT]
 > **Não edite o arquivo `lua/aseprite-bridge.lua` para alterar a porta.** A porta é lida da variável de ambiente `ASEPRITE_PORT`. Como o Aseprite é um processo independente, configure essa variável no ambiente do sistema ou do usuário e reinicie o Aseprite.
@@ -186,11 +186,11 @@ A extensão, o daemon e os servidores MCP só conversam com quem conhece o token
 
 #### Atualizar de uma versão sem autenticação
 
-1. Instale a extensão nova no Aseprite (ou rode `install.ps1` de novo, se usa o script avulso).
+1. Instale a extensão nova no Aseprite (ou rode `install.ps1` de novo).
 2. Feche o Aseprite e o cliente MCP e encerre o processo `node` do daemon antigo; reiniciar o computador também serve.
 3. Abra o Aseprite e aceite a leitura do token.
 
-Se uma das partes ainda for antiga, a conexão é recusada, e `aseprite_status` e a janela da extensão dizem qual delas atualizar.
+Se uma das partes ainda for antiga, a conexão é recusada, e `aseprite_status` e a janela da extensão dizem qual delas atualizar. Desta versão em diante, o servidor MCP troca sozinho um daemon de outro código: pede o lugar dele, espera os comandos em andamento e inicia o seu.
 
 ### 3. Modo somente leitura e toolsets
 
@@ -303,9 +303,6 @@ No Windows via PowerShell:
 
 # Especificando porta, diretórios autorizados e a raiz para caminhos relativos
 .\start.ps1 -ManualBridgeServer -Port 32123 -AllowedPaths @("C:\Projetos\PixelArt") -ProjectRoot "C:\Projetos\PixelArt"
-
-# Execução com Mock Bridge (headless, sem Aseprite)
-.\start.ps1 -ManualBridgeServer -Mock
 
 # Revisão sem mutações, expondo apenas conjuntos necessários
 .\start.ps1 -ManualBridgeServer -ReadOnly -Toolsets visual,palette,animation,pixel-art,review
@@ -429,7 +426,7 @@ Ferramentas destrutivas exigem `confirm: true`; gravações em caminho existente
 ## Testes e integração contínua
 
 - Testes unitários, de contrato, integração e E2E executados pelo Vitest; a configuração falha se uma seleção de testes não encontrar casos.
-- O mock cobre o protocolo, recuperação incremental e as estruturas expostas pelas ferramentas.
+- O editor simulado só existe nos testes e não entra no pacote compilado. Ele cobre o protocolo, recuperação incremental e as estruturas expostas pelas ferramentas.
 - `test/real/aseprite-api-smoke.lua` valida contratos críticos dentro de um processo Aseprite real, incluindo as APIs usadas por cópia/movimentação de cels, reordenação e duração de frames, atualização/exclusão de tags e Undo/Redo atômico.
 - O workflow de CI executa Node.js 18/20/22 e os sistemas Linux, Windows e macOS; um job separado compila a versão do Aseprite fixada no workflow e roda o smoke test real.
 - O smoke local real depende de um executável Aseprite disponível; os testes headless do Node não substituem essa validação da API Lua.
@@ -441,7 +438,17 @@ Ferramentas destrutivas exigem `confirm: true`; gravações em caminho existente
 ### O bridge permanece desconectado no Aseprite
 1. Confirme que a extensão está instalada e que o diálogo exibiu `Connected`. Ela inicia o daemon local automaticamente ao abrir o Aseprite.
 2. Verifique se a porta coincide (`ASEPRITE_PORT`, padrão `32123`).
-3. Leia o estado na janela da extensão e em `aseprite_status`. Eles dizem quando a outra parte é de outra versão, usa outro token ou quando outro programa ocupou a porta.
+3. Leia o estado na janela da extensão e em `aseprite_status`. `code` diz a causa e `message` o que fazer:
+   - `ASEPRITE_NOT_CONNECTED`: o daemon está no ar e o Aseprite ainda não se conectou.
+   - `ASEPRITE_NOT_ANSWERING`: há uma janela aberta no Aseprite esperando um clique, ou um comando demorado. Até lá, alterações respondem `EDITOR_WAITING`.
+   - `DAEMON_STARTING`, `DAEMON_STOPPED` e `DAEMON_REPLACED`: passam sozinhos em alguns segundos.
+   - `DAEMON_NOT_STARTED`: o daemon não ficou no ar. O motivo está em `.aseprite-mcp/daemon.log`, na pasta do usuário.
+   - `PORT_IN_USE`: outro programa ocupa a porta.
+   - `TOKEN_DIFFERS`, `EXTENSION_TOKEN_DIFFERS` e `TOKEN_UNAVAILABLE`: problema com o token de acesso.
+   - `DAEMON_INCOMPATIBLE` e `EXTENSION_INCOMPATIBLE`: a outra parte é de uma versão que não conversa com esta.
+   - `TOO_MANY_CLIENTS`: conversas demais abertas ao mesmo tempo.
+
+   `parts` mostra a versão e o código do servidor, do daemon e da extensão, e `warnings` avisa quando eles diferem.
 4. Se você definiu `ASEPRITE_BRIDGE_TOKEN`, confirme que o valor é o mesmo para o Aseprite e para o cliente MCP, ou remova a variável dos dois e reinicie-os.
 
 ### Erro de acesso negado em operações de arquivo

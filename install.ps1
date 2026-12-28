@@ -102,42 +102,50 @@ if (-not $SkipTests) {
     Write-Host "[5/5] Skipping test suite as requested." -ForegroundColor Gray
 }
 
-# Optional: Copy Lua Bridge to Aseprite Scripts Folder
+# Install the extension. It is the only copy of the bridge, so an update never leaves an old one running.
 $appData = [Environment]::GetFolderPath([Environment+SpecialFolder]::ApplicationData)
 $asepriteBaseDir = Join-Path $appData "Aseprite"
-$asepriteScriptsDir = Join-Path $appData "Aseprite\scripts"
-$luaSource = Join-Path $scriptDir "lua\aseprite-bridge.lua"
+$extensionDir = Join-Path $asepriteBaseDir "extensions\aseprite-mcp-bridge"
+$package = Join-Path $scriptDir "dist\aseprite-mcp-bridge.aseprite-extension"
 
 Write-Host ""
 Write-Host "========================================================" -ForegroundColor Cyan
-Write-Host "   Aseprite Lua Bridge Integration                     " -ForegroundColor Cyan
+Write-Host "   Aseprite Extension                                    " -ForegroundColor Cyan
 Write-Host "========================================================" -ForegroundColor Cyan
 
-$shouldInstallScript = $InstallLuaToAseprite -or (Test-Path -LiteralPath $asepriteBaseDir)
-
-if (Test-Path -LiteralPath $luaSource) {
-    if ($shouldInstallScript) {
-        if (-not (Test-Path -LiteralPath $asepriteScriptsDir)) {
-            New-Item -ItemType Directory -Path $asepriteScriptsDir -Force | Out-Null
-        }
-        $targetLua = Join-Path $asepriteScriptsDir "aseprite-bridge.lua"
-        Copy-Item -Path $luaSource -Destination $targetLua -Force
-        $sourceHash = (Get-FileHash -LiteralPath $luaSource -Algorithm SHA256).Hash
-        $targetHash = (Get-FileHash -LiteralPath $targetLua -Algorithm SHA256).Hash
-        if ($sourceHash -ne $targetHash) {
-            Write-Error "Installed Lua bridge hash does not match the packaged source."
-            exit 1
-        }
-        Write-Host "[OK] Copied lua/aseprite-bridge.lua directly to:" -ForegroundColor Green
-        Write-Host "  $targetLua" -ForegroundColor White
-        Write-Host "  Protocol v$($serverProtocolMatch.Groups['version'].Value), SHA-256 verified." -ForegroundColor Green
-        Write-Host "  In Aseprite, open: File -> Scripts -> aseprite-bridge" -ForegroundColor Yellow
-        Write-Host "  On the first security prompt (reading the access token), verify this exact script path," -ForegroundColor Yellow
-        Write-Host "  then select 'Give full trust to this script' to avoid per-file prompts." -ForegroundColor Yellow
-    } else {
-        Write-Host "Notice: Aseprite directory not found at $appData\Aseprite." -ForegroundColor Gray
-        Write-Host "To install the bridge manually, in Aseprite go to: File -> Scripts -> Open Scripts Folder" -ForegroundColor Yellow
-        Write-Host "and copy: $luaSource into that directory." -ForegroundColor Yellow
-        Write-Host "(Or re-run installer with -InstallLuaToAseprite to force create the directory)." -ForegroundColor Gray
-    }
+if (-not ($InstallLuaToAseprite -or (Test-Path -LiteralPath $asepriteBaseDir))) {
+    Write-Host "Notice: Aseprite directory not found at $asepriteBaseDir." -ForegroundColor Gray
+    Write-Host "In Aseprite, use Edit > Preferences > Extensions > Add Extension with this file:" -ForegroundColor Yellow
+    Write-Host "  $package" -ForegroundColor White
+    Write-Host "(Or re-run installer with -InstallLuaToAseprite to force create the directory)." -ForegroundColor Gray
+    exit 0
 }
+
+npm run --silent package:extension | Out-Null
+if ($LASTEXITCODE -ne 0) {
+    Write-Error "Could not package the extension."
+    exit $LASTEXITCODE
+}
+if (Test-Path -LiteralPath $extensionDir) { Remove-Item -LiteralPath $extensionDir -Recurse -Force }
+New-Item -ItemType Directory -Path $extensionDir -Force | Out-Null
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+[System.IO.Compression.ZipFile]::ExtractToDirectory($package, $extensionDir)
+# Aseprite removes an extension by this list of its files.
+$installed = @(Get-ChildItem -LiteralPath $extensionDir -Recurse -File | ForEach-Object { $_.FullName.Substring($extensionDir.Length + 1).Replace('\', '/') })
+$info = ConvertTo-Json -Compress @{ installedFiles = $installed }
+[System.IO.File]::WriteAllText((Join-Path $extensionDir "__info.json"), $info)
+
+$installedBridge = Join-Path $extensionDir "aseprite-mcp-bridge.lua"
+if ((Get-FileHash -LiteralPath $luaSourcePath -Algorithm SHA256).Hash -ne (Get-FileHash -LiteralPath $installedBridge -Algorithm SHA256).Hash) {
+    Write-Error "The installed extension does not match the packaged source."
+    exit 1
+}
+# Earlier versions of this installer left a second copy of the bridge here.
+$oldScript = Join-Path $asepriteBaseDir "scripts\aseprite-bridge.lua"
+if (Test-Path -LiteralPath $oldScript) {
+    Remove-Item -LiteralPath $oldScript -Force
+    Write-Host "[OK] Removed the old copy of the bridge from the scripts folder." -ForegroundColor Green
+}
+Write-Host "[OK] Extension installed, SHA-256 verified:" -ForegroundColor Green
+Write-Host "  $extensionDir" -ForegroundColor White
+Write-Host "Restart Aseprite. On the first security prompt, choose 'Give full trust to this script'." -ForegroundColor Yellow

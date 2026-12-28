@@ -259,5 +259,30 @@ check(app.sprite == originalSprite and app.frame == originalFrame and app.layer 
 check(gifPreferences.show_alert == originalGifShowAlert and gifPreferences.loop == originalGifLoop,
   "animation preview did not restore GIF preferences")
 os.remove(gifOutput)
+-- The extension starts its daemon with a command line, which each system reads in its own way.
+local here = debug.getinfo(1, "S").source:gsub("^@", ""):gsub("\\", "/"):match("^(.*)/test/real/[^/]+$") or "."
+_G.__ASEPRITE_MCP_LAUNCHER_TEST_MODE = true
+local launcher = dofile(here .. "/lua/aseprite-bridge.lua")
+_G.__ASEPRITE_MCP_BRIDGE = nil
+local installed = "\\AppData\\Roaming\\Aseprite\\extensions\\bridge\\daemon.js"
+check(launcher.command("node", "C:\\Users\\Jo\u{e3}o" .. installed, true) == 'start "" /b "node" "%APPDATA%' .. installed:sub(17) .. '" >NUL 2>NUL', "path of a user with an accent")
+check(launcher.command("node", "D:\\Jo\u{e3}o\\daemon.js", true) == nil and launcher.command("node", "D:\\100%\\daemon.js", true) == nil, "paths that Windows would read wrong")
+check(launcher.command("no\"de", "/daemon.js", false) == nil and launcher.command("node", "/a\nb", false) == nil, "characters that end the command line")
+
+local windows = package.config:sub(1, 1) == "\\"
+local folder = app.fs.joinPath(app.fs.tempPath, "ase mcp (x86) & co " .. (windows and "" or "Jo\u{e3}o's $HOME `id` ") .. os.time())
+app.fs.makeAllDirectories(folder)
+local program, marker = app.fs.joinPath(folder, "daemon.js"), app.fs.joinPath(folder, "started")
+local file = io.open(program, "w")
+file:write('require("fs").writeFileSync(require("path").join(__dirname, "started"), "yes");')
+file:close()
+os.execute(launcher.command("node", program, windows))
+local deadline = os.time() + 20
+while not app.fs.isFile(marker) and os.time() < deadline do end
+check(app.fs.isFile(marker), "the daemon did not start from '" .. folder .. "'")
+os.remove(marker)
+os.remove(program)
+app.fs.removeDirectory(folder)
+
 print("ASEPRITE_REAL_SMOKE_OK " .. tostring(app.version) .. " api=" .. tostring(app.apiVersion))
 sprite:close()

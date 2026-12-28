@@ -23,6 +23,9 @@ export class BridgeState extends EventEmitter {
     _resyncRequired = true;
     _gap = true;
     _connectionIssue = null;
+    _extension = null;
+    _simulated = false;
+    _daemon = null;
     isConnected() {
         return this._connected;
     }
@@ -57,10 +60,23 @@ export class BridgeState extends EventEmitter {
         return this._connectionIssue;
     }
     setConnectionIssue(issue) {
-        if (this._connectionIssue === issue)
+        if (this._connectionIssue?.message === issue?.message)
             return;
         this._connectionIssue = issue;
         this.emit("connection_issue", { issue });
+    }
+    /** The program in the middle, when this state is of an MCP server that joined one. */
+    setDaemon(daemon) {
+        this._daemon = daemon;
+    }
+    getDaemon() {
+        return this._daemon;
+    }
+    getExtension() {
+        return this._extension;
+    }
+    isSimulated() {
+        return this._simulated;
     }
     isCompatible() {
         return isBridgeProtocolCompatible(this._bridgeProtocolVersion);
@@ -76,6 +92,8 @@ export class BridgeState extends EventEmitter {
         this._asepriteVersion = data.asepriteVersion;
         this._apiVersion = data.apiVersion;
         this._capabilities = { ...data.capabilities };
+        this._extension = data.extension ?? null;
+        this._simulated = data.simulated === true;
         this._revision = data.revision;
         this._resyncRequired = reconnecting;
         this._gap = sessionChanged;
@@ -144,6 +162,8 @@ export class BridgeState extends EventEmitter {
         this._sessionId = reportedSessionId;
         this._previousSessionId = status.previousSessionId ?? (sessionChanged ? previousSessionId : this._previousSessionId);
         this._capabilities = status.capabilities === undefined ? this._capabilities : { ...status.capabilities };
+        this._extension = status.extension === undefined ? this._extension : status.extension;
+        this._simulated = status.simulated ?? this._simulated;
         this._resyncRequired = status.sync?.resyncRequired ?? !status.connected;
         this._gap = status.sync?.gap ?? !status.connected;
         this.setConnectionIssue(status.connected ? null : status.connectionIssue ?? null);
@@ -199,6 +219,8 @@ export class BridgeState extends EventEmitter {
             compatible: this.isCompatible(),
             capabilities: { ...this._capabilities },
             connectionIssue: this._connectionIssue,
+            extension: this._extension,
+            simulated: this._simulated,
             sync: {
                 revision: this._revision,
                 sessionId: this._sessionId,

@@ -1,5 +1,6 @@
 import { EventEmitter } from "node:events";
 import { randomUUID } from "node:crypto";
+import { isIPv6 } from "node:net";
 import { WebSocket } from "ws";
 import { MAX_BRIDGE_PAYLOAD_BYTES, READ_ONLY } from "../config.js";
 import { logger } from "../logger.js";
@@ -11,7 +12,9 @@ import {
   type BridgeHelloRejectedMessage,
   type BridgePeerData,
   type BridgePeerStateMessage,
+  type ConnectionIssue,
 } from "./protocol.js";
+import { parseBuild, type BuildInfo } from "./build.js";
 import { ConnectionHandshake } from "./handshake.js";
 import { ensureBridgeToken } from "./token.js";
 import { ownAccessRules, type AccessRules } from "./accessRules.js";
@@ -26,6 +29,13 @@ export interface SharedBridgeClientOptions {
   handshakeTimeoutMs?: number;
   /** Rules that the daemon must enforce on this connection. By default, the configured ones. */
   access?: AccessRules;
+}
+
+/** Why a connection to the daemon failed. The other side is not trusted, so its own words are never repeated here. */
+export class ConnectionProblem extends Error implements ConnectionIssue {
+  constructor(public readonly code: string, message: string) {
+    super(message);
+  }
 }
 
 function isStatusResult(value: unknown): value is AsepriteStatusResult {
@@ -51,6 +61,7 @@ function isStatusResult(value: unknown): value is AsepriteStatusResult {
 export class SharedBridgeClient extends EventEmitter {
   private socket: WebSocket | null = null;
   private closing = false;
+  private daemon: BuildInfo | null = null;
   private readonly dispatcher: CommandDispatcher;
   private readonly state: BridgeState;
   private readonly host: string;
@@ -80,7 +91,7 @@ export class SharedBridgeClient extends EventEmitter {
     this.closing = false;
     const access = this.access ?? ownAccessRules(READ_ONLY);
     const handshake = new ConnectionHandshake("client", this.port, this.token ?? ensureBridgeToken());
-    const socket = new WebSocket(`ws://${this.host}:${this.port}`, {
+    const socket = new WebSocket(`ws://${isIPv6(this.host) ? `[${this.host}]` : this.host}:${this.port}`, {
       maxPayload: MAX_BRIDGE_PAYLOAD_BYTES,
     });
     this.socket = socket;
@@ -98,7 +109,7 @@ export class SharedBridgeClient extends EventEmitter {
       };
       const handshakeTimer = setTimeout(() => {
         socket.close(1008, "Shared bridge handshake timeout");
-        finish(new Error("Timed out while connecting to the shared Aseprite bridge owner"));
+        finish(new ConnectionProblem("PORT_IN_USE", `The program on port ${this.port} accepts connections and does not answer. ${this.otherPort()}`));
       }, this.handshakeTimeoutMs);
 
       socket.on("open", () => socket.send(JSON.stringify(handshake.hello())));
@@ -121,7 +132,7 @@ export class SharedBridgeClient extends EventEmitter {
         if (!acknowledged) {
           const rejection = message as Partial<BridgeHelloRejectedMessage> | null;
           if (rejection?.event === "hello_rejected") {
-            finish(new Error(this.explainRejection(rejection.data?.code)));
+            finish(this.explainRejection(rejection.data?.code));
             return;
           }
           if (!authenticating) {
@@ -134,7 +145,7 @@ export class SharedBridgeClient extends EventEmitter {
               socket.send(JSON.stringify(handshake.answer(message, identity)));
               authenticating = true;
             } catch (error) {
-              finish(error as Error);
+              finish(new ConnectionProblem("TOKEN_DIFFERS", `${(error as Error).message} Check that ASEPRITE_BRIDGE_TOKEN is the same everywhere or not set at all. If it is another program, choose another port with ASEPRITE_PORT.`));
               socket.close(1008, "Untrusted daemon");
             }
             return;
@@ -148,11 +159,12 @@ export class SharedBridgeClient extends EventEmitter {
             !isStatusResult(ack.data.status)
           ) {
             socket.close(1002, "Invalid shared bridge acknowledgement");
-            finish(new Error("Port owner is not a compatible aseprite-mcp shared bridge"));
+            finish(this.explainRejection("INCOMPATIBLE_PROTOCOL"));
             return;
           }
 
           acknowledged = true;
+          this.daemon = parseBuild(ack.data.daemon) ?? null;
           this.applyOwnerStatus(ack.data.status);
           finish();
           return;
@@ -176,31 +188,37 @@ export class SharedBridgeClient extends EventEmitter {
         this.deactivate(`Shared bridge owner disconnected (${code}: ${reasonText})`);
         if (!acknowledged) {
           // Daemons before the current handshake refuse it with this text only.
-          finish(new Error(this.explainRejection(/^Incompatible bridge protocol/.test(reasonText) ? "INCOMPATIBLE_PROTOCOL" : undefined)));
+          finish(this.explainRejection(/^Incompatible bridge protocol/.test(reasonText) ? "INCOMPATIBLE_PROTOCOL" : undefined));
         }
         if (!this.closing) this.emit("disconnect", { code, reason: reasonText });
       });
 
       socket.on("error", (error) => {
         logger.debug(`Shared bridge peer socket error: ${error.message}`);
-        if (!acknowledged) finish(error);
+        const refused = (error as NodeJS.ErrnoException).code === "ECONNREFUSED" || error.message.includes("ECONNREFUSED");
+        // An address that cannot be used, or an answer that is not of a WebSocket server.
+        if (!acknowledged) finish(refused ? error : new ConnectionProblem("PORT_IN_USE", `What is on ${this.host}:${this.port} is not the aseprite-mcp daemon. ${this.otherPort()}`));
       });
     });
   }
 
-  /** The other side is not trusted yet, so its own words are never repeated here. */
-  private explainRejection(code: string | undefined): string {
+  private otherPort(): string {
+    return "Close that program, or choose another port with ASEPRITE_PORT for Aseprite and for the MCP client.";
+  }
+
+  private explainRejection(code: string | undefined): ConnectionProblem {
+    const problem = (name: string, message: string) => new ConnectionProblem(name, message);
     switch (code) {
       case "INCOMPATIBLE_PROTOCOL":
-        return `The aseprite-mcp daemon running on port ${this.port} is from another version. Close Aseprite, end that Node.js process and try again.`;
+        return problem("DAEMON_INCOMPATIBLE", `The aseprite-mcp daemon running on port ${this.port} is from another version. Close Aseprite, end that Node.js process and try again.`);
       case "AUTHENTICATION_FAILED":
-        return `The daemon on port ${this.port} uses another access token. Check that ASEPRITE_BRIDGE_TOKEN is the same everywhere or not set at all.`;
+        return problem("TOKEN_DIFFERS", `The daemon on port ${this.port} uses another access token. Check that ASEPRITE_BRIDGE_TOKEN is the same everywhere or not set at all.`);
       case "TOKEN_UNAVAILABLE":
-        return `The daemon on port ${this.port} cannot read the access token. Create a new one with: npm run setup:token -- --rotate`;
+        return problem("TOKEN_UNAVAILABLE", `The daemon on port ${this.port} cannot read the access token. Create a new one with: npm run setup:token -- --rotate`);
       case "BRIDGE_BUSY":
-        return `The daemon on port ${this.port} has no room for another client.`;
+        return problem("TOO_MANY_CLIENTS", `The daemon on port ${this.port} has no room for another client. Close conversations that are not used any more.`);
       default:
-        return `The program on port ${this.port} closed the connection before the handshake ended.`;
+        return problem("PORT_IN_USE", `The program on port ${this.port} closed the connection before the handshake ended. ${this.otherPort()}`);
     }
   }
 
@@ -219,9 +237,20 @@ export class SharedBridgeClient extends EventEmitter {
   }
 
   private deactivate(reason: string): void {
-    if (this.dispatcher.isConnected()) this.dispatcher.clearActiveSocket(reason);
+    // The socket may be closed by now, and the commands that were sent through it still wait.
+    this.dispatcher.clearActiveSocket(reason);
     this.state.setConnected(false);
     this.socket = null;
+  }
+
+  /** Which code the daemon runs, or null when it is from before daemons told it. */
+  public getDaemon(): BuildInfo | null {
+    return this.daemon;
+  }
+
+  /** Asks the daemon to end, after the commands that are running, so that another one can take its place. */
+  public retireDaemon(): void {
+    this.socket?.send(JSON.stringify({ event: "retire" }));
   }
 
   public isConnected(): boolean {

@@ -33,7 +33,7 @@ export class CommandDispatcher extends EventEmitter {
     }
     async send(command, params = {}, timeoutMs = DEFAULT_COMMAND_TIMEOUT_MS, { access, document, client } = {}) {
         if (!this.isConnected()) {
-            throw new BridgeError("Aseprite is not connected via WebSocket bridge. Please start the bridge script in Aseprite.", BridgeErrorCode.DISCONNECTED);
+            throw new BridgeError("Aseprite is not connected. aseprite_status says why, and what to do.", BridgeErrorCode.DISCONNECTED);
         }
         const problems = checkCommandParams(command, params);
         if (problems.length > 0) {
@@ -53,7 +53,7 @@ export class CommandDispatcher extends EventEmitter {
         return new Promise((resolve, reject) => {
             const timer = setTimeout(() => {
                 this.pending.delete(id);
-                const timeoutError = new BridgeError(`Command '${command}' timed out after ${timeoutMs}ms`, BridgeErrorCode.TIMEOUT);
+                const timeoutError = new BridgeError(`Command '${command}' timed out after ${timeoutMs}ms. Aseprite may be busy, or have a window open that waits for a click. The command may still run: look at the sprite before trying again.`, BridgeErrorCode.TIMEOUT);
                 logger.warn(`Command timeout`, { id, command, timeoutMs });
                 reject(timeoutError);
             }, timeoutMs);
@@ -144,7 +144,7 @@ export class CommandDispatcher extends EventEmitter {
             logger.warn(`Aborting ${count} pending bridge commands due to disconnect: ${reason}`);
             for (const req of this.pending.values()) {
                 clearTimeout(req.timer);
-                req.reject(new BridgeError(`Command '${req.command}' aborted: ${reason}`, BridgeErrorCode.DISCONNECTED));
+                req.reject(new BridgeError(`It is not known whether '${req.command}' was done: ${reason}. Look at the sprite before doing it again.`, BridgeErrorCode.DISCONNECTED));
             }
             this.pending.clear();
         }

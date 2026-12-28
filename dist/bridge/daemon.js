@@ -5,6 +5,7 @@ import { config } from "../config.js";
 import { CommandDispatcher } from "./dispatcher.js";
 import { BridgeState } from "./state.js";
 import { BridgeWebSocketServer } from "./wsServer.js";
+const RETIRE_LIMIT_MS = 10_000;
 function parseIdleTimeout(value) {
     if (!value || !/^\d+$/.test(value.trim()))
         return null;
@@ -20,10 +21,9 @@ async function main() {
         port: config.port,
         allowRemote: config.remoteMode,
         allowedRemoteIps: config.remotePeers,
+        onRetire: () => retire(),
     });
     let shuttingDown = false;
-    let mockStarted = false;
-    let stopMockBridge = null;
     let idleTimer = null;
     const shutdown = async (signal) => {
         if (shuttingDown)
@@ -32,24 +32,24 @@ async function main() {
         logger.info(`Persistent bridge daemon received ${signal}; shutting down.`);
         if (idleTimer)
             clearInterval(idleTimer);
-        if (mockStarted && stopMockBridge)
-            await stopMockBridge();
         await server.close();
         process.exit(0);
+    };
+    /** Lets the commands that are running end first. */
+    const retire = () => {
+        server.stopListening();
+        const deadline = Date.now() + RETIRE_LIMIT_MS;
+        const wait = setInterval(() => {
+            if (dispatcher.getPendingCount() > 0 && Date.now() < deadline)
+                return;
+            clearInterval(wait);
+            void shutdown("a request for its place");
+        }, 20);
     };
     process.on("SIGINT", () => void shutdown("SIGINT"));
     process.on("SIGTERM", () => void shutdown("SIGTERM"));
     await server.start();
     logger.info(`Persistent Aseprite bridge daemon listening on ws://${config.host}:${config.port}.`);
-    if (process.env.ASEPRITE_MCP_MOCK === "1") {
-        const mockBridge = await import("../mock/index.js");
-        await mockBridge.startMockBridge({
-            host: config.host,
-            port: config.port,
-        });
-        stopMockBridge = mockBridge.stopMockBridge;
-        mockStarted = true;
-    }
     const idleTimeoutMs = parseIdleTimeout(process.env.ASEPRITE_MCP_DAEMON_IDLE_MS);
     if (idleTimeoutMs !== null) {
         let idleSince = Date.now();

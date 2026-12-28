@@ -4,7 +4,8 @@
  * alone counts revisions; this only repeats its numbers.
  */
 import { EventEmitter } from "node:events";
-import { type ActiveSpriteMetadata, type BridgeEventData, type BridgeHelloData, type BridgeStatusResult } from "./protocol.js";
+import type { BuildInfo } from "./build.js";
+import { type ActiveSpriteMetadata, type BridgeEventData, type BridgeHelloData, type BridgeStatusResult, type ConnectionIssue, type ExtensionInfo } from "./protocol.js";
 export type { ActiveSpriteMetadata };
 export declare class BridgeState extends EventEmitter {
     private _connected;
@@ -23,6 +24,9 @@ export declare class BridgeState extends EventEmitter {
     private _resyncRequired;
     private _gap;
     private _connectionIssue;
+    private _extension;
+    private _simulated;
+    private _daemon;
     isConnected(): boolean;
     getClientAddress(): string | null;
     getConnectedAt(): Date | null;
@@ -35,8 +39,13 @@ export declare class BridgeState extends EventEmitter {
     getActiveSprite(): ActiveSpriteMetadata | null;
     getSessionId(): string | null;
     getCapabilities(): Record<string, boolean>;
-    getConnectionIssue(): string | null;
-    setConnectionIssue(issue: string | null): void;
+    getConnectionIssue(): ConnectionIssue | null;
+    setConnectionIssue(issue: ConnectionIssue | null): void;
+    /** The program in the middle, when this state is of an MCP server that joined one. */
+    setDaemon(daemon: BuildInfo | null): void;
+    getDaemon(): BuildInfo | null;
+    getExtension(): ExtensionInfo | null;
+    isSimulated(): boolean;
     isCompatible(): boolean;
     handleHello(data: BridgeHelloData): {
         resyncRequired: boolean;

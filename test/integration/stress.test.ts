@@ -128,7 +128,7 @@ describe("Bridge stress", () => {
       if (res.status === "rejected") {
         expect(res.reason).toBeInstanceOf(BridgeError);
         expect(res.reason.code).toBe(BridgeErrorCode.DISCONNECTED);
-        expect(res.reason.message).toContain("aborted");
+        expect(res.reason.message).toContain("not known whether");
       }
     }
 
@@ -219,7 +219,7 @@ describe("Bridge stress", () => {
   it("STRESS-7: Closing wsServer cleanly aborts in-flight commands and resets state", async () => {
     await createClient();
 
-    const p = expect(dispatcher.send("in_flight_during_close", {}, 8000)).rejects.toThrow(/aborted|Server stopping/);
+    const p = expect(dispatcher.send("in_flight_during_close", {}, 8000)).rejects.toThrow(/not known whether/);
     expect(dispatcher.getPendingCount()).toBe(1);
 
     await wsServer.close();
@@ -234,7 +234,7 @@ describe("Bridge stress", () => {
     expect(dispatcher.isConnected()).toBe(false);
     const sendPromise = dispatcher.send("cannot_send", {});
 
-    await expect(sendPromise).rejects.toThrow("Aseprite is not connected via WebSocket bridge");
+    await expect(sendPromise).rejects.toThrow("Aseprite is not connected");
     expect(dispatcher.getPendingCount()).toBe(0);
   });
 

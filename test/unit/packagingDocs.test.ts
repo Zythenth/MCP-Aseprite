@@ -103,7 +103,6 @@ describe("Packaging, Documentation & Script Alignment Static Contract", () => {
 
     // Messages use effectivePort and do not leak token
     expect(startContent).toContain("Starting Aseprite MCP Server on port $effectivePort");
-    expect(startContent).toContain("Starting with in-memory Mock Bridge on port $effectivePort");
     expect(startContent).not.toMatch(/Write-Host.*\$BridgeToken/i);
     expect(startContent).not.toMatch(/Write-Host.*ASEPRITE_BRIDGE_TOKEN/i);
 
@@ -114,9 +113,8 @@ describe("Packaging, Documentation & Script Alignment Static Contract", () => {
     // AllowedPaths rejects empty explicit array
     expect(startContent).toMatch(/AllowedPaths\.Count\s+-eq\s+0/);
 
-    // Mock environment variable handling: sets in if ($Mock) and cleans in else branch
-    expect(startContent).toMatch(/if\s*\(\$Mock\)\s*\{[\s\S]*?\$env:ASEPRITE_MCP_MOCK\s*=\s*["']1["']/);
-    expect(startContent).toMatch(/else\s*\{[\s\S]*?Remove-Item\s+Env:\\ASEPRITE_MCP_MOCK\s+-ErrorAction\s+SilentlyContinue/);
+    // The simulated editor is only for tests.
+    expect(startContent).not.toMatch(/mock/i);
 
     expect(startContent).toContain("[switch]$ReadOnly");
     expect(startContent).toContain("[string[]]$Toolsets");
@@ -152,7 +150,7 @@ describe("Packaging, Documentation & Script Alignment Static Contract", () => {
 
     expect(installContent).toContain("npm ci");
     // Ensure InstallLuaToAseprite is used in conditional logic beyond parameter declaration
-    expect(installContent).toMatch(/\$shouldInstallScript\s*=\s*\$InstallLuaToAseprite\s+-or/);
+    expect(installContent).toMatch(/if \(-not \(\$InstallLuaToAseprite -or/);
     expect(installContent).toContain("BRIDGE_PROTOCOL_VERSION");
     expect(installContent).toContain("dist\\bridge\\protocol.js");
     expect(installContent).not.toContain("src\\bridge\\protocol.ts");
