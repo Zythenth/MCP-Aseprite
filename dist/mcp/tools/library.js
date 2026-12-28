@@ -4,6 +4,7 @@ import { z } from "zod";
 import { decodePngBase64Sync, decodePngBufferSync } from "../../image/png.js";
 import { captureActiveSprite, measureCapture } from "../../library/capture.js";
 import { decideWaiting, listWaiting, nameWaiting } from "../../library/decisions.js";
+import { ProjectDelivery } from "../../library/delivery.js";
 import { ArtLibrary } from "../../library/library.js";
 import { ArtProduction, countProduction, PRODUCTION_STATES } from "../../library/production.js";
 import { LibraryError, loadLibraryConfig, nameSchema, resolveLibraryRoot } from "../../library/libraryConfig.js";
@@ -12,6 +13,7 @@ import { LibraryQuery } from "../../library/query.js";
 import { getAllowedRoots, isPathWithinRoots, resolveProjectRoot, validateReferencePath } from "../../security/fileAccess.js";
 import { checkAgainstProfile, describeDeviation } from "../../project-profile/check.js";
 import { loadProfile } from "../../project-profile/profile.js";
+import { readPositions, writePositions } from "../../export/anchors.js";
 import { checkSprite } from "../projectProfile.js";
 import { bridgeToolError } from "./common.js";
 const MAX_REFERENCE_BYTES = 32 * 1024 * 1024;
@@ -30,6 +32,31 @@ function failure(error) {
         return bridgeToolError(error);
     return { content: [{ type: "text", text: JSON.stringify({ success: false, code: error.code, error: error.message }) }], isError: true };
 }
+/** The project folder comes from the environment and the places in it from the profile. No tool chooses either. */
+function openDelivery(library, profile) {
+    if (!profile?.delivery)
+        return null;
+    const roots = getAllowedRoots();
+    return new ProjectDelivery(library, { ...profile, delivery: profile.delivery }, resolveProjectRoot(undefined, roots), roots);
+}
+function copyState(delivery, item) {
+    try {
+        return delivery.inspect(item);
+    }
+    catch (error) {
+        return { state: "failed", files: [], detail: error instanceof Error ? error.message : String(error) };
+    }
+}
+function projectProblems(library, delivery) {
+    const details = { missing: "The approved version is not in the project folder. library_repair sends it.", outdated: "The project folder has an older version. library_repair sends the one in force." };
+    return library.scan().items.flatMap((item) => {
+        const { state, files, detail, clashes = [] } = copyState(delivery, item), where = files[0] ?? item.folder;
+        return [
+            ...(state === "none" || state === "ok" ? [] : [{ code: `project_${state}`, path: where, detail: detail ?? details[state] }]),
+            ...clashes.map((name) => ({ code: "project_clash", path: name, detail: "Another program seems to have kept both sides of a clash. The file without the extra words is the one that was sent." })),
+        ];
+    });
+}
 /** Of each real item, the approved version and the newest one that waits, when their files are whole. */
 function versionsInUse(library) {
     return library.scan().items.filter(({ trial }) => !trial).flatMap(({ current, versions }) => {
@@ -37,11 +64,12 @@ function versionsInUse(library) {
         return [current, waiting].filter((entry) => Boolean(entry?.card) && !library.inspectVersion(entry));
     });
 }
-function describeDecision({ what, answer: { decision, feedback, reason }, publication }) {
+function describeDecision({ what, answer: { decision, feedback, reason }, publication, projectCopy }) {
     return {
         item: nameWaiting(what), decision: what.kind === "standard" ? decision === "approved" ? "confirmed" : "refused" : decision,
         ...(reason ? { reason } : {}), ...(feedback ? { comment: feedback } : {}),
         ...(publication && decision === "approved" ? { officialCopy: publication.state, ...(publication.detail ? { detail: publication.detail } : {}) } : {}),
+        ...(projectCopy ? { projectCopy } : {}),
     };
 }
 /** Width and height from the header, so that a huge image is refused before it is decoded. */
@@ -145,17 +173,21 @@ export function registerLibraryTools(server, dispatcher, window, configuredRoot 
         consulted: z.array(z.object({ id: nameSchema, version: z.number().int().positive().optional() })).max(64).optional().describe("References and versions you looked at"),
         opinion: z.string().max(4000).optional().describe("Your opinion: strengths, doubts, what changed. It is shown as the opinion of the agent"),
         trial: z.boolean().optional().default(false).describe("Test piece, kept apart and never sent to the official folder"),
-    }, async ({ assetId, consulted, opinion, trial, ...about }) => {
+        events: z.array(z.object({ frameNumber: z.number().int().positive(), name: z.string().min(1).max(128), payload: z.string().max(1024).optional() }).strict()).max(256).optional().describe("What the game does on a frame, such as a step. They go with the art, like its anchors"),
+    }, async ({ assetId, consulted, opinion, trial, events = [], ...about }) => {
         try {
             const library = open();
             if (!isPathWithinRoots(library.root, getAllowedRoots()))
                 throw new LibraryError("LIBRARY_CONFIG", "The editor can only write in allowed folders. Add the library folder to ASEPRITE_ALLOWED_PATHS.");
-            const capture = await captureActiveSprite(dispatcher, library.root);
             const profile = loadProfile();
-            const outsideProfile = profile && await checkSprite(dispatcher, profile, { inspection: capture.inspection, frames: capture.frames, assetId, subject: about });
+            // Now, because an approved version cannot change its subject.
+            if (!trial)
+                openDelivery(library, profile)?.plan(assetId, about);
+            const capture = await captureActiveSprite(dispatcher, library.root);
+            const outsideProfile = profile && await checkSprite(dispatcher, profile, { inspection: capture.inspection, frames: capture.frames, anchors: capture.anchors, events, assetId, subject: about });
             const measured = { ...await measureCapture(capture), ...(outsideProfile ? { outsideProfile: outsideProfile.map(({ rule, message, frames, count }) => ({ rule, message, ...(frames ? { frames } : {}), ...(count ? { count } : {}) })) } : {}) };
             const { version, card } = await library.submit({
-                assetId, subject: about, trial, consulted, measured, agentOpinion: opinion ?? null,
+                assetId, subject: about, trial, consulted, measured, markers: { anchors: capture.anchors.map(({ name, positions }) => ({ name, positions: writePositions(positions) })), events }, agentOpinion: opinion ?? null,
                 frames: capture.frames, durationsMs: capture.durationsMs, tags: capture.tags, artFile: { extension: ".aseprite", bytes: capture.document },
             });
             return answer({ pictures: [], body: { success: true, assetId, version, state: "candidate", basedOn: card.basedOn, trial, artHash: card.artHash, measured: card.measured, next: "A person decides, in the window that library_request_decision opens. Until then this version is not approved and is not an example to follow." } });
@@ -193,7 +225,7 @@ export function registerLibraryTools(server, dispatcher, window, configuredRoot 
             const library = open(), waiting = listWaiting(library, filter);
             if (waiting.length === 0)
                 return answer({ pictures: [], body: { success: true, decided: [], waiting: 0, next: "Nothing here waits for a decision." } });
-            const { decided, skipped, stopped, at } = await decideWaiting(library, window, waiting, deadline);
+            const { decided, skipped, stopped, at } = await decideWaiting(library, window, waiting, deadline, openDelivery(library, loadProfile()));
             if (decided.length === 0 && at === null)
                 throw skipped[0].why;
             const left = waiting.length - decided.length - skipped.length;
@@ -214,7 +246,10 @@ export function registerLibraryTools(server, dispatcher, window, configuredRoot 
             // Before drawing there are only names to compare.
             const names = profile && { ...profile, types: profile.types && Object.fromEntries(Object.keys(profile.types).map((type) => [type, { directions: [], anchors: [] }])) };
             const outside = names ? pieces.flatMap(({ assetId, note: _, ...about }) => checkAgainstProfile(names, { assetId, subject: about, width: 0, height: 0, frames: [], tags: [] }).map((one) => ({ assetId, says: describeDeviation(one) }))) : [];
-            const result = await new ArtProduction(open()).expect(pieces.map(({ assetId, note, ...about }) => ({ assetId, note, subject: about })));
+            const library = open(), delivery = openDelivery(library, profile);
+            for (const { assetId, note: _, ...about } of pieces)
+                delivery?.plan(assetId, about);
+            const result = await new ArtProduction(library).expect(pieces.map(({ assetId, note, ...about }) => ({ assetId, note, subject: about })));
             return answer({ pictures: [], body: { success: true, ...result, ...(outside.length ? { outsideProfile: outside.slice(0, 50), moreOutsideProfile: Math.max(0, outside.length - 50) || undefined } : {}) } });
         }
         catch (error) {
@@ -257,9 +292,13 @@ export function registerLibraryTools(server, dispatcher, window, configuredRoot 
     server.tool("library_verify", "Compares every file of the library with its card and lists what was edited, is missing or clashes. With a project profile, also compares the versions in force and the ones that wait with it. Changes nothing.", {}, async () => {
         try {
             const library = open(), { checked, problems } = await library.verify(), profile = loadProfile();
+            const delivery = openDelivery(library, profile);
+            if (delivery)
+                problems.push(...projectProblems(library, delivery));
             const outside = profile ? versionsInUse(library).flatMap((entry) => {
-                const { assetId, subject, frames: { width, height, tags } } = entry.card;
-                const deviations = checkAgainstProfile(profile, { assetId, subject, width, height, frames: library.readFrames(entry), tags: tags.map(({ name, from, to, repeats }) => ({ name, from, to, loops: repeats === 0 })) });
+                const { assetId, subject, markers, frames: { width, height, tags, count } } = entry.card;
+                const deviations = checkAgainstProfile(profile, { assetId, subject, width, height, frames: library.readFrames(entry), tags: tags.map(({ name, from, to, repeats }) => ({ name, from, to, loops: repeats === 0 })),
+                    anchors: (markers?.anchors ?? []).map(({ name, positions }) => ({ name, positions: readPositions(positions, count) })), events: markers?.events ?? [] });
                 return deviations.length ? [{ item: `${assetId} v${entry.version}`, state: entry.state, deviations: deviations.map(describeDeviation) }] : [];
             }) : null;
             return answer({ pictures: [], body: {
@@ -271,9 +310,18 @@ export function registerLibraryTools(server, dispatcher, window, configuredRoot 
             return failure(error);
         }
     });
-    server.tool("library_repair", "Rebuilds the index, makes missing official copies again from the approved versions, and clears writes that were cut more than ten minutes ago. Never deletes a version and never writes over a copy that somebody edited.", {}, async () => {
+    server.tool("library_repair", "Rebuilds the index, makes missing official copies again from the approved versions, also in the project folder of the profile, and clears writes that were cut more than ten minutes ago. Never deletes a version and never writes over a copy that somebody edited.", {}, async () => {
         try {
-            const { checked, problems, repaired } = await open().verify({ repair: true });
+            const library = open(), { checked, problems, repaired } = await library.verify({ repair: true }), delivery = openDelivery(library, loadProfile());
+            if (delivery)
+                for (const item of library.scan().items) {
+                    if (!["missing", "outdated"].includes(copyState(delivery, item).state))
+                        continue;
+                    await delivery.deliver(item.assetId);
+                    repaired.push(`project files of ${item.assetId}`);
+                }
+            if (delivery)
+                problems.push(...projectProblems(library, delivery));
             return answer({ pictures: [], body: { ok: problems.length === 0, checked, repaired, problems: problems.slice(0, 50) } });
         }
         catch (error) {

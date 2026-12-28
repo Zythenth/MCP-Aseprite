@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { POSITIONS } from "../export/anchors.js";
 import { LIBRARY_FORMAT, nameSchema } from "./libraryConfig.js";
 
 const hashSchema = z.string().regex(/^[0-9a-f]{64}$/);
@@ -54,6 +55,12 @@ export type FrameTag = z.infer<typeof frameTagSchema>;
 
 export const consultedSchema = z.object({ id: nameSchema, version: versionSchema.optional() }).strict();
 
+export const markersSchema = z.object({
+  anchors: z.array(z.object({ name: z.string().min(1).max(128), positions: z.string().max(8000).regex(POSITIONS) }).strict()).max(64),
+  events: z.array(z.object({ name: z.string().min(1).max(128), frameNumber: z.number().int().positive(), payload: z.string().max(1024).optional() }).strict()).max(256),
+}).strict();
+export type Markers = z.infer<typeof markersSchema>;
+
 /** A frozen version. It says what was submitted and never whether it was approved. */
 export const candidateCardSchema = z.object({
   format: z.literal(LIBRARY_FORMAT),
@@ -72,6 +79,8 @@ export const candidateCardSchema = z.object({
   }).strict(),
   sheet: z.object({ file: fileNameSchema, sha256: hashSchema, columns: z.number().int().positive(), rows: z.number().int().positive() }).strict(),
   art: z.object({ file: fileNameSchema, sha256: hashSchema }).strict(),
+  /** What the game reads besides the pixels. The decision of the person is about this too. */
+  markers: markersSchema.optional(),
   consulted: z.array(consultedSchema).max(64),
   /** Measured by the server. */
   measured: z.record(z.unknown()),

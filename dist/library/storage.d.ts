@@ -2,6 +2,7 @@ import type { z } from "zod";
 export declare const TEMPORARY_PREFIX = ".incomplete-";
 export declare const sha256: (bytes: Uint8Array | string) => string;
 export declare const cardText: (card: unknown) => string;
+export declare function syncClashes(file: string): string[];
 /** Reads and writes inside one folder and refuses to leave it, also through links. */
 export declare class LibraryStorage {
     readonly root: string;

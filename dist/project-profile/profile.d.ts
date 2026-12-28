@@ -1,10 +1,6 @@
 import { z } from "zod";
 import { DIRECTIONS } from "../export/atlas.js";
 export declare const PROFILE_FORMAT = 1;
-/**
- * What the art of one project has to follow. It is a file of the project, outside this program: the server only reads
- * it and tells what differs, and every rule in it is a choice of the project.
- */
 export declare const profileSchema: z.ZodEffects<z.ZodObject<{
     format: z.ZodLiteral<1>;
     project: z.ZodEffects<z.ZodString, string, string>;
@@ -72,6 +68,28 @@ export declare const profileSchema: z.ZodEffects<z.ZodObject<{
     /** Every anchor and event that may exist. Others are pointed out. */
     anchorNames: z.ZodOptional<z.ZodArray<z.ZodString, "many">>;
     eventNames: z.ZodOptional<z.ZodArray<z.ZodString, "many">>;
+    /** Where the approved art goes, in the folder of the project. Without it, it stays in the library. */
+    delivery: z.ZodOptional<z.ZodEffects<z.ZodObject<{
+        image: z.ZodEffects<z.ZodString, string, string>;
+        atlas: z.ZodEffects<z.ZodString, string, string>;
+        source: z.ZodOptional<z.ZodEffects<z.ZodString, string, string>>;
+    }, "strict", z.ZodTypeAny, {
+        image: string;
+        atlas: string;
+        source?: string | undefined;
+    }, {
+        image: string;
+        atlas: string;
+        source?: string | undefined;
+    }>, {
+        image: string;
+        atlas: string;
+        source?: string | undefined;
+    }, {
+        image: string;
+        atlas: string;
+        source?: string | undefined;
+    }>>;
 }, "strict", z.ZodTypeAny, {
     format: 1;
     tagName: string;
@@ -80,6 +98,11 @@ export declare const profileSchema: z.ZodEffects<z.ZodObject<{
     noPartialAlpha: boolean;
     sharedColors: string[];
     assetIdPattern?: string | undefined;
+    delivery?: {
+        image: string;
+        atlas: string;
+        source?: string | undefined;
+    } | undefined;
     factions?: Record<string, {
         colors?: string[] | undefined;
     }> | undefined;
@@ -101,6 +124,11 @@ export declare const profileSchema: z.ZodEffects<z.ZodObject<{
     project: string;
     tagName?: string | undefined;
     assetIdPattern?: string | undefined;
+    delivery?: {
+        image: string;
+        atlas: string;
+        source?: string | undefined;
+    } | undefined;
     directionNames?: Partial<Record<"N" | "NE" | "E" | "SE" | "S" | "SW" | "W" | "NW", string>> | undefined;
     noPartialAlpha?: boolean | undefined;
     sharedColors?: string[] | undefined;
@@ -128,6 +156,11 @@ export declare const profileSchema: z.ZodEffects<z.ZodObject<{
     noPartialAlpha: boolean;
     sharedColors: string[];
     assetIdPattern?: string | undefined;
+    delivery?: {
+        image: string;
+        atlas: string;
+        source?: string | undefined;
+    } | undefined;
     factions?: Record<string, {
         colors?: string[] | undefined;
     }> | undefined;
@@ -149,6 +182,11 @@ export declare const profileSchema: z.ZodEffects<z.ZodObject<{
     project: string;
     tagName?: string | undefined;
     assetIdPattern?: string | undefined;
+    delivery?: {
+        image: string;
+        atlas: string;
+        source?: string | undefined;
+    } | undefined;
     directionNames?: Partial<Record<"N" | "NE" | "E" | "SE" | "S" | "SW" | "W" | "NW", string>> | undefined;
     noPartialAlpha?: boolean | undefined;
     sharedColors?: string[] | undefined;

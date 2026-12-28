@@ -106,7 +106,7 @@ export declare const referenceCardSchema: z.ZodObject<{
     title: string;
     kind: "external_reference";
     licenseConfirmed: boolean;
-    allowedUse: "palette" | "consult" | "none";
+    allowedUse: "palette" | "none" | "consult";
     subject: {
         animation?: string | undefined;
         group?: string | undefined;
@@ -138,7 +138,7 @@ export declare const referenceCardSchema: z.ZodObject<{
     title: string;
     kind: "external_reference";
     licenseConfirmed: boolean;
-    allowedUse: "palette" | "consult" | "none";
+    allowedUse: "palette" | "none" | "consult";
     subject: {
         animation?: string | undefined;
         group?: string | undefined;
@@ -189,6 +189,52 @@ export declare const consultedSchema: z.ZodObject<{
     id: string;
     version?: number | undefined;
 }>;
+export declare const markersSchema: z.ZodObject<{
+    anchors: z.ZodArray<z.ZodObject<{
+        name: z.ZodString;
+        positions: z.ZodString;
+    }, "strict", z.ZodTypeAny, {
+        name: string;
+        positions: string;
+    }, {
+        name: string;
+        positions: string;
+    }>, "many">;
+    events: z.ZodArray<z.ZodObject<{
+        name: z.ZodString;
+        frameNumber: z.ZodNumber;
+        payload: z.ZodOptional<z.ZodString>;
+    }, "strict", z.ZodTypeAny, {
+        frameNumber: number;
+        name: string;
+        payload?: string | undefined;
+    }, {
+        frameNumber: number;
+        name: string;
+        payload?: string | undefined;
+    }>, "many">;
+}, "strict", z.ZodTypeAny, {
+    anchors: {
+        name: string;
+        positions: string;
+    }[];
+    events: {
+        frameNumber: number;
+        name: string;
+        payload?: string | undefined;
+    }[];
+}, {
+    anchors: {
+        name: string;
+        positions: string;
+    }[];
+    events: {
+        frameNumber: number;
+        name: string;
+        payload?: string | undefined;
+    }[];
+}>;
+export type Markers = z.infer<typeof markersSchema>;
 /** A frozen version. It says what was submitted and never whether it was approved. */
 export declare const candidateCardSchema: z.ZodObject<{
     format: z.ZodLiteral<1>;
@@ -300,6 +346,52 @@ export declare const candidateCardSchema: z.ZodObject<{
         file: string;
         sha256: string;
     }>;
+    /** What the game reads besides the pixels. The decision of the person is about this too. */
+    markers: z.ZodOptional<z.ZodObject<{
+        anchors: z.ZodArray<z.ZodObject<{
+            name: z.ZodString;
+            positions: z.ZodString;
+        }, "strict", z.ZodTypeAny, {
+            name: string;
+            positions: string;
+        }, {
+            name: string;
+            positions: string;
+        }>, "many">;
+        events: z.ZodArray<z.ZodObject<{
+            name: z.ZodString;
+            frameNumber: z.ZodNumber;
+            payload: z.ZodOptional<z.ZodString>;
+        }, "strict", z.ZodTypeAny, {
+            frameNumber: number;
+            name: string;
+            payload?: string | undefined;
+        }, {
+            frameNumber: number;
+            name: string;
+            payload?: string | undefined;
+        }>, "many">;
+    }, "strict", z.ZodTypeAny, {
+        anchors: {
+            name: string;
+            positions: string;
+        }[];
+        events: {
+            frameNumber: number;
+            name: string;
+            payload?: string | undefined;
+        }[];
+    }, {
+        anchors: {
+            name: string;
+            positions: string;
+        }[];
+        events: {
+            frameNumber: number;
+            name: string;
+            payload?: string | undefined;
+        }[];
+    }>>;
     consulted: z.ZodArray<z.ZodObject<{
         id: z.ZodEffects<z.ZodString, string, string>;
         version: z.ZodOptional<z.ZodNumber>;
@@ -375,6 +467,17 @@ export declare const candidateCardSchema: z.ZodObject<{
         author: "agent";
     } | null;
     createdAt: string;
+    markers?: {
+        anchors: {
+            name: string;
+            positions: string;
+        }[];
+        events: {
+            frameNumber: number;
+            name: string;
+            payload?: string | undefined;
+        }[];
+    } | undefined;
 }, {
     frames: {
         width: number;
@@ -426,6 +529,17 @@ export declare const candidateCardSchema: z.ZodObject<{
         author: "agent";
     } | null;
     createdAt: string;
+    markers?: {
+        anchors: {
+            name: string;
+            positions: string;
+        }[];
+        events: {
+            frameNumber: number;
+            name: string;
+            payload?: string | undefined;
+        }[];
+    } | undefined;
 }>;
 export type CandidateCard = z.infer<typeof candidateCardSchema>;
 /** Written once, from a click of the person in the editor window. */

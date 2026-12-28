@@ -42,7 +42,7 @@ export function listWaiting(library, { assetId, version, standardId, trial = fal
  * waits. This is the only place that takes an answer of a person to the library. One that cannot be judged is passed
  * over and told in `skipped`, so that it does not hold the others.
  */
-export async function decideWaiting(library, window, waiting, deadline) {
+export async function decideWaiting(library, window, waiting, deadline, delivery = null) {
     const decided = [], skipped = [];
     for (const what of waiting) {
         if (decided.length > 0 && Date.now() >= deadline)
@@ -53,7 +53,8 @@ export async function decideWaiting(library, window, waiting, deadline) {
             const result = await window.ask(review, async (answer) => { publication = await record(library, what, answer); }, deadline);
             if (result.state !== "decided")
                 return { decided, skipped, stopped: result.state, at: what };
-            decided.push({ what, answer: result.answer, publication });
+            const projectCopy = delivery && what.kind === "version" && !what.item.trial && result.answer.decision === "approved" ? await tryToDeliver(delivery, what.item.assetId) : undefined;
+            decided.push({ what, answer: result.answer, publication, projectCopy });
         }
         catch (error) {
             if (!(error instanceof LibraryError))
@@ -62,6 +63,15 @@ export async function decideWaiting(library, window, waiting, deadline) {
         }
     }
     return { decided, skipped, stopped: null, at: null };
+}
+/** The decision is already on disk, so a copy that fails must not look like a decision that failed. */
+async function tryToDeliver(delivery, assetId) {
+    try {
+        return await delivery.deliver(assetId);
+    }
+    catch (error) {
+        return { state: "failed", files: [], detail: `The decision is registered, but the files did not go to the project: ${error instanceof Error ? error.message : String(error)} library_repair sends them later.` };
+    }
 }
 async function record(library, what, { decision, feedback, reason, zoom }) {
     if (what.kind === "standard") {
@@ -74,6 +84,15 @@ async function record(library, what, { decision, feedback, reason, zoom }) {
         reason: decision === "approved" ? null : { category: reason ?? "", text: feedback }, comment: decision === "approved" ? feedback || null : null,
     }, item.trial);
     return publication;
+}
+function markersForPeople({ anchors, events }) {
+    const frames = new Map();
+    for (const { name, frameNumber } of events)
+        frames.set(name, [...frames.get(name) ?? [], frameNumber]);
+    return [
+        ...(anchors.length ? [`Âncoras: ${anchors.map(({ name }) => named(name)).join(", ")}`] : []),
+        ...(frames.size ? [`Eventos: ${[...frames].map(([name, where]) => `${named(name)} (${where.length === 1 ? "quadro" : "quadros"} ${listNumbers(where.sort((left, right) => left - right))})`).join(", ")}`] : []),
+    ].join(". ");
 }
 /** The same window for the same content, so that an answer given while no server was listening is found again. */
 const identify = (...parts) => {
@@ -114,6 +133,7 @@ export function reviewVersion(library, item, entry) {
             cut(`Peça ${named(item.assetId)} v${entry.version}: ${card.frames.width}x${card.frames.height}, ${count} ${count === 1 ? "quadro" : "quadros"}, ${measured.colors ?? "?"} cores. Assunto ${named(describeSubject(card.subject))}`),
             cut(warnings.length ? `Avisos do programa: ${warnings.join("; ")}` : "O programa não apontou nada."),
             ...(deviations.length ? [cut(`Fora do perfil do projeto: ${deviations.join("; ")}`)] : []),
+            ...(card.markers ? [cut(markersForPeople(card.markers))] : []),
             ...(card.basedOn !== (item.current?.version ?? null) ? [`A base mudou: esta versão partiu ${card.basedOn === null ? "do zero" : `da v${card.basedOn}`}, e ${item.current ? `a v${item.current.version} está em vigor` : "ela não está mais em vigor"}.`] : []),
         ],
         notes: agentText(card.agentOpinion?.text ?? ""),

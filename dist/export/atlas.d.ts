@@ -148,9 +148,9 @@ export declare const atlasSchema: z.ZodObject<{
         height: number;
         pixels: string;
     };
+    anchors: string[];
     formatVersion: 2;
     delivery: "draft" | "final";
-    anchors: string[];
     animations: {
         frames: number[];
         name: string;
@@ -189,9 +189,9 @@ export declare const atlasSchema: z.ZodObject<{
         height: number;
         pixels: string;
     };
+    anchors: string[];
     formatVersion: 2;
     delivery: "draft" | "final";
-    anchors: string[];
     animations: {
         frames: number[];
         name: string;

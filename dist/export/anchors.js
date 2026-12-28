@@ -1,4 +1,15 @@
 const WRITTEN = /^\d+:-?\d+,-?\d+(?:\s+\d+:-?\d+,-?\d+)*$/;
+/** Positions of every frame as a short text: only where they change, and "none" where the point is not in the art. */
+export const POSITIONS = /^(?:\d+:(?:-?\d+,-?\d+|none)(?: |$))*$/;
+export function writePositions(positions) {
+    const texts = positions.map((at) => at ? `${at.x},${at.y}` : "none");
+    return texts.flatMap((text, index) => text === (texts[index - 1] ?? "none") ? [] : [`${index + 1}:${text}`]).join(" ");
+}
+export function readPositions(text, frames) {
+    const marks = new Map(text.split(" ").filter(Boolean).map((mark) => { const [frame, x, y] = mark.split(/[:,]/); return [Number(frame), x === "none" ? null : { x: Number(x), y: Number(y) }]; }));
+    let now = null;
+    return Array.from({ length: frames }, (_, index) => { const next = marks.get(index + 1); return now = next === undefined ? now : next; });
+}
 /** Slices that mark a point of the art, such as a foot or the tip of a weapon: the ones with a pivot, or with positions written in their data. */
 export const isAnchor = ({ data, keys }) => keys.some(({ pivot }) => pivot !== null) || WRITTEN.test(data?.trim() ?? "");
 /**

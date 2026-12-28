@@ -9,6 +9,7 @@ import { SpriteMap } from "../image/spriteMap.js";
 import { MAX_ANALYSIS_FRAMES } from "../image/temporalAnalysis.js";
 import { analyzeAnimationTemporal } from "../image/temporalAnalysisTask.js";
 import { resolveAnimationPlayback, type AnimationInspection } from "../mcp/animationSelection.js";
+import { readAnchors, type AnchorTrack } from "../mcp/projectProfile.js";
 import { writeFilesSafely } from "../security/safeWrite.js";
 import type { FrameTag } from "./cards.js";
 import type { Artwork } from "./artHash.js";
@@ -21,6 +22,7 @@ export interface Capture extends Artwork {
   document: Buffer;
   inspection: AnimationInspection;
   revision: number;
+  anchors: AnchorTrack[];
 }
 
 /**
@@ -45,11 +47,11 @@ export async function captureActiveSprite(dispatcher: CommandDispatcher, folder:
       ([temporary]) => dispatcher.send<any>("save_sprite_copy", { filePath: temporary }, 60_000),
       () => ({ width, height, frames: frames.length })
     );
-    const document = fs.readFileSync(file);
+    const document = fs.readFileSync(file), anchors = await readAnchors(dispatcher, frames.length);
     const after = await dispatcher.send<AnimationInspection>("inspect_animation", {}, 10_000);
     if (result.revision !== revision || after.revision !== revision) changed();
     const tags: FrameTag[] = inspection.tags.map(({ name, from, to, direction, repeats }) => ({ name, from, to, direction: direction as FrameTag["direction"], repeats: repeats ?? 0 }));
-    return { document, inspection, revision: revision!, frames, durationsMs: inspection.frames.map((frame) => frame.durationMs), tags };
+    return { document, inspection, anchors, revision: revision!, frames, durationsMs: inspection.frames.map((frame) => frame.durationMs), tags };
   } finally { fs.rmSync(file, { force: true }); }
 }
 

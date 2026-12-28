@@ -2,12 +2,12 @@ import fs from "node:fs";
 import path from "node:path";
 import { decodePngBufferSync, encodeRgbaToPngBuffer } from "../image/png.js";
 import { buildFrameSheet, cutFrameSheet, hashArtwork } from "./artHash.js";
-import { candidateCardSchema, decisionCardSchema, referenceCardSchema, standardAnswerSchema, standardCardSchema, } from "./cards.js";
+import { candidateCardSchema, decisionCardSchema, referenceCardSchema, standardAnswerSchema, standardCardSchema, markersSchema, } from "./cards.js";
 import { describeIssues, LIBRARY_FORMAT, LibraryError, loadLibraryConfig, nameSchema, SUBJECT_FIELDS, } from "./libraryConfig.js";
 import { shrink } from "./contactSheet.js";
 import { ArtProduction } from "./production.js";
 import { compareWithStandards } from "./standards.js";
-import { cardText, LibraryStorage, sha256 } from "./storage.js";
+import { cardText, LibraryStorage, sha256, syncClashes } from "./storage.js";
 const CANDIDATE = "candidate.json";
 const DECISION = "decision.json";
 const STANDARD = "standard.json";
@@ -155,6 +155,10 @@ export class ArtLibrary {
         const assetId = this.checkAssetId(input.assetId);
         const subject = this.checkSubject(input.subject);
         const artHash = hashArtwork(input);
+        const markers = input.markers?.anchors.length || input.markers?.events.length ? this.parseCard(markersSchema, input.markers) : undefined;
+        const lost = markers?.events.find(({ frameNumber }) => frameNumber > input.frames.length);
+        if (lost)
+            throw new LibraryError("BAD_CARD", `The event '${lost.name}' is on frame ${lost.frameNumber}, and there are ${input.frames.length}.`);
         const sheet = buildFrameSheet(input.frames);
         const extension = input.artFile.extension.replace(/^\./, "").toLowerCase();
         const { frames: [{ width, height }], durationsMs, tags } = input;
@@ -164,7 +168,7 @@ export class ArtLibrary {
             const item = this.findItem(contents, assetId, trial);
             if (!item && contents.references.some((entry) => sameText(entry.id, assetId)))
                 throw new LibraryError("NAME_TAKEN", `'${assetId}' is already the name of an outside reference. Choose another assetId.`);
-            const same = item?.versions.find((entry) => entry.card?.artHash === artHash && entry.state !== "altered");
+            const same = item?.versions.find((entry) => entry.card?.artHash === artHash && entry.state !== "altered" && JSON.stringify(entry.card.markers) === JSON.stringify(markers));
             if (same)
                 throw new LibraryError("SAME_ART", this.describeSameArt(assetId, same));
             const folder = item?.folder ?? this.itemFolder(assetId, subject, trial);
@@ -175,7 +179,7 @@ export class ArtLibrary {
                 format: LIBRARY_FORMAT, kind: "candidate", assetId, version, basedOn: item?.current?.version ?? null, origin: "original", trial, subject, artHash,
                 frames: framesCard,
                 sheet: { file: "sheet.png", sha256: sha256(sheet.png), columns: sheet.columns, rows: sheet.rows },
-                art: { file: `art.${extension}`, sha256: sha256(input.artFile.bytes) },
+                art: { file: `art.${extension}`, sha256: sha256(input.artFile.bytes) }, ...(markers ? { markers } : {}),
                 consulted: input.consulted ?? [], measured: { ...input.measured, ...(standards ? { standards } : {}) },
                 agentOpinion: input.agentOpinion ? { author: "agent", text: input.agentOpinion } : null, createdAt: this.now().toISOString(),
             });
@@ -302,6 +306,10 @@ export class ArtLibrary {
                 const damage = entry.state === "conflict" || entry.state === "altered" ? null : this.inspectVersion(entry);
                 if (damage)
                     problems.push({ code: "altered_version", path: entry.folder, detail: damage });
+            }
+            for (const { path: file } of (item.current && !item.trial && this.officialFiles(item, item.current)) || []) {
+                for (const name of syncClashes(this.storage.resolve(file)))
+                    problems.push({ code: "clashing_copy", path: `${item.folder}/${name}`, detail: `Another program seems to have kept both sides of a clash about ${path.posix.basename(file)}. The one that counts is ${path.posix.basename(file)}.` });
             }
             const official = this.inspectOfficial(item), lost = this.undecidedOfficial(item);
             if (lost)

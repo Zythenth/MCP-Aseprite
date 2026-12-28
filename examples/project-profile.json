@@ -13,6 +13,10 @@
   "categories": ["ground", "swimming"],
   "anchorNames": ["foot", "claw"],
   "eventNames": ["step", "snap"],
+  "delivery": {
+    "image": "art/{faction}/{type}/{assetId}.png",
+    "atlas": "art/{faction}/{type}/{assetId}.json"
+  },
   "types": {
     "unit": {
       "sizes": [[32, 32], [48, 48]],

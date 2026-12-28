@@ -20,6 +20,17 @@ function sync(target) {
     }
     catch { /* Best effort. */ }
 }
+/** What programs that sync folders, and people, call the other side of a file: "a (1).png", "a (conflicted copy).png", "a-DESKTOP-1A2B.png". */
+const OTHER_SIDE = /^(?: \(\d+\)| \([^)]*(?:conflict|conflito)[^)]*\)|\.sync-conflict-.+| - (?:copy|c[oó]pia)(?: \(\d+\))?|-(?:DESKTOP|LAPTOP|PC)-[A-Z0-9]+)$/i;
+export function syncClashes(file) {
+    const { dir, name, ext } = path.parse(file);
+    try {
+        return fs.readdirSync(dir).filter((other) => other.endsWith(ext) && other.startsWith(name) && OTHER_SIDE.test(other.slice(name.length, other.length - ext.length).normalize("NFC")));
+    }
+    catch {
+        return [];
+    }
+}
 /** Reads and writes inside one folder and refuses to leave it, also through links. */
 export class LibraryStorage {
     root;

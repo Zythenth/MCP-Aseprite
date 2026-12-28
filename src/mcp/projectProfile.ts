@@ -18,11 +18,10 @@ export async function readAnchors(dispatcher: CommandDispatcher, frames: number,
 
 /** Compares the sprite of the editor, whose frames were already read, with the profile. */
 export async function checkSprite(dispatcher: CommandDispatcher, profile: ProjectProfile, { inspection, frames, ...about }: {
-  inspection: AnimationInspection; frames: readonly ImageBuffer[]; assetId?: string; subject: Subject; events?: ReadonlyArray<{ name: string; frameNumber: number }>;
+  inspection: AnimationInspection; frames: readonly ImageBuffer[]; assetId?: string; subject: Subject; events?: ReadonlyArray<{ name: string; frameNumber: number }>; anchors?: AnchorTrack[];
 }): Promise<Deviation[]> {
   return checkAgainstProfile(profile, {
-    ...about, frames, width: inspection.width, height: inspection.height,
+    anchors: await readAnchors(dispatcher, frames.length), ...about, frames, width: inspection.width, height: inspection.height,
     tags: inspection.tags.map(({ name, from, to, repeats }) => ({ name, from, to, loops: !repeats })),
-    anchors: await readAnchors(dispatcher, frames.length),
   });
 }

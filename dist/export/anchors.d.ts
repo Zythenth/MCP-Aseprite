@@ -14,6 +14,10 @@ export interface SliceWithKeys {
         pivot: Point | null;
     }>;
 }
+/** Positions of every frame as a short text: only where they change, and "none" where the point is not in the art. */
+export declare const POSITIONS: RegExp;
+export declare function writePositions(positions: ReadonlyArray<Point | null>): string;
+export declare function readPositions(text: string, frames: number): Array<Point | null>;
 /** Slices that mark a point of the art, such as a foot or the tip of a weapon: the ones with a pivot, or with positions written in their data. */
 export declare const isAnchor: ({ data, keys }: SliceWithKeys) => boolean;
 /**

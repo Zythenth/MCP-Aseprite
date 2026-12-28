@@ -1,8 +1,12 @@
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { PNG } from "pngjs";
 import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { hasRealEditor, RealEditor } from "./harness/editor.js";
+import { Person } from "./harness/person.js";
 
 const EIGHT = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
 
@@ -72,8 +76,40 @@ describe.skipIf(!hasRealEditor)("the example profile with the real editor", () =
     const both = await editor.connectClient({ ASEPRITE_PROJECT_PROFILE: path.resolve("examples/project-profile.json"), ASEPRITE_LIBRARY_ROOT: root });
     await editor.waitConnected(both);
     await draw("#38B764");
-    const about = { assetId: "crab-walk", faction: "coral", type: "unit", entity: "crab", animation: "walk", category: "ground" };
+    const about = { assetId: "crab-walk", faction: "coral", type: "unit", entity: "crab", animation: "walk", category: "ground", events: EIGHT.map((_, index) => ({ frameNumber: index * 4 + 2, name: "step" })) };
     expect((await editor.ok("library_submit", about, both)).measured.outsideProfile).toMatchObject([{ rule: "color", count: 7680 }]);
     expect(await editor.ok("library_verify", {}, both)).toMatchObject({ ok: false, problems: [], outsideProfile: [{ item: "crab-walk v1", state: "candidate" }] });
+  });
+
+  it("takes the art to the game only after a real click, and another program rebuilds it from there", async () => {
+    const root = path.join(editor.workspace, "studio");
+    fs.mkdirSync(root);
+    fs.copyFileSync("examples/library.json", path.join(root, "library.json"));
+    const both = await editor.connectClient({ ASEPRITE_PROJECT_PROFILE: path.resolve("examples/project-profile.json"), ASEPRITE_LIBRARY_ROOT: root });
+    await editor.waitConnected(both);
+    await draw("#38B764");
+    const step = { frameNumber: 2, name: "step" }, about = { assetId: "snail-walk", faction: "moss", type: "unit", entity: "snail", animation: "walk", category: "ground" };
+    await editor.ok("library_submit", { ...about, events: [step] }, both);
+    const image = path.join(editor.workspace, "art/moss/unit/snail-walk.png"), person = new Person(editor);
+    const decide = async (act: () => Promise<void>): Promise<any> => {
+      const asked = editor.call("library_request_decision", { assetId: "snail-walk" }, both);
+      asked.catch(() => undefined);
+      await act();
+      return (await asked).json;
+    };
+    await decide(() => person.pressX());
+    expect(fs.existsSync(image), "the window was closed without a decision").toBe(false);
+    const { decided } = await decide(async () => { await person.waitWindow(); await person.press(3, 4); });
+    expect(decided).toEqual([{ item: "snail-walk v1", decision: "approved", officialCopy: "ok", projectCopy: { state: "ok", files: ["art/moss/unit/snail-walk.png", "art/moss/unit/snail-walk.json"] } }]);
+
+    const story = JSON.parse(execFileSync(process.execPath, [fileURLToPath(new URL("harness/rebuild.mjs", import.meta.url)), image.replace(/png$/, "json"), path.join(editor.workspace, "rebuilt")], { encoding: "utf8" }));
+    expect(story.map(({ action, direction, steps }: any) => [action, direction, steps.length])).toEqual(EIGHT.map((direction) => ["walk", direction, 4]));
+    expect(story[0].steps[1]).toMatchObject({ anchors: { foot: { x: 12, y: 27 } }, events: ["step"] });
+    for (const frame of [1, 18, 32]) {
+      await editor.ok("export_png", { outputPath: `one-${frame}.png`, frameNumber: frame }, both);
+      const [left, right] = [path.join(editor.workspace, `one-${frame}.png`), path.join(editor.workspace, `rebuilt/${frame - 1}.png`)].map((file) => PNG.sync.read(fs.readFileSync(file)));
+      expect(left.data.equals(right.data), `frame ${frame}`).toBe(true);
+    }
+    expect((await editor.ok("library_verify", {}, both)).problems).toEqual([]);
   });
 });

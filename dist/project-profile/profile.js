@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { z } from "zod";
-import { describeIssues, LibraryError, nameSchema } from "../library/libraryConfig.js";
+import { describeIssues, LibraryError, nameSchema, SUBJECT_FIELDS } from "../library/libraryConfig.js";
 import { DIRECTIONS } from "../export/atlas.js";
 export const PROFILE_FORMAT = 1;
 const color = z.string().regex(/^#[0-9A-Fa-f]{6}$/, "Write the color as #RRGGBB.").transform((value) => value.toUpperCase());
@@ -37,6 +37,21 @@ const typeSchema = z.object({
  * What the art of one project has to follow. It is a file of the project, outside this program: the server only reads
  * it and tells what differs, and every rule in it is a choice of the project.
  */
+const DELIVERY_FIELDS = [...SUBJECT_FIELDS, "assetId"];
+/** A file of the project, such as "art/{faction}/{type}/{assetId}.png". */
+const placeOf = (extension) => z.string().min(1).max(300).superRefine((value, context) => {
+    const problem = (message) => context.addIssue({ code: z.ZodIssueCode.custom, message });
+    const unknown = [...value.matchAll(/\{([^{}]*)\}/g)].map((match) => match[1]).find((field) => !DELIVERY_FIELDS.includes(field));
+    if (unknown !== undefined)
+        return problem(`Unknown field {${unknown}}. Known fields: ${DELIVERY_FIELDS.join(", ")}.`);
+    const parts = value.split("/"), file = parts.pop();
+    if (!file.endsWith(extension) || !file.includes("{assetId}"))
+        problem(`The name of the file has {assetId} and ends in ${extension}.`);
+    const bad = [...parts, file.slice(0, -extension.length)].find((part) => !nameSchema.safeParse(part.replace(/\{[^{}]*\}/g, "x")).success);
+    if (bad !== undefined)
+        problem(`'${bad}' is not a valid name. Use '/' between folders, from the folder of the project, and no '..'.`);
+});
+const folderOf = (place) => place.slice(0, place.lastIndexOf("/") + 1);
 export const profileSchema = z.object({
     format: z.literal(PROFILE_FORMAT),
     project: nameSchema,
@@ -56,6 +71,9 @@ export const profileSchema = z.object({
     /** Every anchor and event that may exist. Others are pointed out. */
     anchorNames: names.optional(),
     eventNames: names.optional(),
+    /** Where the approved art goes, in the folder of the project. Without it, it stays in the library. */
+    delivery: z.object({ image: placeOf(".png"), atlas: placeOf(".json"), source: placeOf(".aseprite").optional() }).strict()
+        .refine(({ image, atlas }) => folderOf(image) === folderOf(atlas), "The image and the atlas stay in the same folder.").optional(),
 }).strict().superRefine((profile, context) => {
     const listed = (list, used, where, what) => {
         const unknown = list && used.find((name) => !list.includes(name));

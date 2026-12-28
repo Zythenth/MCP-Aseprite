@@ -21,5 +21,6 @@ export declare function checkSprite(dispatcher: CommandDispatcher, profile: Proj
         name: string;
         frameNumber: number;
     }>;
+    anchors?: AnchorTrack[];
 }): Promise<Deviation[]>;
 //# sourceMappingURL=projectProfile.d.ts.map

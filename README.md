@@ -246,6 +246,7 @@ Diz como a arte do projeto tem de ser: tamanhos de tela, direções, faixa de qu
 - `tagName` monta o nome das tags com `{action}` e `{direction}`, e `directionNames` troca `N`, `NE` e as outras pelos nomes do projeto.
 - `types` tem os nomes do campo `type` da biblioteca. Um tipo sem `directions` usa a ação como nome da tag, e sem `actions` aceita qualquer animação.
 - Facção sem `colors` aceita qualquer cor. `sharedColors` vale para todas.
+- `delivery` diz para onde a arte aprovada vai, a partir de `ASEPRITE_PROJECT_ROOT`. Quando a pessoa clica em Aprovar, a imagem e o atlas, com âncoras e eventos, são copiados e conferidos por hash. Com `source`, o `.aseprite` vai junto. Sem esse clique, ou se a versão mudou depois dele, nada é copiado. Peça de teste nunca vai. Um arquivo que outra pessoa mudou na pasta do jogo não é sobrescrito, e cópia de conflito de sincronização vira aviso em `library_verify`. `library_repair` envia o que faltar.
 - Com a biblioteca ligada, o que sai do perfil aparece na janela em que a pessoa decide e em `library_verify`, que confere de novo as versões em vigor quando o perfil muda.
 
 ---
@@ -416,7 +417,7 @@ Só com [`ASEPRITE_LIBRARY_ROOT`](#5-biblioteca-de-arte-aseprite_library_root).
 
 - `library_query`: para consultar antes de desenhar. Mostra a arte aprovada mais próxima do que será feito, numa folha numerada, e por que versões anteriores foram recusadas. Imagens de fora só vêm com `includeExternal`, sempre separadas das originais.
 - `library_add_reference`: arquiva uma imagem de fora com origem e licença. Ela entra como licença não confirmada, só para consulta, e nunca vira arte aprovada. Só uma pessoa confirma a licença, na ficha.
-- `library_submit`: congela o sprite ativo como versão nova, que espera a decisão de uma pessoa. Guarda separado o que o servidor mediu e o que o agente opina. Não aprova nada.
+- `library_submit`: congela o sprite ativo como versão nova, que espera a decisão de uma pessoa. As âncoras do sprite e os eventos de `events` vão junto e aparecem na janela da decisão. Guarda separado o que o servidor mediu e o que o agente opina. Não aprova nada.
 - `library_propose_standard`: arquiva uma regra ou preferência, com a fonte e, se der, um limite que o servidor confere. Só vale depois que uma pessoa confirma. A consulta mostra as regras em vigor e, separado, o que a arte aprovada tem em comum, que nunca vira regra sozinho.
 - `library_request_decision`: abre no Aseprite a fila do que espera uma pessoa, uma entidade depois da outra. Mostra a versão nova em movimento, a que está em vigor ao lado, o que o programa mediu e, separado, o que o agente opina. Recusar e pedir mudanças exigem motivo e comentário, que aparecem na próxima consulta. A aprovada vai para o lugar oficial e substitui a anterior, que fica no histórico. Regras propostas são confirmadas na mesma janela.
 - `library_expect`, `library_take_next` e `library_progress`: para uma lista longa de peças. A primeira arquiva o que o projeto precisa, a segunda entrega a próxima peça e marca quem pegou, e a terceira conta quantas são esperadas, em andamento, submetidas, devolvidas, aprovadas ou deixadas de lado. O estado sai dos arquivos: depois de uma queda, o mesmo `worker` recebe de volta a peça que tinha na mão, e dois agentes nunca recebem a mesma. Peça parada há mais de 24 horas volta para a fila.

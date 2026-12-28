@@ -1,6 +1,6 @@
 import { type ImageBuffer } from "../image/png.js";
 import { type Artwork } from "./artHash.js";
-import { type CandidateCard, type DecisionCard, type ReferenceCard, type StandardAnswer, type StandardCard, type Subject } from "./cards.js";
+import { type CandidateCard, type Markers, type DecisionCard, type ReferenceCard, type StandardAnswer, type StandardCard, type Subject } from "./cards.js";
 import { type LibraryConfig } from "./libraryConfig.js";
 import { type StandardEntry } from "./standards.js";
 import { LibraryStorage } from "./storage.js";
@@ -66,6 +66,7 @@ export interface NewVersion extends Artwork {
         extension: string;
         bytes: Uint8Array;
     };
+    markers?: Markers;
     consulted?: CandidateCard["consulted"];
     measured?: Record<string, unknown>;
     agentOpinion?: string | null;

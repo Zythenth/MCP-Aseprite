@@ -71,3 +71,27 @@ it("explains a mistake in the profile, and no parameter chooses another file", a
   const tool = (await harness.client.listTools()).tools.find(({ name }) => name === "check_project_profile")!;
   expect(Object.keys(tool.inputSchema.properties!).filter((name) => /path|file|profile/i.test(name))).toEqual([]);
 });
+
+it("sends the art to the project when a person approves it, and only then", async () => {
+  fs.writeFileSync(profileFile, JSON.stringify({ ...PROFILE, delivery: { image: "game/{faction}/{assetId}.png", atlas: "game/{faction}/{assetId}.json" } }));
+  const sent = harness.file("game/coral/crab-idle.png"), missing = await call("library_submit", { assetId: "crab-idle", type: "unit" });
+  expect(missing, "before anybody looks at it").toMatchObject({ success: false, code: "SUBJECT_INCOMPLETE" });
+  expect(await call("library_expect", { pieces: [{ assetId: "crab-idle", type: "unit" }] })).toMatchObject({ success: false, code: "SUBJECT_INCOMPLETE" });
+  await call("library_submit", { assetId: "crab-idle", ...about, events: [{ frameNumber: 2, name: "step" }] });
+  const answer = async (decision: "approved" | "changes_requested") => (await Promise.all([call("library_request_decision"), whenAsked(harness.bridge.engine, decision, "again", "palette")]));
+  const [refused, review] = await answer("changes_requested");
+  expect(review.facts).toContain('Eventos: "step" (quadro 2)');
+  expect([refused.decided[0].projectCopy, fs.existsSync(sent)]).toEqual([undefined, false]);
+  await harness.callTool("set_pixels", { pixels: [{ x: 5, y: 6, color: "#000000" }] });
+  await call("library_submit", { assetId: "crab-idle", ...about });
+  expect((await answer("approved"))[0].decided).toMatchObject([{ officialCopy: "ok", projectCopy: { state: "ok", files: ["game/coral/crab-idle.png", "game/coral/crab-idle.json"] } }]);
+  expect(await call("library_verify")).toMatchObject({ ok: true });
+
+  fs.rmSync(sent);
+  fs.writeFileSync(harness.file("game/coral/crab-idle (1).json"), "{}");
+  expect((await call("library_verify")).problems.map(({ code }: any) => code)).toEqual(["project_missing", "project_clash"]);
+  expect((await call("library_repair")).repaired).toContain("project files of crab-idle");
+  expect(fs.existsSync(sent)).toBe(true);
+  expect(await call("export_png", { outputPath: sent, overwrite: true }), "the project folder is free for the person").toMatchObject({ success: true });
+  expect((await call("library_verify")).problems.map(({ code }: any) => code)).toContain("project_altered");
+});

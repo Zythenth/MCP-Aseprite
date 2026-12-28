@@ -1,5 +1,6 @@
 import { type ApprovalWindow, type PersonAnswer, type Review, type WindowState } from "../approval/approvalWindow.js";
 import type { Subject } from "./cards.js";
+import type { ProjectCopy, ProjectDelivery } from "./delivery.js";
 import type { ArtLibrary, ItemEntry, Publication, VersionEntry } from "./library.js";
 import { LibraryError } from "./libraryConfig.js";
 import type { StandardEntry } from "./standards.js";
@@ -15,6 +16,7 @@ export interface Decided {
     what: Waiting;
     answer: PersonAnswer;
     publication?: Publication;
+    projectCopy?: ProjectCopy;
 }
 export interface DecisionFilter extends Subject {
     assetId?: string;
@@ -30,7 +32,7 @@ export declare function listWaiting(library: ArtLibrary, { assetId, version, sta
  * waits. This is the only place that takes an answer of a person to the library. One that cannot be judged is passed
  * over and told in `skipped`, so that it does not hold the others.
  */
-export declare function decideWaiting(library: ArtLibrary, window: ApprovalWindow, waiting: readonly Waiting[], deadline: number): Promise<{
+export declare function decideWaiting(library: ArtLibrary, window: ApprovalWindow, waiting: readonly Waiting[], deadline: number, delivery?: ProjectDelivery | null): Promise<{
     decided: Decided[];
     skipped: Array<{
         what: Waiting;
