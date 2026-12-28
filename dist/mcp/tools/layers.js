@@ -40,7 +40,7 @@ export function registerLayerTools(server, dispatcher, stateTracker) {
         }
     });
     // delete_layer
-    server.tool("delete_layer", "Deletes a layer from the active sprite. Requires confirm: true for safety.", {
+    server.tool("delete_layer", "Deletes a layer from the active sprite, and everything inside it when it is a group. Refused when it or a layer inside it is locked. Requires confirm: true for safety.", {
         name: z.string().describe("Layer name to delete"),
         confirm: z.boolean().describe("Explicit confirmation to delete (must be true)"),
         returnPreview: z.boolean().optional().default(false),
@@ -191,7 +191,7 @@ export function registerLayerTools(server, dispatcher, stateTracker) {
             return bridgeToolError(error);
         }
     });
-    server.tool("flatten_layers", "Flattens every layer into one composited image layer. Requires confirmation.", {
+    server.tool("flatten_layers", "Flattens every layer into one composited image layer. Refused while any layer is locked. Requires confirmation.", {
         confirm: z.boolean(),
         returnPreview: z.boolean().optional().default(false),
     }, async (params) => {

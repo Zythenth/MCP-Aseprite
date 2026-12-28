@@ -51,7 +51,7 @@ export function registerFrameTools(server, dispatcher, stateTracker) {
         }
     });
     // delete_frame
-    server.tool("delete_frame", "Deletes an animation frame. Requires confirm: true.", {
+    server.tool("delete_frame", "Deletes an animation frame from every layer, locked layers included. Requires confirm: true.", {
         frameNumber: z.number().int().positive().describe("Frame number to delete (1-indexed)"),
         confirm: z.boolean().describe("Explicit confirmation to delete (must be true)"),
         returnPreview: z.boolean().optional().default(false),

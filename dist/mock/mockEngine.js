@@ -517,11 +517,35 @@ export class MockAsepriteEngine {
             throw new Error("Cannot paint on or read from a group layer.");
         }
         if (forWriting) {
-            if (targetLayer.isLocked || targetLayer.isEditable === false) {
-                throw new Error("Cannot paint on locked or non-editable layer.");
-            }
+            this.requireUnlocked(targetLayer);
         }
         return targetLayer;
+    }
+    /** A lock protects everything below it, so a locked group protects its layers too. */
+    requireUnlocked(layer) {
+        for (let cursor = layer; cursor; cursor = this.parentOf(cursor)) {
+            if (!cursor.isLocked && cursor.isEditable)
+                continue;
+            throw this.refusal("LAYER_LOCKED", cursor === layer
+                ? `Layer '${layer.name}' is locked.`
+                : `Layer '${layer.name}' is inside the locked group '${cursor.name}'.`);
+        }
+    }
+    /** For commands that consume a group or the whole sprite, with everything inside. */
+    requireNothingLocked(consumed) {
+        const locked = consumed.find((layer) => layer.isLocked || !layer.isEditable);
+        if (locked)
+            throw this.refusal("LAYER_LOCKED", `This would erase the locked layer '${locked.name}'. Nothing was changed.`);
+    }
+    requirePixelLayer(layer) {
+        if (layer.isTilemap) {
+            throw this.refusal("TILEMAP_LAYER", `Layer '${layer.name}' is a tilemap. Use set_tiles to place tiles or set_tile_pixels to paint a tile.`);
+        }
+    }
+    resolvePixelLayer(params) {
+        const layer = this.resolveTargetLayer(params, true);
+        this.requirePixelLayer(layer);
+        return layer;
     }
     resolveTargetFrame(rawFrame) {
         if (rawFrame !== undefined) {
@@ -701,7 +725,6 @@ export class MockAsepriteEngine {
                     throw new Error("No active sprite open in Aseprite.");
                 const targetLayer = this.resolveTargetLayer(params, false);
                 const targetFrame = this.resolveTargetFrame(params.frameIndex ?? params.frameNumber);
-                const layerIdx = targetLayer.index;
                 const frameNum = targetFrame.frameNumber;
                 let rx = 0;
                 let ry = 0;
@@ -725,7 +748,6 @@ export class MockAsepriteEngine {
                     rw = Math.min(width, this.width - x);
                     rh = Math.min(height, this.height - y);
                 }
-                const cel = this.cels.get(`${layerIdx}:${frameNum}`);
                 const format = params.format ?? "hex";
                 const isIndexed = this.colorMode === "indexed";
                 const grid = [];
@@ -734,7 +756,7 @@ export class MockAsepriteEngine {
                 for (let y = ry; y < ry + rh; y++) {
                     const row = [];
                     for (let x = rx; x < rx + rw; x++) {
-                        const colorInt = cel ? this.getCelPixel(cel, x, y) : 0;
+                        const colorInt = this.getLayerPixel(targetLayer, frameNum, x, y).color;
                         if (format === "hex") {
                             row.push(rgbaToHex(colorInt));
                         }
@@ -793,7 +815,7 @@ export class MockAsepriteEngine {
                 if (pixels.length > MAX_PIXELS_BATCH) {
                     throw new Error(`Pixel batch size exceeds maximum allowed (${MAX_PIXELS_BATCH})`);
                 }
-                const targetLayer = this.resolveTargetLayer(params, true);
+                const targetLayer = this.resolvePixelLayer(params);
                 const targetFrame = this.resolveTargetFrame(params.frameNumber);
                 const layerIdx = targetLayer.index;
                 const frameNum = targetFrame.frameNumber;
@@ -882,7 +904,7 @@ export class MockAsepriteEngine {
                         throw new Error(`Disallowed or unsupported operation '${opName}' at index ${idx}.`);
                     }
                     if (opName === "set_pixels" || opName === "erase_pixels") {
-                        const layer = this.resolveTargetLayer(op, true);
+                        const layer = this.resolvePixelLayer(op);
                         const frame = this.resolveTargetFrame(op.frameNumber);
                         const fn = frame.frameNumber;
                         if (!resolvedFramesSet.has(fn)) {
@@ -1185,7 +1207,7 @@ export class MockAsepriteEngine {
                 if (typeof x !== "number" || typeof y !== "number" || x < 0 || x >= this.width || y < 0 || y >= this.height) {
                     throw new Error(`Seed coordinate (${x}, ${y}) out of bounds`);
                 }
-                const targetLayer = this.resolveTargetLayer(params, true);
+                const targetLayer = this.resolvePixelLayer(params);
                 const targetFrame = this.resolveTargetFrame(params.frameNumber);
                 const cel = this.cels.get(`${targetLayer.index}:${targetFrame.frameNumber}`);
                 const targetColor = (cel ? this.getCelPixel(cel, x, y) : 0);
@@ -1255,7 +1277,7 @@ export class MockAsepriteEngine {
             }
             case "replace_color": {
                 const { fromColor, toColor, tolerance = 0 } = params;
-                const targetLayer = this.resolveTargetLayer(params, true);
+                const targetLayer = this.resolvePixelLayer(params);
                 const targetFrame = this.resolveTargetFrame(params.frameNumber);
                 const cel = this.cels.get(`${targetLayer.index}:${targetFrame.frameNumber}`);
                 const fromInt = hexToRgba(fromColor);
@@ -1481,7 +1503,9 @@ export class MockAsepriteEngine {
             }
             case "delete_layer": {
                 const removed = this.resolveAnyLayer({ layerName: params.name });
+                this.requireUnlocked(removed);
                 const isInside = (layer) => layer !== undefined && (layer === removed || isInside(this.parentOf(layer)));
+                this.requireNothingLocked(this.layers.filter(isInside));
                 if (!this.layers.some((layer) => !layer.isGroup && !isInside(layer))) {
                     throw this.refusal("CANNOT_DELETE_LAST_LAYER", `Cannot delete '${removed.name}': the sprite would be left without any image layer.`);
                 }
@@ -1571,7 +1595,7 @@ export class MockAsepriteEngine {
                 };
             }
             case "create_cel": {
-                const layer = this.resolveTargetLayer(params, true);
+                const layer = this.resolvePixelLayer(params);
                 const frame = this.resolveTargetFrame(params.frameNumber);
                 const key = `${layer.index}:${frame.frameNumber}`;
                 if (this.cels.has(key))
@@ -1652,6 +1676,7 @@ export class MockAsepriteEngine {
                 const targetLayer = this.resolveAnyLayer(params, "targetLayerName", "targetLayerIndex");
                 if (sourceLayer.isGroup || targetLayer.isGroup)
                     throw new Error("Source and target must be image layers.");
+                this.requireUnlocked(targetLayer);
                 const sourceFrame = this.resolveTargetFrame(params.sourceFrame);
                 const targetFrame = this.resolveTargetFrame(params.targetFrame);
                 if (sourceLayer.index === targetLayer.index && sourceFrame.frameNumber === targetFrame.frameNumber) {
@@ -1701,6 +1726,10 @@ export class MockAsepriteEngine {
                 const targetLayer = this.resolveAnyLayer(params, "targetLayerName", "targetLayerIndex");
                 if (sourceLayer.isGroup || targetLayer.isGroup)
                     throw new Error("Source and target must be image layers.");
+                this.requireUnlocked(targetLayer);
+                if (Boolean(sourceLayer.isTilemap) !== Boolean(targetLayer.isTilemap) || sourceLayer.tilesetIndex !== targetLayer.tilesetIndex) {
+                    throw this.refusal("TILEMAP_LAYER", "A cel can only be copied between two image layers or two tilemaps of the same tileset.");
+                }
                 const sourceFrame = this.resolveTargetFrame(params.sourceFrame);
                 const targetFrame = this.resolveTargetFrame(params.targetFrame);
                 if (sourceLayer.index === targetLayer.index && sourceFrame.frameNumber === targetFrame.frameNumber) {
@@ -1738,6 +1767,8 @@ export class MockAsepriteEngine {
                 const targetLayer = this.resolveAnyLayer(params, "targetLayerName", "targetLayerIndex");
                 if (sourceLayer.isGroup || targetLayer.isGroup)
                     throw new Error("Source and target must be image layers.");
+                this.requireUnlocked(targetLayer);
+                this.requireUnlocked(sourceLayer);
                 if (sourceLayer.index !== targetLayer.index) {
                     throw new Error("Cross-layer move is not supported.");
                 }
@@ -1854,6 +1885,9 @@ export class MockAsepriteEngine {
                 const bottom = siblings[siblingIndex - 1];
                 if (bottom.isGroup)
                     throw new Error("Cannot merge an image layer into a group layer.");
+                this.requireUnlocked(bottom);
+                this.requirePixelLayer(bottom);
+                this.requirePixelLayer(top);
                 for (const frame of this.frames) {
                     const bottomCel = this.cels.get(`${bottom.index}:${frame.frameNumber}`);
                     const topCel = this.cels.get(`${top.index}:${frame.frameNumber}`);
@@ -1891,6 +1925,7 @@ export class MockAsepriteEngine {
                 if (this.layers.length <= 1) {
                     return { success: true, changed: false, layerCount: this.layers.length, bounds: { x: 0, y: 0, width: this.width, height: this.height }, revision: this.revision };
                 }
+                this.requireNothingLocked(this.layers);
                 const composites = new Map();
                 for (const frame of this.frames)
                     composites.set(frame.frameNumber, this.getCompositeBuffer(frame.frameNumber));
@@ -2185,6 +2220,7 @@ export class MockAsepriteEngine {
             }
             case "set_tiles": {
                 const layer = this.resolveAnyLayer(params);
+                this.requireUnlocked(layer);
                 if (!layer.isTilemap || layer.tilesetIndex === undefined)
                     throw new Error("Target layer is not a tilemap.");
                 const frame = this.resolveTargetFrame(params.frameNumber);

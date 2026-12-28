@@ -180,6 +180,12 @@ export declare class MockAsepriteEngine {
     exportFramePngBase64(frameNumber?: number, targetLayer?: MockLayer): string;
     private frameBuffer;
     resolveTargetLayer(params: Record<string, any>, forWriting?: boolean): MockLayer;
+    /** A lock protects everything below it, so a locked group protects its layers too. */
+    private requireUnlocked;
+    /** For commands that consume a group or the whole sprite, with everything inside. */
+    private requireNothingLocked;
+    private requirePixelLayer;
+    private resolvePixelLayer;
     resolveTargetFrame(rawFrame: any): MockFrame;
     resolveAnyLayer(params: Record<string, any>, nameKey?: string, indexKey?: string): MockLayer;
     private refusal;

@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { PNG } from "pngjs";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { canMount, mountSmallDisk, remountReadOnly } from "./harness/disk.js";
 import { celPixels, hasRealEditor, RealEditor, sleep } from "./harness/editor.js";
@@ -87,15 +88,95 @@ describe.skipIf(!hasRealEditor)("artwork integrity in the real editor", () => {
     expect(Object.keys(pixels)).toHaveLength(256);
   });
 
-  knownDefect("pixel tools refuse a tilemap layer and leave the map intact", "the tilemap was painted over", async () => {
+  const paintingTools = (layerName: string): Array<[string, Record<string, unknown>]> => [
+    ["set_pixel", { layerName, x: 1, y: 1, color: GREEN }],
+    ["set_pixels", { layerName, pixels: [{ x: 1, y: 1, color: GREEN }] }],
+    ["erase_pixels", { layerName, points: [{ x: 1, y: 1 }] }],
+    ["draw_line", { layerName, x1: 0, y1: 0, x2: 9, y2: 0, color: GREEN }],
+    ["draw_rectangle", { layerName, x: 0, y: 0, width: 4, height: 4, color: GREEN }],
+    ["draw_ellipse", { layerName, x: 0, y: 0, width: 4, height: 4, color: GREEN }],
+    ["flood_fill", { layerName, x: 1, y: 1, color: GREEN }],
+    ["replace_color", { layerName, fromColor: RED, toColor: GREEN }],
+    ["batch_animation_edits", { operations: [{ op: "set_pixels", layerName, pixels: [{ x: 1, y: 1, color: GREEN }] }] }],
+    ["batch_animation_edits", { operations: [{ op: "erase_pixels", layerName, points: [{ x: 1, y: 1 }] }] }],
+  ];
+
+  it("pixel tools refuse a tilemap layer and leave the map intact", async () => {
     await editor.ok("create_tileset", { name: "Ground", tileWidth: 8, tileHeight: 8, tileCount: 3 });
     await editor.ok("set_tile_pixels", { tilesetIndex: 0, tileIndex: 1, pixels: [{ x: 1, y: 1, color: RED }] });
     await editor.ok("create_tilemap_layer", { name: "Map", tilesetIndex: 0 });
     await editor.ok("set_tiles", { layerName: "Map", tiles: [{ x: 0, y: 0, tileIndex: 1 }, { x: 1, y: 1, tileIndex: 1 }] });
-    const before = celPixels(await editor.onDisk(), "Map");
-    const refused = await editor.call("draw_line", { layerName: "Map", x1: 0, y1: 0, x2: 15, y2: 0, color: GREEN });
-    expect(refused.isError, "the tilemap was painted over").toBe(true);
-    expect(celPixels(await editor.onDisk(), "Map")).toEqual(before);
+    const before = await editor.onDisk();
+    const history = await editor.history();
+    for (const [tool, args] of paintingTools("Map")) {
+      const refused = await editor.call(tool, args);
+      expect(refused.json.code, tool).toBe("TILEMAP_LAYER");
+      expect(refused.text, tool).toContain("set_tiles");
+    }
+    expect((await editor.onDisk()).layers).toEqual(before.layers);
+    expect(await editor.history()).toEqual(history);
+  });
+
+  it("reads a tilemap layer as the pixels it shows, in every orientation", async () => {
+    await editor.ok("create_tileset", { name: "Ground", tileWidth: 4, tileHeight: 4, tileCount: 2 });
+    await editor.ok("set_tile_pixels", { tilesetIndex: 0, tileIndex: 1, pixels: [{ x: 0, y: 0, color: RED }, { x: 1, y: 0, color: GREEN }, { x: 0, y: 3, color: BLUE }] });
+    await editor.ok("create_tilemap_layer", { name: "Map", tilesetIndex: 0 });
+    await editor.ok("set_tiles", { layerName: "Map", tiles: Array.from({ length: 8 }, (_, flags) => ({
+      x: flags % 4, y: flags >> 2, tileIndex: 1, xFlip: (flags & 1) !== 0, yFlip: (flags & 2) !== 0, diagonalFlip: (flags & 4) !== 0,
+    })) });
+    const composite = JSON.parse(await editor.lua(`local image=Image(app.sprite.spec) image:drawSprite(app.sprite,1) local rows={}
+      for y=0,15 do local row={} for x=0,15 do local p=image:getPixel(x,y) row[#row+1]=string.format('"#%02X%02X%02X%02X"',app.pixelColor.rgbaR(p),app.pixelColor.rgbaG(p),app.pixelColor.rgbaB(p),app.pixelColor.rgbaA(p)) end
+      rows[#rows+1]="["..table.concat(row,",").."]" end return "["..table.concat(rows,",").."]"`));
+    expect(composite.flat().filter((color: string) => color === RED)).toHaveLength(8);
+    expect((await editor.ok("get_pixel_grid", { layerName: "Map", format: "hex" })).grid).toEqual(composite);
+    const image = PNG.sync.read(Buffer.from((await editor.call("get_canvas", { layerName: "Map", checkerboard: false, scale: 1 })).images[0].data, "base64"));
+    const shown = Array.from({ length: 16 }, (_, y) => Array.from({ length: 16 }, (__, x) => `#${image.data.subarray((y * 16 + x) * 4, (y * 16 + x) * 4 + 4).toString("hex").toUpperCase()}`));
+    expect(shown).toEqual(composite);
+  });
+
+  it("a locked layer or group protects everything below it", async () => {
+    await editor.ok("create_group", { name: "Outer" });
+    await editor.ok("create_group", { name: "Inner", parentGroup: "Outer" });
+    await editor.ok("create_layer", { name: "Art", parentGroup: "Inner" });
+    await editor.ok("create_layer", { name: "Free" });
+    for (const layerName of ["Art", "Free"]) await editor.ok("set_pixel", { layerName, x: 1, y: 1, color: RED });
+    const structural: Array<[string, Record<string, unknown>]> = [
+      ["create_cel", { layerName: "Art", frameNumber: 2 }], ["delete_cel", { layerName: "Art", frameNumber: 1, confirm: true }],
+      ["set_cel_position", { layerName: "Art", frameNumber: 1, dx: 1 }], ["set_cel_opacity", { layerName: "Art", frameNumber: 1, opacity: 9 }],
+      ["copy_cel", { sourceLayerName: "Free", sourceFrame: 1, targetLayerName: "Art", targetFrame: 2 }],
+      ["move_cel", { sourceLayerName: "Art", sourceFrame: 1, targetLayerName: "Art", targetFrame: 2 }],
+      ["delete_layer", { name: "Art", confirm: true }],
+    ];
+    await editor.ok("create_frame", {});
+    for (const locked of ["Art", "Inner", "Outer"]) {
+      await editor.lua(`local function find(c) for _,l in ipairs(c.layers) do if l.name=="${locked}" then return l end if l.isGroup then local f=find(l) if f then return f end end end end find(app.sprite).isEditable=false`);
+      const before = await editor.sprite();
+      for (const [tool, args] of [...paintingTools("Art"), ...structural]) {
+        const refused = await editor.call(tool, args);
+        expect(refused.json.code, `${tool} with ${locked} locked`).toBe("LAYER_LOCKED");
+        expect(refused.text).toContain(locked);
+      }
+      expect((await editor.sprite()).layers).toEqual(before.layers);
+      await editor.lua(`local function open(c) for _,l in ipairs(c.layers) do l.isEditable=true if l.isGroup then open(l) end end end open(app.sprite)`);
+    }
+    await editor.ok("set_pixel", { layerName: "Art", x: 2, y: 2, color: GREEN });
+  });
+
+  it("a locked layer survives when its group is deleted or the sprite is flattened", async () => {
+    await editor.ok("create_group", { name: "Outer" });
+    await editor.ok("create_group", { name: "Inner", parentGroup: "Outer" });
+    await editor.ok("create_layer", { name: "Art", parentGroup: "Inner" });
+    await editor.ok("set_pixel", { layerName: "Art", x: 1, y: 1, color: RED });
+    await editor.lua('app.layer.isEditable=false assert(app.layer.name=="Art")');
+    const before = await editor.sprite();
+    for (const [tool, args] of [["delete_layer", { name: "Outer", confirm: true }], ["delete_layer", { name: "Inner", confirm: true }], ["flatten_layers", { confirm: true }]] as const) {
+      const refused = await editor.call(tool, args);
+      expect(refused.json.code, tool).toBe("LAYER_LOCKED");
+      expect(refused.text, tool).toContain("Art");
+    }
+    expect((await editor.sprite()).layers).toEqual(before.layers);
+    await editor.lua("app.layer.isEditable=true");
+    await editor.ok("delete_layer", { name: "Outer", confirm: true });
   });
 
   it("merging a layer by name merges that layer, not the active one", async () => {

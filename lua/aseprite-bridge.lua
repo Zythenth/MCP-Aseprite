@@ -727,6 +727,37 @@ end
 -- ------------------------------------------------------------------------------
 -- Helper: Render Composite Frame in Memory
 -- ------------------------------------------------------------------------------
+-- Draws a tilemap cel as pixels, in the color mode of its tiles.
+local function tilemapCelImage(sprite, layer, cel)
+  local tileset, map = layer.tileset, cel.image
+  local size = tileset.grid.tileSize
+  local spec = ImageSpec(sprite.spec)
+  spec.width, spec.height = map.width * size.width, map.height * size.height
+  local drawn = Image(spec)
+  drawn:clear(getTransparentPixel(sprite))
+  for row = 0, map.height - 1 do
+    for column = 0, map.width - 1 do
+      local reference = map:getPixel(column, row)
+      local index, flags = app.pixelColor.tileI(reference), app.pixelColor.tileF(reference)
+      local tile = index > 0 and tileset:getTile(index)
+      if tile then
+        for y = 0, size.height - 1 do
+          for x = 0, size.width - 1 do
+            local sx, sy = x, y
+            if flags & 0x80000000 ~= 0 then sx = size.width - 1 - sx end
+            if flags & 0x40000000 ~= 0 then sy = size.height - 1 - sy end
+            if flags & 0x20000000 ~= 0 then sx, sy = sy, sx end
+            if sx < size.width and sy < size.height then
+              drawn:drawPixel(column * size.width + x, row * size.height + y, tile:getPixel(sx, sy))
+            end
+          end
+        end
+      end
+    end
+  end
+  return drawn
+end
+
 local function renderFrameImage(sprite, frameNumber, targetLayer)
   frameNumber = frameNumber or (app.frame and app.frame.frameNumber) or 1
   local compImg = Image(sprite.spec)
@@ -738,7 +769,8 @@ local function renderFrameImage(sprite, frameNumber, targetLayer)
     if cel and cel.image then
       local opacity = math.floor(((cel.opacity or 255) * (targetLayer.opacity or 255) + 127) / 255)
       local blendMode = targetLayer.blendMode or BlendMode.NORMAL
-      compImg:drawImage(cel.image, cel.position, opacity, blendMode)
+      local image = targetLayer.isTilemap and tilemapCelImage(sprite, targetLayer, cel) or cel.image
+      compImg:drawImage(image, cel.position, opacity, blendMode)
     end
   else
     compImg:drawSprite(sprite, frameNumber, Point(0, 0))
@@ -950,6 +982,7 @@ local function celPixelReader(spr, cel)
   local transparent = getTransparentPixel(spr)
   if not cel then return function() return transparent end end
   local image, left, top = cel.image, cel.position.x, cel.position.y
+  if cel.layer.isTilemap then image = tilemapCelImage(spr, cel.layer, cel) end
   local width, height = image.width, image.height
   return function(x, y)
     local cx, cy = x - left, y - top
@@ -1191,6 +1224,35 @@ local function resolveAnyLayer(spr, params, nameKey, indexKey)
   return byName or byIndex or activeLayerOf(spr) or spr.layers[1]
 end
 
+-- A lock protects everything below it, so a locked group protects its layers too.
+local function requireUnlocked(spr, layer)
+  local cursor = layer
+  while cursor and cursor ~= spr do
+    if cursor.isEditable == false then
+      fail("LAYER_LOCKED", cursor == layer and "Layer '" .. layer.name .. "' is locked."
+        or "Layer '" .. layer.name .. "' is inside the locked group '" .. cursor.name .. "'.")
+    end
+    cursor = cursor.parent
+  end
+end
+
+-- For commands that consume a group or the whole sprite, with everything inside.
+local function requireNothingLocked(container)
+  for _, layer in ipairs(container.layers or {}) do
+    if layer.isEditable == false then
+      fail("LAYER_LOCKED", "This would erase the locked layer '" .. layer.name .. "'. Nothing was changed.")
+    end
+    if layer.isGroup then requireNothingLocked(layer) end
+  end
+end
+
+-- The image of a tilemap holds tile references: written as colors, they would erase the map.
+local function requirePixelLayer(layer)
+  if layer.isTilemap then
+    fail("TILEMAP_LAYER", "Layer '" .. layer.name .. "' is a tilemap. Use set_tiles to place tiles or set_tile_pixels to paint a tile.")
+  end
+end
+
 local function resolveTargetLayer(spr, params, forWriting)
   if not spr then error("No active sprite open in Aseprite.") end
   local targetLayer = resolveAnyLayer(spr, params)
@@ -1204,12 +1266,16 @@ local function resolveTargetLayer(spr, params, forWriting)
   end
 
   if forWriting then
-    if targetLayer.isEditable == false then
-      error("Cannot paint on locked or non-editable layer.")
-    end
+    requireUnlocked(spr, targetLayer)
   end
 
   return targetLayer
+end
+
+local function resolvePixelLayer(spr, params)
+  local layer = resolveTargetLayer(spr, params, true)
+  requirePixelLayer(layer)
+  return layer
 end
 
 local function resolveTargetFrame(spr, rawFrame)
@@ -1584,7 +1650,7 @@ end
 handlers.set_pixels = function(params)
   local spr = app.sprite
   if not spr then error("No active sprite open in Aseprite.") end
-  local targetLayer = resolveTargetLayer(spr, params, true)
+  local targetLayer = resolvePixelLayer(spr, params)
   local targetFrame = resolveTargetFrame(spr, params.frameNumber)
 
   local pixels = params.pixels
@@ -1628,7 +1694,7 @@ handlers.erase_pixels = function(params)
   end
   local spr = app.sprite
   if not spr then error("No active sprite open in Aseprite.") end
-  local erased = erasedPixel(spr, resolveTargetLayer(spr, params, true))
+  local erased = erasedPixel(spr, resolvePixelLayer(spr, params))
   local pixels = {}
   for _, pt in ipairs(params.points or {}) do
     table.insert(pixels, { x = pt.x, y = pt.y, native = erased })
@@ -1695,7 +1761,7 @@ handlers.batch_animation_edits = function(params)
     end
 
     if opName == "set_pixels" or opName == "erase_pixels" then
-      local layer = resolveTargetLayer(spr, op, true)
+      local layer = resolvePixelLayer(spr, op)
       local frame = resolveTargetFrame(spr, op.frameNumber)
       local fn = frame.frameNumber
       if not resolvedFramesSet[fn] then
@@ -2171,7 +2237,7 @@ handlers.flood_fill = function(params)
     error("Seed coordinate (" .. tostring(x) .. ", " .. tostring(y) .. ") out of bounds")
   end
 
-  local targetLayer = resolveTargetLayer(spr, params, true)
+  local targetLayer = resolvePixelLayer(spr, params)
   local targetFrame = resolveTargetFrame(spr, params.frameNumber)
   local cel = targetLayer:cel(targetFrame)
 
@@ -2257,7 +2323,7 @@ end
 handlers.replace_color = function(params)
   local spr = app.sprite
   if not spr then error("No active sprite.") end
-  local targetLayer = resolveTargetLayer(spr, params, true)
+  local targetLayer = resolvePixelLayer(spr, params)
   local targetFrame = resolveTargetFrame(spr, params.frameNumber)
   local cel = targetLayer:cel(targetFrame)
 
@@ -2552,6 +2618,8 @@ handlers.delete_layer = function(params)
   local spr = app.sprite
   if not spr then error("No active sprite.") end
   local layer = resolveAnyLayer(spr, { layerName = params.name })
+  requireUnlocked(spr, layer)
+  if layer.isGroup then requireNothingLocked(layer) end
   requireImageLayerWithout(spr, layer)
   executeMcpMutation(function() spr:deleteLayer(layer); app.refresh() end)
   return finishMutation(params, { deleted = params.name }, "layers", rectToTable(spr.bounds), nil, true)
@@ -2714,7 +2782,7 @@ end
 handlers.create_cel = function(params)
   local spr = app.sprite
   if not spr then error("No active sprite.") end
-  local layer = resolveTargetLayer(spr, params, true)
+  local layer = resolvePixelLayer(spr, params)
   local frame = resolveTargetFrame(spr, params.frameNumber)
   if layer:cel(frame) then error("Cel already exists at target layer and frame.") end
   local width = params.width or spr.width
@@ -2813,6 +2881,7 @@ handlers.link_cel = function(params)
   local sourceLayer = resolveAnyLayer(spr, params, "sourceLayerName", "sourceLayerIndex")
   local targetLayer = resolveAnyLayer(spr, params, "targetLayerName", "targetLayerIndex")
   if not sourceLayer or sourceLayer.isGroup or not targetLayer or targetLayer.isGroup then error("Source and target must be image layers.") end
+  requireUnlocked(spr, targetLayer)
   local sourceFrame = resolveTargetFrame(spr, params.sourceFrame)
   local targetFrame = resolveTargetFrame(spr, params.targetFrame)
   if sourceLayer == targetLayer and sourceFrame == targetFrame then
@@ -2881,6 +2950,10 @@ handlers.copy_cel = function(params)
   if not sourceLayer or sourceLayer.isGroup or not targetLayer or targetLayer.isGroup then
     error("Source and target must be image layers.")
   end
+  requireUnlocked(spr, targetLayer)
+  if sourceLayer.isTilemap ~= targetLayer.isTilemap or (sourceLayer.isTilemap and sourceLayer.tileset ~= targetLayer.tileset) then
+    fail("TILEMAP_LAYER", "A cel can only be copied between two image layers or two tilemaps of the same tileset.")
+  end
   local sourceFrame = resolveTargetFrame(spr, params.sourceFrame)
   local targetFrame = resolveTargetFrame(spr, params.targetFrame)
   if sourceLayer == targetLayer and sourceFrame == targetFrame then
@@ -2927,6 +3000,8 @@ handlers.move_cel = function(params)
   if sourceLayer ~= targetLayer then
     error("Cross-layer move is not supported.")
   end
+  requireUnlocked(spr, targetLayer)
+  requireUnlocked(spr, sourceLayer)
   local sourceFrame = resolveTargetFrame(spr, params.sourceFrame)
   local targetFrame = resolveTargetFrame(spr, params.targetFrame)
   if sourceFrame == targetFrame then
@@ -3066,6 +3141,11 @@ handlers.merge_down_layer = function(params)
   if params.confirm ~= true then error("merge_down_layer requires confirm: true") end
   local layer = resolveTargetLayer(spr, params, true)
   if layer.stackIndex <= 1 then error("Cannot merge the bottom layer down.") end
+  local below = (layer.parent or spr).layers[layer.stackIndex - 1]
+  if below.isGroup then error("Cannot merge an image layer into a group layer.") end
+  requireUnlocked(spr, below)
+  requirePixelLayer(below)
+  requirePixelLayer(layer)
   local oldActive = app.layer
   local mergedName = layer.name
   executeMcpMutation(function()
@@ -3087,6 +3167,7 @@ handlers.flatten_layers = function(params)
   if #spr.layers <= 1 then
     return { success = true, changed = false, layerCount = #spr.layers, bounds = rectToTable(spr.bounds), revision = state.revision }
   end
+  requireNothingLocked(spr)
   executeMcpMutation(function()
     app.transaction("MCP flatten layers", function() spr:flatten() end)
     app.refresh()
@@ -3499,6 +3580,7 @@ handlers.set_tiles = function(params)
   if not spr then error("No active sprite.") end
   requireTilemapApi()
   local layer = resolveAnyLayer(spr, params)
+  requireUnlocked(spr, layer)
   if not layer.isTilemap then error("Target layer is not a tilemap.") end
   local frame = resolveTargetFrame(spr, params.frameNumber)
   if type(params.tiles) ~= "table" or #params.tiles < 1 or #params.tiles > MAX_PIXELS_BATCH then error("Invalid tile batch.") end

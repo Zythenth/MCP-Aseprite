@@ -48,7 +48,7 @@ export function registerTileTools(server: McpServer, dispatcher: CommandDispatch
     catch (error) { return bridgeToolError(error); }
   });
 
-  server.tool("set_tile_pixels", "Atomically paints pixels in one reusable tile image.", {
+  server.tool("set_tile_pixels", "Atomically paints pixels in one reusable tile image. Every tilemap that uses the tile changes, locked layers included.", {
     tilesetIndex: z.number().int().min(0), tileIndex: z.number().int().min(1),
     pixels: z.array(z.object({
       x: z.number().int().min(0), y: z.number().int().min(0),

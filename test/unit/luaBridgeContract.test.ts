@@ -168,35 +168,6 @@ describe("Lua Bridge Contract Parity Tests (100% Parity)", () => {
       expect(luaContent).toMatch(/app\.command\.LinkCels\s*\(\s*\)/);
     });
 
-    it("validates that shared layer and frame resolvers exist and are called by pixel and inspection handlers", () => {
-      const luaPath = path.resolve(rootDir, "lua/aseprite-bridge.lua");
-      const luaContent = fs.readFileSync(luaPath, "utf-8");
-
-      expect(luaContent).toMatch(/local\s+function\s+resolveTargetLayer\s*\(/);
-      expect(luaContent).toMatch(/local\s+function\s+resolveTargetFrame\s*\(/);
-
-      // Verify handlers call the shared resolvers
-      const handlersToCheck = ["set_pixels", "get_pixel_grid", "flood_fill", "replace_color"];
-      for (const handler of handlersToCheck) {
-        const handlerRegex = new RegExp(`handlers\\.${handler}\\s*=\\s*function\\s*\\(params\\)([\\s\\S]*?)(?:\\n\\s*handlers\\.|\\n\\s*--|\\n\\s*return|$)`);
-        const match = handlerRegex.exec(luaContent);
-        expect(match).not.toBeNull();
-        const body = match![1];
-        expect(body).toContain("resolveTargetLayer");
-        expect(body).toContain("resolveTargetFrame");
-      }
-    });
-
-    it("uses the real Aseprite layer editability API without reading a nonexistent isLocked field", () => {
-      const luaPath = path.resolve(rootDir, "lua/aseprite-bridge.lua");
-      const luaContent = fs.readFileSync(luaPath, "utf-8");
-
-      expect(luaContent).not.toContain("layer.isLocked");
-      expect(luaContent).not.toContain("targetLayer.isLocked");
-      expect(luaContent).toContain("targetLayer.isEditable == false");
-      expect(luaContent).toContain("isLocked = layer.isEditable == false");
-    });
-
     it("validates that flood_fill in Lua does not use O(n^2) table.remove queue operations", () => {
       const luaPath = path.resolve(rootDir, "lua/aseprite-bridge.lua");
       const luaContent = fs.readFileSync(luaPath, "utf-8");

@@ -158,6 +158,17 @@ describe("Tier 2: Boundary & Corner Cases", () => {
       assertToolError(paintRes, undefined, "locked");
     });
 
+    it("Case 3b: refuses to consume a locked layer with its group or by flattening", async () => {
+      await harness.callTool("create_group", { name: "Group" });
+      await harness.callTool("create_layer", { name: "Art", parentGroup: "Group" });
+      harness.setLayerLocked("Art");
+
+      assertToolError(await harness.callTool("delete_layer", { name: "Group", confirm: true }), "LAYER_LOCKED", "Art");
+      assertToolError(await harness.callTool("flatten_layers", { confirm: true }), "LAYER_LOCKED", "Art");
+      harness.setLayerLocked("Art", false);
+      assertToolSuccess(await harness.callTool("delete_layer", { name: "Group", confirm: true }));
+    });
+
     it("Case 4: updates cel on hidden layer without displaying on composite render", async () => {
       await harness.callTool("create_layer", { name: "HiddenLayer" });
       await harness.callTool("set_layer_visibility", { name: "HiddenLayer", visible: false });
