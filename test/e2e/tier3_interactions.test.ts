@@ -180,7 +180,7 @@ describe("Tier 3: Cross-Feature Interactions", () => {
       arguments: {
         outputDirectory: tempDir,
         baseName: "hero_export",
-        pivotSliceName: "origin_pivot",
+        anchors: ["origin_pivot"],
       },
     });
     expect(exportRes.isError).toBeFalsy();
@@ -189,14 +189,14 @@ describe("Tier 3: Cross-Feature Interactions", () => {
     expect(exportData.godotPath).toBeDefined();
     expect(exportData.pngPath).toBeDefined();
 
-    // 4. Verify Godot SpriteFrames file exists and contains pivot comment & tag
+    // 4. Verify Godot SpriteFrames file has the tag, and the atlas has the anchor
     const files = await fs.readdir(tempDir);
     expect(files.some((f) => f.endsWith(".tres"))).toBe(true);
     const tresFile = files.find((f) => f.endsWith(".tres"))!;
     const tresContent = await fs.readFile(path.join(tempDir, tresFile), "utf-8");
     expect(tresContent).toContain("hero_export");
-    expect(tresContent).toContain("(8, 15)");
     expect(tresContent).toContain("idle");
+    expect(JSON.parse(await fs.readFile(path.join(tempDir, "hero_export.engine.json"), "utf-8")).frames[0].anchors).toEqual({ origin_pivot: { x: 8, y: 15 } });
   });
 
   // ===========================================================================

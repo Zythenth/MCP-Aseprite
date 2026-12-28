@@ -81,6 +81,7 @@ export declare const COMMAND_CONTRACTS: {
     unlink_cel: CommandContract;
     copy_cel: CommandContract;
     move_cel: CommandContract;
+    /** With `withKeys`, each slice also has where it is from each frame on, as a person can set by hand in the editor. */
     list_slices: CommandContract;
     get_slice: CommandContract;
     create_slice: CommandContract;

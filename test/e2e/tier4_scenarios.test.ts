@@ -208,7 +208,7 @@ describe("Tier 4: Real-World Application Scenarios", () => {
       arguments: {
         outputDirectory: tempDir,
         baseName: "warrior_slash",
-        pivotSliceName: "pivot_anchor",
+        anchors: ["pivot_anchor"],
       },
     });
     expect(exportRes.isError).toBeFalsy();
@@ -227,7 +227,8 @@ describe("Tier 4: Real-World Application Scenarios", () => {
     expect(tresContent).toContain("gd_resource type=\"SpriteFrames\"");
     expect(tresContent).toContain("warrior_slash");
     expect(tresContent).toContain("slash");
-    expect(tresContent).toContain("(8, 15)"); // Pivot from slice
+    const atlas = JSON.parse(await fs.readFile(path.join(tempDir, "warrior_slash.engine.json"), "utf-8"));
+    expect(atlas.frames[0].anchors).toEqual({ pivot_anchor: { x: 8, y: 15 } });
 
 
     // 7. Verify no-clobber protection: running engine export again without overwrite must be rejected
@@ -236,7 +237,7 @@ describe("Tier 4: Real-World Application Scenarios", () => {
       arguments: {
         outputDirectory: tempDir,
         baseName: "warrior_slash",
-        pivotSliceName: "pivot_anchor",
+        anchors: ["pivot_anchor"],
       },
     });
     expect(clobberRes.isError).toBe(true);

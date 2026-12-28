@@ -132,9 +132,8 @@ describe("pixel-motion MCP tools", () => {
     expect(result.isError, JSON.stringify(result.content)).toBeUndefined();
     const metadata = JSON.parse(await fs.readFile(path.join(outputDirectory, "unit.engine.json"), "utf8"));
     const tres = await fs.readFile(path.join(outputDirectory, "unit.tres"), "utf8");
-    expect(metadata.pivot).toEqual({ x: 3, y: 2 });
-    expect(metadata.events).toEqual([{ frameNumber: 1, name: "footstep", payload: "left" }]);
-    expect(metadata.tags[0].playback.frames[0].durationMs).toBe(100);
+    expect(metadata.frames[0]).toMatchObject({ durationMs: 100, anchors: { pivot: { x: 3, y: 2 } }, events: [{ name: "footstep", payload: "left" }] });
+    expect(metadata.animations[0].frames[0]).toBe(0);
     expect(tres).toContain('type="SpriteFrames"');
     expect(tres).toContain('res://unit_spritesheet.png');
   });

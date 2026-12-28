@@ -69,6 +69,8 @@ export interface MockSlice {
   pivot: { x: number; y: number } | null;
   color: string | null;
   data: string;
+  /** Positions that a person set by hand in other frames. */
+  keys?: Array<{ frameNumber: number; bounds: MockCelBounds; pivot: { x: number; y: number } | null }>;
 }
 
 export interface MockTileset {
@@ -2303,7 +2305,7 @@ export class MockAsepriteEngine {
 
       // Slice tools
       case "list_slices":
-        return { success: true, slices: this.slices.map((slice) => structuredClone(slice)) };
+        return { success: true, slices: this.slices.map(({ keys, ...slice }) => structuredClone(params.withKeys ? { ...slice, keys: keys ?? [{ frameNumber: 1, bounds: slice.bounds, pivot: slice.pivot }] } : slice)) };
 
       case "get_slice": {
         const matches = this.slices.filter((slice) => slice.name === params.name);

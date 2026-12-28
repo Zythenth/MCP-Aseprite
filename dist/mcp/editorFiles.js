@@ -2,7 +2,7 @@ import fs from "node:fs";
 import { writeFilesSafely } from "../security/safeWrite.js";
 /**
  * Exports files that only appear, or replace the old ones, after all of them were read back
- * whole. `texts` go with them: either everything is written or nothing is.
+ * whole. `texts` go with them: either everything is written or nothing is. A text may be made from the exported files.
  */
 export async function exportFromEditor(dispatcher, exports, texts = []) {
     const { result, files } = await writeFilesSafely([...exports, ...texts].map((item) => item.target), async (temporaries) => {
@@ -11,7 +11,7 @@ export async function exportFromEditor(dispatcher, exports, texts = []) {
             results.push(await dispatcher.send(item.command, { ...item.params, outputPath: temporaries[index] }, item.timeoutMs));
         }
         for (const [index, { text }] of texts.entries())
-            fs.writeFileSync(temporaries[exports.length + index], text, "utf8");
+            fs.writeFileSync(temporaries[exports.length + index], typeof text === "string" ? text : text(temporaries.slice(0, exports.length)), "utf8");
         return results;
     }, (results, index) => ({ width: results[index]?.width, height: results[index]?.height }));
     return result.map((item, index) => ({ ...item, outputPath: exports[index].target.path, sizeBytes: files[index].sizeBytes }));

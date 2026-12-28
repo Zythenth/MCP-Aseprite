@@ -1,8 +1,11 @@
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { PNG } from "pngjs";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { hasRealEditor, RealEditor } from "./harness/editor.js";
+import { placeSlice } from "./harness/sliceKeys.js";
 
 interface Region { x: number; y: number; width: number; height: number }
 
@@ -67,7 +70,7 @@ describe.skipIf(!hasRealEditor)("files for game engines, read back from the disk
       expect([...regions.values()].map((region, index) => differences(sheet, region, frames[index], scale)), `scale ${scale}, spacing ${spacing}`).toEqual(Array(10).fill(0));
       expect(animations.map(({ name, loop, frames: { length } }) => [name, loop, length])).toEqual([["walk", true, 4], ["die", false, 6]]);
       expect(text + json).not.toContain(editor.workspace);
-      expect(JSON.parse(json).spritesheet.path).toBe(`${baseName}_spritesheet.png`);
+      expect(JSON.parse(json).image.file).toBe(`${baseName}_spritesheet.png`);
     }
   });
 
@@ -91,6 +94,49 @@ describe.skipIf(!hasRealEditor)("files for game engines, read back from the disk
       }));
       expect(numbers.flat()).toEqual(Array.from({ length: 8 * frames }, (_, index) => index + 1));
     }
+  });
+
+  it("lets another program rebuild every frame, anchor and event from the image and the atlas alone", async () => {
+    await editor.lua(`
+      local sprite = Sprite(12, 9)
+      for number = 2, 6 do sprite:newEmptyFrame(number) end
+      for number = 1, 6 do sprite.frames[number].duration = number / 10 end
+      sprite:newTag(1, 3).name = "walk_E"
+      local back = sprite:newTag(4, 6) back.name = "walk_W" back.aniDir = AniDir.PING_PONG
+      local slices = {}
+      for _, name in ipairs{ "foot", "muzzle", "plain" } do slices[name] = sprite:newSlice(Rectangle(1, 1, 2, 2)) slices[name].name = name end
+      slices.foot.pivot = Point(0, 0)
+      slices.muzzle.data = "2:11,3 5:0,4"
+      app.sprite = sprite
+      return "ok"`);
+    await paintNumbers();
+    await editor.lua(`app.sprite:saveAs(${JSON.stringify(file("art.aseprite"))}) app.sprite:close() return "ok"`);
+    placeSlice(file("art.aseprite"), "foot", [{ frame: 1, x: 2, y: 5, width: 3, height: 3, pivot: [1, 2] }, { frame: 3, x: 4, y: 5, width: 3, height: 3, pivot: [1, 2] }]);
+    await editor.ok("open_sprite", { filePath: "art.aseprite" });
+    const { revision } = await editor.ok("aseprite_status");
+
+    const { anchors } = await editor.ok("export_engine_assets", { outputDirectory: ".", baseName: "art", id: "crab", scale: 2, spacing: 1, events: [{ frameNumber: 5, name: "fire" }] });
+    expect(anchors).toEqual(["foot", "muzzle"]);
+    const status = await editor.ok("aseprite_status");
+    expect([status.revision, await editor.lua(`return tostring(app.sprite.isModified)`)], "looking at the slices changes nothing").toEqual([revision, "false"]);
+    fs.mkdirSync(file("game"));
+    for (const name of ["art_spritesheet.png", "art.engine.json"]) fs.renameSync(file(name), file(`game/${name}`));
+    const story = JSON.parse(execFileSync(process.execPath, [fileURLToPath(new URL("harness/rebuild.mjs", import.meta.url)), file("game/art.engine.json"), file("rebuilt")], { encoding: "utf8" }));
+
+    for (let index = 0; index < 6; index++) {
+      await editor.ok("export_png", { outputPath: `frame-${index}.png`, frameNumber: index + 1, scale: 2 });
+      const [left, right] = [read(`frame-${index}.png`), read(`rebuilt/${index}.png`)];
+      expect([left.width, left.height, left.data.equals(right.data)]).toEqual([right.width, right.height, true]);
+    }
+    const step = (index: number, foot: number[], muzzle: number[] | null, events: string[] = []) => ({ index, durationMs: (index + 1) * 100, anchors: { foot: { x: foot[0], y: foot[1] }, muzzle: muzzle && { x: muzzle[0], y: muzzle[1] } }, events });
+    const back = [step(3, [10, 14], [22, 6]), step(4, [10, 14], [0, 8], ["fire"]), step(5, [10, 14], [0, 8])];
+    expect(story).toEqual([
+      { action: "walk", direction: "E", loop: true, steps: [step(0, [6, 14], null), step(1, [6, 14], [22, 6]), step(2, [10, 14], [22, 6])] },
+      { action: "walk", direction: "W", loop: true, steps: [...back, back[1]] },
+    ]);
+    // Godot plays the same regions.
+    const atlas = JSON.parse(fs.readFileSync(file("game/art.engine.json"), "utf8"));
+    expect(resource("art.tres").animations).toEqual(atlas.animations.map(({ name, loop, frames }: any) => ({ name, loop, frames: frames.map((index: number) => { const { x, y, width, height } = atlas.frames[index]; return { x, y, width, height }; }) })));
   });
 
   it("writes a GIF that repeats only when it should", async () => {

@@ -1577,7 +1577,7 @@ local COMMAND_CONTRACT = {
   unlink_cel = { access = "structure", needsDocument = true, params = { layerName = "string", layerIndex = "int", frameNumber = "int", returnPreview = "bool" } },
   copy_cel = { access = "structure", needsDocument = true, params = { sourceLayerName = "string", sourceLayerIndex = "int", sourceFrame = "int!", targetLayerName = "string", targetLayerIndex = "int", targetFrame = "int!", replaceExisting = "bool", returnPreview = "bool" } },
   move_cel = { access = "structure", needsDocument = true, params = { sourceLayerName = "string", sourceLayerIndex = "int", sourceFrame = "int!", targetLayerName = "string", targetLayerIndex = "int", targetFrame = "int!", replaceExisting = "bool", returnPreview = "bool" } },
-  list_slices = { access = "read", readOnly = true, params = { } },
+  list_slices = { access = "read", readOnly = true, params = { withKeys = "bool" } },
   get_slice = { access = "read", readOnly = true, params = { name = "string!" } },
   create_slice = { access = "structure", needsDocument = true, params = { name = "string!", bounds = "rect!", center = "rect|null", pivot = "point|null", color = "color", data = "string", returnPreview = "bool" } },
   update_slice = { access = "structure", needsDocument = true, params = { name = "string!", newName = "string", bounds = "rect", center = "rect|null", pivot = "point|null", color = "color", data = "string", returnPreview = "bool" } },
@@ -3478,6 +3478,35 @@ handlers.list_slices = function(params)
   if not spr then error("No active sprite.") end
   local slices = listOf()
   for _, slice in ipairs(spr.slices or {}) do table.insert(slices, sliceToTable(slice)) end
+  if params.withKeys and #slices > 0 then
+    -- Scripts only see the first position of a slice. The data of a sheet has all of them.
+    local path = app.fs.joinPath(app.fs.tempPath, string.format("ase_mcp_slices_%d_%d.json", os.time(), math.random(100000, 999999)))
+    local ok, problem = pcall(executeMcpMutation, function()
+      app.command.ExportSpriteSheet{
+        ui = false, askOverwrite = false, openGenerated = false, type = SpriteSheetType.PACKED,
+        dataFilename = path, dataFormat = SpriteSheetDataFormat.JSON_ARRAY, listSlices = true, listTags = false, listLayers = false
+      }
+    end)
+    local file = ok and io.open(path, "r")
+    local text = file and file:read("a")
+    if file then file:close() end
+    os.remove(path)
+    if not text then fail("SLICES_UNREADABLE", "The editor did not tell where the slices are in each frame. " .. tostring(problem or "")) end
+    for _, listed in ipairs(json.decode(text).meta.slices) do
+      for _, slice in ipairs(slices) do
+        if slice.name == listed.name and not slice.keys then
+          slice.keys = listOf()
+          for _, key in ipairs(listed.keys) do
+            table.insert(slice.keys, {
+              frameNumber = key.frame + 1, bounds = { x = key.bounds.x, y = key.bounds.y, width = key.bounds.w, height = key.bounds.h },
+              pivot = key.pivot and { x = key.pivot.x, y = key.pivot.y } or JSON_NULL
+            })
+          end
+          break
+        end
+      end
+    end
+  end
   return { success = true, slices = slices }
 end
 

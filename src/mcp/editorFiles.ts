@@ -14,12 +14,12 @@ export interface EditorExport {
 
 /**
  * Exports files that only appear, or replace the old ones, after all of them were read back
- * whole. `texts` go with them: either everything is written or nothing is.
+ * whole. `texts` go with them: either everything is written or nothing is. A text may be made from the exported files.
  */
 export async function exportFromEditor(
   dispatcher: CommandDispatcher,
   exports: EditorExport[],
-  texts: Array<{ target: WriteTarget; text: string }> = []
+  texts: Array<{ target: WriteTarget; text: string | ((exported: string[]) => string) }> = []
 ): Promise<Array<Record<string, any>>> {
   const { result, files } = await writeFilesSafely(
     [...exports, ...texts].map((item) => item.target),
@@ -28,7 +28,7 @@ export async function exportFromEditor(
       for (const [index, item] of exports.entries()) {
         results.push(await dispatcher.send<any>(item.command, { ...item.params, outputPath: temporaries[index] }, item.timeoutMs));
       }
-      for (const [index, { text }] of texts.entries()) fs.writeFileSync(temporaries[exports.length + index], text, "utf8");
+      for (const [index, { text }] of texts.entries()) fs.writeFileSync(temporaries[exports.length + index], typeof text === "string" ? text : text(temporaries.slice(0, exports.length)), "utf8");
       return results;
     },
     (results, index) => ({ width: results[index]?.width, height: results[index]?.height })

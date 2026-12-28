@@ -57,6 +57,15 @@ export interface MockSlice {
     } | null;
     color: string | null;
     data: string;
+    /** Positions that a person set by hand in other frames. */
+    keys?: Array<{
+        frameNumber: number;
+        bounds: MockCelBounds;
+        pivot: {
+            x: number;
+            y: number;
+        } | null;
+    }>;
 }
 export interface MockTileset {
     name: string;

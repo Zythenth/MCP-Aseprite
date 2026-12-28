@@ -129,7 +129,8 @@ export const COMMAND_CONTRACTS = {
     copy_cel: command("structure", cels, { ...celTransfer, copied: "bool!" }),
     move_cel: command("structure", cels, { ...celTransfer, moved: "bool!" }),
     // --- Slices and selection
-    list_slices: command("read", {}, { success: "bool!", slices: "array!" }),
+    /** With `withKeys`, each slice also has where it is from each frame on, as a person can set by hand in the editor. */
+    list_slices: command("read", { withKeys: "bool" }, { success: "bool!", slices: "array!" }),
     get_slice: command("read", { name: "string!" }, { success: "bool!", slice: "object!" }),
     create_slice: command("structure", {
         name: "string!", bounds: "rect!", center: "rect|null", pivot: "point|null", color: "color", data: "string", ...preview,
