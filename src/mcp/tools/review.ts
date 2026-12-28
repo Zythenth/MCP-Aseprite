@@ -5,10 +5,11 @@ import { BridgeState } from "../../bridge/state.js";
 import { compareFrames } from "../../image/animation.js";
 import { encodeRgbaToPngBase64 } from "../../image/png.js";
 import { decodeBridgeCanvas } from "../../image/bridgeCanvas.js";
+import { PIXEL_ART_RULES } from "../../image/pixelLint.js";
 import { ReviewState } from "../reviewState.js";
 import { bridgeToolError, confirmationError } from "./common.js";
 
-const lintRule = z.enum(["orphan_pixel", "broken_outline", "banding", "pillow_shading", "symmetry_drift", "tile_seam"]);
+const lintRule = z.enum(PIXEL_ART_RULES);
 
 function requireSession(state: BridgeState): string {
   const sessionId = state.getSessionId();

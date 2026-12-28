@@ -2,8 +2,9 @@ import { z } from "zod";
 import { compareFrames } from "../../image/animation.js";
 import { encodeRgbaToPngBase64 } from "../../image/png.js";
 import { decodeBridgeCanvas } from "../../image/bridgeCanvas.js";
+import { PIXEL_ART_RULES } from "../../image/pixelLint.js";
 import { bridgeToolError, confirmationError } from "./common.js";
-const lintRule = z.enum(["orphan_pixel", "broken_outline", "banding", "pillow_shading", "symmetry_drift", "tile_seam"]);
+const lintRule = z.enum(PIXEL_ART_RULES);
 function requireSession(state) {
     const sessionId = state.getSessionId();
     if (!sessionId)

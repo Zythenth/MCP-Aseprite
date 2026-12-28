@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { decodeBridgeCanvas } from "../../image/bridgeCanvas.js";
 import { buildClusterTween } from "../../image/pixelMotion.js";
-import { analyzeAnimationTemporalPure } from "../../image/temporalAnalysis.js";
+import { analyzeAnimationTemporal } from "../../image/temporalAnalysisTask.js";
 import { resolveAnimationPlayback } from "../animationSelection.js";
 import { buildDirectionalActionPlan, directionsFor, evaluateMirrorability } from "../directionalActions.js";
 import { bridgeToolError } from "./common.js";
@@ -414,6 +414,7 @@ export function registerDirectionalActionTools(server, dispatcher, state) {
         maxVerticalBobPx: z.number().int().min(0).max(64).optional(),
         walkReference: z.object({ fps: z.number().int().min(1).max(60), stridePx: z.number().int().min(0).max(64) }).optional(),
         walkContactFrameCount: z.number().int().positive().max(24).optional(),
+        pxPerFrame: z.number().int().min(0).max(256).optional().describe("Pixels the game moves the unit on each frame. Needed to judge whether planted feet slide in the E and W views"),
     }, async (args) => {
         try {
             const plan = planFromArgs(args);
@@ -431,13 +432,17 @@ export function registerDirectionalActionTools(server, dispatcher, state) {
                     return decodeBridgeCanvas(canvas);
                 }));
                 const contacts = contactsForTag(args.contacts, tag.name);
-                const temporal = analyzeAnimationTemporalPure({
+                const temporal = await analyzeAnimationTemporal({
                     width: inspection.width,
                     height: inspection.height,
                     playback,
                     frameBuffers: frames,
                     inspectionLayers: inspection.layers,
                     contactPoints: contacts.length ? contacts : undefined,
+                    // Seen from the front, the back or a corner, a planted foot has no simple sideways speed.
+                    locomotion: args.pxPerFrame !== undefined && (plan.action === "walk" || plan.action === "run") && (tag.direction === "E" || tag.direction === "W")
+                        ? { kind: "in_place", stridePx: args.pxPerFrame, facing: tag.direction === "E" ? "right" : "left" }
+                        : undefined,
                     thresholds: { checkLoopContinuity: plan.action === "walk" || plan.action === "run" || plan.action === "idle" },
                 });
                 const groundChecks = groundContactsForTag(args.groundContacts, tag.name).flatMap((groundContact) => groundContact.frameNumbers.map((frameNumber) => {

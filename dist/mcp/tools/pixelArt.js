@@ -3,6 +3,7 @@ import { MAX_PIXELS_BATCH } from "../../config.js";
 import { decodeBridgeCanvas } from "../../image/bridgeCanvas.js";
 import { analyzeImagePalette, deltaE2000, generateDitherPixels, generatePaletteRamp, lintPixelArt, parseHexColor, rgbToLab, } from "../../image/pixelArt.js";
 import { bridgeToolError, bridgeToolResult } from "./common.js";
+import { buildLintEvidence } from "../findingEvidence.js";
 import { hexColor } from "../parameters.js";
 async function fetchCanvas(dispatcher, state, params) {
     const result = await dispatcher.send("get_canvas", {
@@ -14,14 +15,17 @@ async function fetchCanvas(dispatcher, state, params) {
     return { image: decodeBridgeCanvas(result), revision: result.revision, frameNumber: result.frameNumber };
 }
 export function registerPixelArtTools(server, dispatcher, state, reviews) {
-    server.tool("lint_pixel_art", "Runs deterministic pixel-art checks for orphan pixels, one-pixel gaps, banding, possible pillow shading, symmetry drift, and tile seams. Heuristic findings include confidence and are never applied automatically.", {
+    server.tool("lint_pixel_art", "Checks one frame for stray pixels, gaps in the outline, banding, pillow shading, colors that are almost the same or outside a palette, half-transparent edges, and tile seams. Returns enlarged crops of what the warnings point at. A 'warning' deserves a look and an 'info' is only a note; nothing is changed.", {
         frameNumber: z.number().int().positive().optional(),
         layerName: z.string().optional(),
+        palette: z.array(hexColor()).min(1).max(256).optional().describe("Colors the art may use. Others are reported. Without it, colors outside a palette are not judged"),
+        asTile: z.boolean().optional().default(false).describe("The image repeats side by side, so its seams are checked"),
+        includeEvidence: z.boolean().optional().default(true).describe("Return enlarged crops of up to three problem areas"),
         maxFindings: z.number().int().min(1).max(1000).optional().default(200),
     }, async (params) => {
         try {
             const canvas = await fetchCanvas(dispatcher, state, params);
-            const report = lintPixelArt(canvas.image, params.maxFindings ?? 200);
+            const report = lintPixelArt(canvas.image, params.maxFindings ?? 200, { palette: params.palette, asTile: params.asTile });
             const sessionId = state.getSessionId();
             const waiverResult = reviews && sessionId
                 ? reviews.applyWaivers(report.findings, {
@@ -34,8 +38,9 @@ export function registerPixelArtTools(server, dispatcher, state, reviews) {
             for (const finding of waiverResult.findings) {
                 visibleSummary[finding.rule] = (visibleSummary[finding.rule] ?? 0) + 1;
             }
+            const evidence = params.includeEvidence === false ? { images: [], notes: [] } : buildLintEvidence(canvas.image, waiverResult.findings);
             return {
-                content: [{ type: "text", text: JSON.stringify({
+                content: [...evidence.images, { type: "text", text: JSON.stringify({
                             width: canvas.image.width,
                             height: canvas.image.height,
                             frameNumber: canvas.frameNumber,
@@ -44,9 +49,11 @@ export function registerPixelArtTools(server, dispatcher, state, reviews) {
                             droppedFindings: report.droppedFindings,
                             findings: waiverResult.findings,
                             summary: visibleSummary,
+                            evidence: evidence.notes,
+                            notEvaluated: report.notEvaluated,
                             suppressedCount: waiverResult.suppressed.length,
                             suppressed: waiverResult.suppressed,
-                            disclaimer: "Low- and medium-confidence findings require visual review; intentional style choices are not errors.",
+                            disclaimer: "Look at the crops before changing the art; intentional style choices are not errors. A rule under notEvaluated approved nothing.",
                         }, null, 2) }],
             };
         }

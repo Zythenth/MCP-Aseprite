@@ -4,7 +4,9 @@ import { composeFilmstrip, composeOnionSkin, compareFrames } from "../../image/a
 import { encodeRgbaToPngBase64 } from "../../image/png.js";
 import { decodeBridgeCanvas } from "../../image/bridgeCanvas.js";
 import { scaleNearestNeighbor } from "../../image/scaling.js";
-import { computeCanonicalTemporalHash, analyzeAnimationTemporalPure, MAX_ANALYSIS_FRAMES, MAX_RIGID_REGIONS, MAX_CONTACT_POINTS, } from "../../image/temporalAnalysis.js";
+import { computeCanonicalTemporalHash, MAX_ANALYSIS_FRAMES, MAX_RIGID_REGIONS, MAX_CONTACT_POINTS, } from "../../image/temporalAnalysis.js";
+import { analyzeAnimationTemporal } from "../../image/temporalAnalysisTask.js";
+import { buildTemporalEvidence } from "../findingEvidence.js";
 import { resolveAnimationPlayback, } from "../animationSelection.js";
 import { bridgeToolError, requireBridgeCapability } from "./common.js";
 const MAX_FILMSTRIP_FRAMES = 64;
@@ -233,7 +235,7 @@ export function registerAnimationInspectionTools(server, dispatcher, state, work
             return bridgeToolError(error);
         }
     });
-    server.tool("analyze_animation_temporal", "Performs deterministic automated temporal analysis of animation playback sequences (adjacent pixel diffs, center of mass shifts, area changes, palette spikes, single-pixel flicker, rigid regions, loop seam, contact points, durations, and cel jumps).", {
+    server.tool("analyze_animation_temporal", "Compares every frame of an animation with the others: size and silhouette, jumps, parts that vanish or change color for a frame or two, gaps, lost outline, blended in-betweens, stray pixels, planted feet, loop seam, timing, and marked regions or contacts. Returns the problem frames cropped between their neighbors. A 'warning' deserves a look and an 'info' is only a note. A small change in the size of one part, or of a part that others cover, can pass unnoticed.", {
         ...animationSelectionSchema(),
         rigidRegions: z.array(z.object({
             id: z.string().min(1).max(64).describe("Unique rigid region identifier"),
@@ -253,12 +255,18 @@ export function registerAnimationInspectionTools(server, dispatcher, state, work
         })).max(MAX_CONTACT_POINTS).optional().describe("Optional contact points evaluated for displacement (max 16)"),
         maxContactPointDisplacement: z.number().finite().min(0).optional().default(0).describe("Maximum allowed Euclidean displacement between consecutive contact points (default: 0)"),
         pixelDiffThreshold: z.number().int().finite().min(0).max(255).optional().default(0).describe("Per-channel delta treated as unchanged (default: 0)"),
-        maxAdjacentChangeRatio: z.number().finite().min(0).max(1).optional().default(0.85).describe("Threshold ratio for adjacent pixel difference spikes (default: 0.85)"),
-        maxCenterShift: z.number().finite().min(0).optional().describe("Visual center shift threshold in pixels (default: max(w,h) * 0.40)"),
-        maxAreaChangeRatio: z.number().finite().min(0).max(1).optional().default(0.60).describe("Relative threshold for sudden occupied area change (default: 0.60)"),
+        maxAdjacentChangeRatio: z.number().finite().min(0).max(1).optional().describe("Share of the canvas that may change between two frames (default: 0.85 of the area that the figure covers)"),
+        maxCenterShift: z.number().finite().min(0).optional().describe("Visual center shift threshold in pixels (default: 0.60 of the size of the figure)"),
+        maxAreaChangeRatio: z.number().finite().min(0).max(1).optional().describe("Relative change of occupied area that becomes a warning. Without it, changes above 0.60 are only noted"),
         maxCelPositionJump: z.number().finite().min(0).optional().describe("Displacement threshold in pixels for layer cel jumps (default: max(w,h) * 0.50)"),
         rigidTolerance: z.number().finite().min(0).max(1).optional().default(0.0).describe("Allowed ratio of mutated pixels in rigid regions (default: 0.0)"),
         checkLoopContinuity: z.boolean().optional().describe("Override loop continuity evaluation between last and first frame"),
+        locomotion: z.object({
+            kind: z.enum(["in_place", "travelling"]).describe("in_place: the figure stays in the canvas and the game moves it. travelling: the figure crosses the canvas"),
+            pxPerFrame: z.number().int().min(0).max(256).describe("Pixels the unit advances on each frame"),
+            facing: z.enum(["left", "right"]),
+        }).optional().describe("Needed to judge whether planted feet slide in a side view. Without it, foot sliding is reported as not evaluated"),
+        includeEvidence: z.boolean().optional().default(true).describe("Return up to three crops with the problem frame between its neighbors"),
     }, async (params) => {
         try {
             const inspection = await fetchAnimationInspection(dispatcher, state);
@@ -273,7 +281,7 @@ export function registerAnimationInspectionTools(server, dispatcher, state, work
             if (typeof inspection.revision === "number" && verification.revision !== inspection.revision) {
                 throw new Error("The sprite changed while temporal analysis was being performed; analyze again for coherent results.");
             }
-            const analysisResult = analyzeAnimationTemporalPure({
+            const analysisResult = await analyzeAnimationTemporal({
                 width: inspection.width,
                 height: inspection.height,
                 playback,
@@ -281,6 +289,7 @@ export function registerAnimationInspectionTools(server, dispatcher, state, work
                 inspectionLayers: inspection.layers,
                 rigidRegions: params.rigidRegions,
                 contactPoints: params.contactPoints,
+                locomotion: params.locomotion && { kind: params.locomotion.kind, stridePx: params.locomotion.pxPerFrame, facing: params.locomotion.facing },
                 thresholds: {
                     pixelDiffThreshold: params.pixelDiffThreshold,
                     maxAdjacentChangeRatio: params.maxAdjacentChangeRatio,
@@ -292,6 +301,9 @@ export function registerAnimationInspectionTools(server, dispatcher, state, work
                     checkLoopContinuity: params.checkLoopContinuity,
                 },
             });
+            const evidence = params.includeEvidence === false
+                ? { images: [], notes: [] }
+                : buildTemporalEvidence(playback.frameNumbers, frames, playback.loopsContinuously, analysisResult.findings);
             const analysisId = randomUUID();
             let workflowCheck = {
                 hasActiveWorkflow: false,
@@ -338,6 +350,7 @@ export function registerAnimationInspectionTools(server, dispatcher, state, work
             }
             return {
                 content: [
+                    ...evidence.images,
                     {
                         type: "text",
                         text: JSON.stringify({
@@ -357,6 +370,7 @@ export function registerAnimationInspectionTools(server, dispatcher, state, work
                             },
                             summary: analysisResult.summary,
                             findings: analysisResult.findings,
+                            evidence: evidence.notes,
                             metrics: analysisResult.metrics,
                             workflow: {
                                 hasActiveWorkflow: workflowCheck.hasActiveWorkflow,
