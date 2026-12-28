@@ -139,6 +139,28 @@ describe.skipIf(!hasRealEditor)("files for game engines, read back from the disk
     expect(resource("art.tres").animations).toEqual(atlas.animations.map(({ name, loop, frames }: any) => ({ name, loop, frames: frames.map((index: number) => { const { x, y, width, height } = atlas.frames[index]; return { x, y, width, height }; }) })));
   });
 
+  it("exports the whole sprite when nothing is chosen, and says what lacks a name or cannot be read", async () => {
+    await editor.lua(`
+      local sprite = Sprite(16, 8)
+      for number = 2, 5 do sprite:newEmptyFrame(number) end
+      sprite:newTag(1, 5).name = "walk"
+      local foot = sprite:newSlice(Rectangle(1, 1, 2, 2)) foot.name, foot.data = "foot", "2:1,1, 3:5,5"
+      app.sprite, app.frame = sprite, 3 return "ok"`);
+    await paintNumbers();
+    expect(await editor.ok("export_sprite_sheet", { outputPath: "whole.png" })).toMatchObject({ frameNumbers: [1, 2, 3, 4, 5] });
+    const sheet = read("whole.png");
+    expect([sheet.width, sheet.height]).toEqual([80, 8]);
+    for (let index = 0; index < 5; index++) {
+      await editor.ok("export_png", { outputPath: `whole-${index}.png`, frameNumber: index + 1 });
+      expect(differences(sheet, { x: index * 16, y: 0, width: 16, height: 8 }, read(`whole-${index}.png`), 1), `frame ${index + 1}`).toBe(0);
+    }
+    const refused = async (): Promise<string> => { const { isError, text } = await editor.call("export_engine_assets", { outputDirectory: ".", baseName: "bad" }); expect(isError).toBe(true); return text; };
+    expect(await refused()).toContain("The data of the slice 'foot' looks like positions and cannot be read");
+    await editor.lua(`app.sprite.slices[1].data = "2:1,1 3:5,5" app.sprite.tags[1].name = "" return "ok"`);
+    expect(await refused()).toContain("The tag of the frames 1 to 5 has no name");
+    expect(fs.existsSync(file("bad.engine.json"))).toBe(false);
+  });
+
   it("writes a GIF that repeats only when it should", async () => {
     await editor.lua(`
       local sprite = Sprite(8, 8)

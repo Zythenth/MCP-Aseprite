@@ -10,8 +10,10 @@ export function readPositions(text, frames) {
     let now = null;
     return Array.from({ length: frames }, (_, index) => { const next = marks.get(index + 1); return now = next === undefined ? now : next; });
 }
+/** Meant as positions and written in another way, which would otherwise be ignored without a word. */
+const ALMOST_WRITTEN = /^\d+\s*:\s*-?\d+\s*,/;
 /** Slices that mark a point of the art, such as a foot or the tip of a weapon: the ones with a pivot, or with positions written in their data. */
-export const isAnchor = ({ data, keys }) => keys.some(({ pivot }) => pivot !== null) || WRITTEN.test(data?.trim() ?? "");
+export const isAnchor = ({ data, keys }) => keys.some(({ pivot }) => pivot !== null) || WRITTEN.test(data?.trim() ?? "") || ALMOST_WRITTEN.test(data?.trim() ?? "");
 /**
  * Where an anchor is in each frame, in pixels of the canvas, or null where it is not. A person moves the slice in the
  * editor, frame by frame. A script can only place it once, so an agent writes the other frames in the data of the slice,
@@ -19,6 +21,9 @@ export const isAnchor = ({ data, keys }) => keys.some(({ pivot }) => pivot !== n
  */
 export function anchorPositions(slice, frames) {
     const text = slice.data?.trim() ?? "", written = WRITTEN.test(text);
+    if (!written && /^\d+\s*:/.test(text)) {
+        throw new Error(`The data of the slice '${slice.name}' looks like positions and cannot be read: ${JSON.stringify(text.slice(0, 80))}. Write each one as frame:x,y, with one space between them, as in "1:12,20 5:13,20".`);
+    }
     if (written && slice.keys.length > 1) {
         throw new Error(`The slice '${slice.name}' has positions in its data and others set by hand in the editor. Clear one of them, so that it is clear which ones count.`);
     }

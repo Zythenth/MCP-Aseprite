@@ -6,7 +6,7 @@ import { atlasProblems, buildAtlas, writeAtlas } from "../../export/atlas.js";
 import { layOutSheet } from "../../export/sheetLayout.js";
 import { decodePngBufferSync } from "../../image/png.js";
 import { getAllowedRoots, resolveProjectRoot, validateDirectoryPath, validateExportPngPath, validateSaveAsPath } from "../../security/fileAccess.js";
-import { resolveAnimationPlayback } from "../animationSelection.js";
+import { requireTagNames, resolveAnimationPlayback } from "../animationSelection.js";
 import { checkAgainstProfile, describeDeviation } from "../../project-profile/check.js";
 import { loadProfile, readTagName } from "../../project-profile/profile.js";
 import { readAnchors } from "../projectProfile.js";
@@ -58,6 +58,7 @@ export function registerEngineExportTools(server, dispatcher, state, approvals) 
             const inspection = await dispatcher.send("inspect_animation", {}, 10_000);
             if (!inspection.frames.length)
                 throw new Error("The active sprite has no frames.");
+            requireTagNames(inspection.tags);
             for (const event of args.events) {
                 if (!inspection.frames.some((frame) => frame.frameNumber === event.frameNumber))
                     throw new Error(`Event '${event.name}' targets missing frame ${event.frameNumber}.`);

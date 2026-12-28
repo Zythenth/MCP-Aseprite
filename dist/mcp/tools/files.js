@@ -351,7 +351,7 @@ export function registerFileTools(server, dispatcher, stateTracker, workflowStat
         }
     });
     // 7. export_sprite_sheet
-    server.tool("export_sprite_sheet", "Exports a tag or explicit frame range as a horizontal, vertical, or grid PNG sheet, optionally compositing only selected non-group layers.", {
+    server.tool("export_sprite_sheet", "Exports a tag, a frame range or, without either, the whole sprite as a horizontal, vertical, or grid PNG sheet, optionally compositing only selected non-group layers.", {
         outputPath: z.string().describe("Target .png file path (relative or absolute)"),
         fromFrame: z.number().int().positive().optional(),
         toFrame: z.number().int().positive().optional(),
@@ -376,6 +376,10 @@ export function registerFileTools(server, dispatcher, stateTracker, workflowStat
             }
             const canonicalPath = validateExportPngPath(params.outputPath, params.overwrite ?? false, undefined, true);
             const { outputPath: _, overwrite = false, ...options } = params;
+            if (!tagName && options.fromFrame === undefined) {
+                const { frames } = await dispatcher.send("inspect_animation", {}, 10_000);
+                Object.assign(options, { fromFrame: 1, toFrame: frames.length });
+            }
             const [result] = await exportFromEditor(dispatcher, [{ command: "export_sprite_sheet", params: options, target: { path: canonicalPath, overwrite }, timeoutMs: 60_000 }]);
             return { content: [{ type: "text", text: JSON.stringify({ ...result, ...DRAFT }, null, 2) }] };
         }

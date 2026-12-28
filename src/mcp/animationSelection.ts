@@ -73,6 +73,12 @@ export interface AnimationPlayback {
   variableTiming: boolean;
 }
 
+/** A tag without a name plays in the editor and cannot be asked for anywhere else. */
+export function requireTagNames(tags: ReadonlyArray<{ name: string; from: number; to: number }>): void {
+  const unnamed = tags.find(({ name }) => !name.trim());
+  if (unnamed) throw new Error(`The tag of the frames ${unnamed.from} to ${unnamed.to} has no name. Give it one in Aseprite, or with update_tag.`);
+}
+
 export function buildPlaybackFrameNumbers(
   fromFrame: number,
   toFrame: number,

@@ -11,6 +11,10 @@ it("follows an anchor frame by frame, set by hand or written by an agent", () =>
   expect(anchorPositions(slice([key(1, 4, 8)], " 2:12,20  4:-1,20 "), 5)).toEqual([null, { x: 12, y: 20 }, { x: 12, y: 20 }, { x: -1, y: 20 }, { x: -1, y: 20 }]);
   expect(() => anchorPositions(slice([key(1, 4, 8), key(2, 4, 8)], "1:12,20"), 5)).toThrow(/Clear one of them/);
   expect(() => anchorPositions(slice([key(1, 4, 8)], "6:12,20"), 5)).toThrow(/frame 6/);
+  for (const text of ["2:1,1, 3:5,5", "1: 2,3", "1:2,3;4:5,6"]) {
+    expect(isAnchor(slice([key(1, 4, 8)], text)), text).toBe(true);
+    expect(() => anchorPositions(slice([key(1, 4, 8)], text), 5), text).toThrow(/cannot be read/);
+  }
   expect([isAnchor(slice([key(1, 4, 8)])), isAnchor(slice([key(1, 4, 8)], "tile 1:2")), isAnchor(slice([key(1, 4, 8, 1, { x: 0, y: 0 })])), isAnchor(slice([key(1, 4, 8)], "1:2,3"))]).toEqual([false, false, true, true]);
 });
 

@@ -6,7 +6,7 @@ import { lintPixelArt } from "../image/pixelLint.js";
 import { SpriteMap } from "../image/spriteMap.js";
 import { MAX_ANALYSIS_FRAMES } from "../image/temporalAnalysis.js";
 import { analyzeAnimationTemporal } from "../image/temporalAnalysisTask.js";
-import { resolveAnimationPlayback } from "../mcp/animationSelection.js";
+import { requireTagNames, resolveAnimationPlayback } from "../mcp/animationSelection.js";
 import { readAnchors } from "../mcp/projectProfile.js";
 import { writeFilesSafely } from "../security/safeWrite.js";
 import { LibraryError } from "./libraryConfig.js";
@@ -19,6 +19,7 @@ const MAX_CAPTURE_PIXELS = 67_108_864;
 export async function captureActiveSprite(dispatcher, folder) {
     const inspection = await dispatcher.send("inspect_animation", {}, 10_000);
     const { width, height, revision } = inspection;
+    requireTagNames(inspection.tags);
     if (width * height * inspection.frames.length > MAX_CAPTURE_PIXELS)
         throw new LibraryError("TOO_LARGE", `The library takes up to ${MAX_CAPTURE_PIXELS.toLocaleString("en")} pixels in all frames together.`);
     const changed = () => { throw new LibraryError("CHANGED_MEANWHILE", "The sprite changed while it was being copied. Nothing was submitted; try again."); };
