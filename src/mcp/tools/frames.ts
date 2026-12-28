@@ -4,7 +4,7 @@ import { z } from "zod";
 import { CommandDispatcher } from "../../bridge/dispatcher.js";
 import { BridgeState } from "../../bridge/state.js";
 import { bridgeToolError, bridgeToolResult, confirmationError, requireBridgeCapability } from "./common.js";
-import { hexColor } from "../parameters.js";
+import { frameDuration, hexColor } from "../parameters.js";
 
 export function registerFrameTools(
   server: McpServer,
@@ -49,7 +49,7 @@ export function registerFrameTools(
     "Creates a new blank animation frame after the specified frame or at the end.",
     {
       afterFrame: z.number().int().positive().optional().describe("Insert after this frame number (defaults to end)"),
-      duration: z.number().int().positive().optional().default(100).describe("Frame duration in ms (default 100)"),
+      duration: frameDuration().optional().default(100),
       returnPreview: z.boolean().optional().default(false),
     },
     async (params) => {
@@ -106,7 +106,7 @@ export function registerFrameTools(
     "Sets duration for a frame in milliseconds.",
     {
       frameNumber: z.number().int().positive().describe("Target frame number"),
-      durationMs: z.number().int().positive().describe("Duration in milliseconds"),
+      durationMs: frameDuration(),
       returnPreview: z.boolean().optional().default(false),
     },
     async (params) => {
@@ -179,11 +179,11 @@ export function registerFrameTools(
     {
       durations: z.array(z.object({
         frameNumber: z.number().int().positive(),
-        durationMs: z.number().int().min(1).max(60000),
+        durationMs: frameDuration(),
       })).min(1).max(256).optional().describe("Mode A: Explicit list of frame numbers and durations (1-256 items)."),
       fromFrame: z.number().int().positive().optional().describe("Mode B: Start frame number (inclusive) of the range."),
       toFrame: z.number().int().positive().optional().describe("Mode B: End frame number (inclusive) of the range."),
-      durationMs: z.number().int().min(1).max(60000).optional().describe("Mode B: Duration in milliseconds for all frames in the range."),
+      durationMs: frameDuration("Mode B: Duration in milliseconds for all frames in the range.").optional(),
       returnPreview: z.boolean().optional().default(false),
     },
     async (params) => {

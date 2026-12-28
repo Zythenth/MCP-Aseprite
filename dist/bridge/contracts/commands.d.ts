@@ -25,6 +25,8 @@ export interface CommandContract {
     readonly params: FieldMap;
     readonly result: FieldMap;
 }
+/** The longest that a frame can last, in milliseconds. */
+export declare const MAX_FRAME_DURATION_MS = 65535;
 export declare const COMMAND_CONTRACTS: {
     aseprite_status: CommandContract;
     get_sprite_info: CommandContract;

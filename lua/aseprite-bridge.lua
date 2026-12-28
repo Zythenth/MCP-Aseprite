@@ -179,8 +179,13 @@ local JSON_NULL = {}
 local JSON_LIST = {}
 local function listOf(items) return setmetatable(items or {}, JSON_LIST) end
 
+-- The longest that a frame can last: the editor keeps the time in 16 bits, and cuts more than this without a word.
+local MAX_DURATION_MS = 65535
 -- The editor cuts fractions of a millisecond, so 1001 / 1000 would be stored as 1000.
-local function durationSeconds(milliseconds) return (milliseconds + 0.25) / 1000 end
+local function durationSeconds(milliseconds)
+  if milliseconds < 1 or milliseconds > MAX_DURATION_MS then error("A frame lasts between 1 and " .. MAX_DURATION_MS .. " milliseconds.", 0) end
+  return (milliseconds + 0.25) / 1000
+end
 
 local function frameDurationMs(frame)
   return math.floor((frame.duration or 0.1) * 1000 + 0.5)
@@ -1413,11 +1418,17 @@ local function executeMcpMutation(fn, label)
   local nested = state.isExecutingMcp
   state.isExecutingMcp = true
   local done, result = false, nil
+  local shown = { sprite = app.sprite, layer = app.layer, frame = app.frame and app.frame.frameNumber }
   local committed, commitError = pcall(app.transaction, "MCP: " .. (label or state.runningCommand), function()
     done, result = pcall(fn)
     if not done then error("undo what was done so far") end
   end)
   state.isExecutingMcp = nested
+  -- What was undone leaves the user on another layer or frame.
+  if not committed and shown.sprite and app.sprite == shown.sprite then
+    pcall(function() if app.layer ~= shown.layer then app.layer = shown.layer end end)
+    pcall(function() if app.frame.frameNumber ~= shown.frame then app.frame = shown.sprite.frames[shown.frame] end end)
+  end
   if not committed and result == nil then error(commitError, 0) end
   if not done then error(result, 0) end
   if not committed then error(commitError, 0) end
@@ -1677,7 +1688,7 @@ end
 -- Command Contract
 -- ------------------------------------------------------------------------------
 -- BEGIN GENERATED CONTRACT (npm run generate:contract; do not edit by hand)
-local BRIDGE_VERSION, BRIDGE_BUILD = "0.1.0", "7a4362f65033"
+local BRIDGE_VERSION, BRIDGE_BUILD = "0.1.0", "4b46cc753990"
 local COMMAND_CONTRACT = {
   aseprite_status = { access = "read", readOnly = true, params = { } },
   get_sprite_info = { access = "read", readOnly = true, params = { } },
@@ -2453,8 +2464,8 @@ handlers.batch_animation_edits = function(params)
         error("Invalid frameNumber at op " .. idx .. ".")
       end
       if type(op.durationMs) ~= "number" or math.floor(op.durationMs) ~= op.durationMs
-         or op.durationMs < 1 or op.durationMs > 60000 then
-        error("durationMs must be an integer between 1 and 60000 at op " .. idx .. ".")
+         or op.durationMs < 1 or op.durationMs > MAX_DURATION_MS then
+        error("durationMs must be an integer between 1 and " .. MAX_DURATION_MS .. " at op " .. idx .. ".")
       end
       local frame = spr.frames[op.frameNumber]
       local fn = frame.frameNumber
@@ -4546,7 +4557,7 @@ handlers.set_frame_duration = function(params)
     return nothingChanged(params, { frameNumber = f.frameNumber, durationMs = params.durationMs }, rectToTable(spr.bounds), f.frameNumber)
   end
   executeMcpMutation(function() f.duration = durationSeconds(params.durationMs) end)
-  return finishMutation(params, { frameNumber = f.frameNumber, durationMs = params.durationMs }, "frames", rectToTable(spr.bounds), f.frameNumber, false)
+  return finishMutation(params, { frameNumber = f.frameNumber, durationMs = frameDurationMs(f) }, "frames", rectToTable(spr.bounds), f.frameNumber, false)
 end
 
 -- There the art changes frames, and the cels stay.
@@ -4586,6 +4597,12 @@ handlers.move_frame = function(params)
       moved = false,
     }
   end
+
+  -- The user goes on looking at the same art, wherever it goes.
+  local shown = app.frame.frameNumber
+  if shown == fromFrame then shown = toFrame
+  elseif shown > fromFrame and shown <= toFrame then shown = shown - 1
+  elseif shown < fromFrame and shown >= toFrame then shown = shown + 1 end
 
   executeMcpMutation(function()
     local totalFrames = #spr.frames
@@ -4654,13 +4671,31 @@ handlers.move_frame = function(params)
       spr.frames[toFrame].duration = originalDurations[fromFrame]
     end
 
+    app.frame = spr.frames[shown]
     app.refresh()
   end)
 
+  -- As in the editor, a tag stays where it is, and the frames pass through it.
+  local changedTags, warnings = listOf(), listOf()
+  local step = fromFrame < toFrame and 1 or -1
+  for _, tag in ipairs(spr.tags) do
+    local first, last = tag.fromFrame.frameNumber, tag.toFrame.frameNumber
+    local function inside(number) return number >= first and number <= last end
+    if inside(fromFrame) ~= inside(toFrame) or (not inside(fromFrame) and math.min(fromFrame, toFrame) < first and math.max(fromFrame, toFrame) > last) then
+      -- The one that went through the edge that the move crossed.
+      local entered = inside(toFrame) and toFrame or (step == 1 and last or first)
+      local left = inside(fromFrame) and toFrame or (step == 1 and first - 1 or last + 1)
+      table.insert(changedTags, { name = tag.name, fromFrame = first, toFrame = last, entered = entered, left = left })
+      table.insert(warnings, "Tag '" .. tag.name .. "' is still on frames " .. first .. " to " .. last .. ", and has other art now: frame " .. entered .. " came in, and frame " .. left
+        .. " went out. Use update_tag if the tag should follow the art.")
+    end
+  end
   return finishMutation(params, {
     fromFrame = fromFrame,
     toFrame = toFrame,
     moved = true,
+    changedTags = changedTags,
+    warnings = #warnings > 0 and warnings or nil,
     totalFrames = #spr.frames
   }, "frames", rectToTable(spr.bounds), toFrame, true)
 end
@@ -4701,8 +4736,8 @@ handlers.set_frame_durations = function(params)
     if (toFrame - fromFrame + 1) > 256 then
       error("Range exceeds maximum of 256 frames.")
     end
-    if type(durationMs) ~= "number" or math.floor(durationMs) ~= durationMs or durationMs < 1 or durationMs > 60000 then
-      error("durationMs must be an integer between 1 and 60000.")
+    if type(durationMs) ~= "number" or math.floor(durationMs) ~= durationMs or durationMs < 1 or durationMs > MAX_DURATION_MS then
+      error("durationMs must be an integer between 1 and " .. MAX_DURATION_MS .. ".")
     end
 
     for fn = fromFrame, toFrame do
@@ -4726,8 +4761,8 @@ handlers.set_frame_durations = function(params)
       error('Duplicate frameNumber: '..tostring(fn))
     end
     seenFrames[fn] = true
-    if type(dur) ~= "number" or math.floor(dur) ~= dur or dur < 1 or dur > 60000 then
-      error("durationMs must be an integer between 1 and 60000.")
+    if type(dur) ~= "number" or math.floor(dur) ~= dur or dur < 1 or dur > MAX_DURATION_MS then
+      error("durationMs must be an integer between 1 and " .. MAX_DURATION_MS .. ".")
     end
   end
 

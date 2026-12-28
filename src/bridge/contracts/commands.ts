@@ -41,15 +41,17 @@ const command = (access: CommandAccess, params: FieldMap, result: FieldMap): Com
 
 const layer = { layerName: "string", layerIndex: "int" } as const;
 const frame = { frameNumber: "int" } as const;
+/** The longest that a frame can last, in milliseconds. */
+export const MAX_FRAME_DURATION_MS = 65_535;
 const preview = { returnPreview: "bool" } as const;
 const target = { ...layer, ...frame, ...preview } as const;
-/** With `intervalMs`, the pixels appear one after the other in the editor, and the answer comes in the end. */
 /**
  * What painting in steps needs, unless the user turned it off in Aseprite: the authorization that came with the last
  * picture, and what the change is for. `intervention` has its number, and comes with a picture of the result.
  */
 const permit = { authorization: "string", intention: "string", pass: "string" } as const;
 const why = { intention: "string" } as const;
+/** With `intervalMs`, the pixels appear one after the other in the editor, and the answer comes in the end. */
 const brush = { ...target, ...permit, intervalMs: "int" } as const;
 
 /** Present when the color mode of the sprite could not hold a color as asked: [{ requested, used, index }]. */
@@ -245,6 +247,8 @@ export const COMMAND_CONTRACTS = {
   }),
   move_frame: command("structure", { fromFrame: "int!", toFrame: "int!", ...preview }, {
     success: "bool!", changed: "bool!", moved: "bool!", fromFrame: "int!", toFrame: "int!", totalFrames: "int", bounds: "rect", preview: "object",
+    // The tags that have other frames now: they stay where they are. { name, fromFrame, toFrame, entered, left }.
+    changedTags: "array", warnings: "array",
   }),
   list_tags: command("read", {}, { tags: "array!" }),
   create_tag: command("structure", {

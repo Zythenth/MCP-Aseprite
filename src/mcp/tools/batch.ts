@@ -9,7 +9,7 @@ import {
   MAX_ANIMATION_BATCH_PAYLOAD_BYTES,
 } from "../../config.js";
 import { bridgeToolError, bridgeToolResult, requireBridgeCapability } from "./common.js";
-import { hexColor, layerName, layerIndex } from "../parameters.js";
+import { frameDuration, hexColor, layerName, layerIndex } from "../parameters.js";
 
 const layerSelector = () => ({
   layerName: layerName().optional(),
@@ -60,7 +60,7 @@ export const batchOperationSchema = z.discriminatedUnion("op", [
   z.object({
     op: z.literal("set_frame_duration"),
     frameNumber: z.number().int().positive().describe("Target frame number (1-indexed)"),
-    durationMs: z.number().int().min(1).max(60000).describe("Duration in milliseconds (1..60000)"),
+    durationMs: frameDuration(),
   }),
 ]);
 

@@ -263,6 +263,17 @@ export const SCENARIOS: Scenario[] = [
     ],
   },
   {
+    name: "a frame that goes through tags, and how long a frame lasts",
+    steps: [
+      canvas(), ...[1, 2, 3, 4, 5].flatMap((x) => [s("create_frame", { duration: x * 10 }), s("set_pixel", { frameNumber: x + 1, x, y: 0, color: RED })]),
+      s("create_tag", { name: "walk", fromFrame: 1, toFrame: 2 }), s("create_tag", { name: "run", fromFrame: 3, toFrame: 5 }),
+      ...[[1, 4], [4, 1], [1, 6], [6, 1], [3, 5], [6, 2], [4, 6], [2, 1]].flatMap(([fromFrame, toFrame], index) => [s("select_frame", { frameNumber: 1 + (index * 2) % 6 }), s("move_frame", { fromFrame, toFrame }), s("list_tags"), s("list_frames"), s("inspect_animation")]),
+      ...[1001, 1003, 2999, 65_535, 65_536, 100_000_000, 0].map((durationMs) => s("set_frame_duration", { frameNumber: 1, durationMs })), s("list_frames"),
+      s("create_frame", { duration: 65_536 }), s("set_frame_durations", { fromFrame: 1, toFrame: 2, durationMs: 65_535 }), s("set_frame_durations", { fromFrame: 1, toFrame: 2, durationMs: 65_536 }),
+      s("batch_animation_edits", { operations: [{ op: "set_frame_duration", frameNumber: 2, durationMs: 65_536 }] }), s("list_frames"),
+    ],
+  },
+  {
     name: "frames and tags",
     steps: [
       canvas(), s("set_pixel", { x: 0, y: 0, color: RED }), s("create_frame", { duration: 120 }), s("aseprite_status", {}, ["filename"]), s("duplicate_frame", { frameNumber: 1 }), s("aseprite_status", {}, ["filename"]), s("list_frames"),

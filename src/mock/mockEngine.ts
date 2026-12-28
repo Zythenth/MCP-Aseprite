@@ -1,7 +1,7 @@
 // src/mock/mockEngine.ts
 import fs from "node:fs";
 import { PNG } from "pngjs";
-import { canBeStep, contractOf, needsDocument } from "../bridge/contracts/commands.js";
+import { MAX_FRAME_DURATION_MS, canBeStep, contractOf, needsDocument } from "../bridge/contracts/commands.js";
 import { createHash, randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import type { AsepriteStatusResult, BridgeDocumentRef } from "../bridge/protocol.js";
@@ -368,6 +368,11 @@ export class MockAsepriteEngine {
     }
     if (used !== requested && a > 0) this.approximatedColors.set(requested, { requested: rgbaToHex(requested), used: rgbaToHex(used), ...(index === undefined ? {} : { index }) });
     return used;
+  }
+
+  private frameSeconds(milliseconds: number): number {
+    if (milliseconds < 1 || milliseconds > MAX_FRAME_DURATION_MS) throw new Error(`A frame lasts between 1 and ${MAX_FRAME_DURATION_MS} milliseconds.`);
+    return milliseconds / 1000;
   }
 
   /** The points that would really change: the last color asked for each one, inside the canvas. */
@@ -1408,8 +1413,8 @@ export class MockAsepriteEngine {
             if (typeof op.frameNumber !== "number" || !Number.isInteger(op.frameNumber) || op.frameNumber < 1 || op.frameNumber > this.frames.length) {
               throw new Error(`Invalid frameNumber at op ${idx}.`);
             }
-            if (typeof op.durationMs !== "number" || !Number.isInteger(op.durationMs) || op.durationMs < 1 || op.durationMs > 60000) {
-              throw new Error(`durationMs must be an integer between 1 and 60000 at op ${idx}.`);
+            if (typeof op.durationMs !== "number" || !Number.isInteger(op.durationMs) || op.durationMs < 1 || op.durationMs > MAX_FRAME_DURATION_MS) {
+              throw new Error(`durationMs must be an integer between 1 and ${MAX_FRAME_DURATION_MS} at op ${idx}.`);
             }
             const frame = this.frames.find((f) => f.frameNumber === op.frameNumber)!;
             const fn = frame.frameNumber;
@@ -2796,7 +2801,7 @@ export class MockAsepriteEngine {
         if (params.copyFrom !== undefined) this.resolveTargetFrame(params.copyFrom);
         const targetPos = params.afterFrame ? params.afterFrame + 1 : this.frames.length + 1;
         const durMs = params.duration ?? 100;
-        const dur = durMs / 1000;
+        const dur = this.frameSeconds(durMs);
         const newFrame: MockFrame = { frameNumber: targetPos, duration: dur };
 
         if (targetPos <= this.frames.length) {
@@ -2868,7 +2873,7 @@ export class MockAsepriteEngine {
         const f = this.frames.find((fr) => fr.frameNumber === params.frameNumber);
         if (!f) throw new Error(`Frame ${params.frameNumber} not found.`);
         if (f.duration === params.durationMs / 1000) return this.nothingChanged(params, { frameNumber: f.frameNumber, durationMs: params.durationMs }, undefined, f.frameNumber);
-        f.duration = params.durationMs / 1000;
+        f.duration = this.frameSeconds(params.durationMs);
         return this.finishMutation(params, { frameNumber: f.frameNumber, durationMs: params.durationMs }, { x: 0, y: 0, width: this.width, height: this.height }, "frames", f.frameNumber);
       }
 
@@ -2905,6 +2910,12 @@ export class MockAsepriteEngine {
           }
         };
 
+        const changedTags = this.tags.flatMap((tag) => {
+          const inside = (frame: number) => frame >= tag.from && frame <= tag.to;
+          const before = Array.from({ length: this.frames.length }, (_, index) => index + 1);
+          const entered = before.find((frame) => !inside(frame) && inside(remap(frame))), left = before.find((frame) => inside(frame) && !inside(remap(frame)));
+          return entered === undefined || left === undefined ? [] : [{ name: tag.name, fromFrame: tag.from, toFrame: tag.to, entered: remap(entered), left: remap(left) }];
+        });
         const newCels = new Map<string, MockCel>();
         for (const [key, cel] of this.cels.entries()) {
           const [lStr, fStr] = key.split(":");
@@ -2916,12 +2927,14 @@ export class MockAsepriteEngine {
         }
         this.cels = newCels;
 
-        this.activeFrameNumber = toFrame;
+        this.activeFrameNumber = remap(this.activeFrameNumber);
 
         return this.finishMutation(params, {
           fromFrame,
           toFrame,
           moved: true,
+          changedTags,
+          warnings: changedTags.length > 0 ? changedTags.map((tag) => `Tag '${tag.name}' is still on frames ${tag.fromFrame} to ${tag.toFrame}, and has other art now: frame ${tag.entered} came in, and frame ${tag.left} went out. Use update_tag if the tag should follow the art.`) : undefined,
           totalFrames: this.frames.length,
         }, { x: 0, y: 0, width: this.width, height: this.height }, "frames", toFrame, true);
       }
@@ -2956,8 +2969,8 @@ export class MockAsepriteEngine {
           if ((toFrame - fromFrame + 1) > 256) {
             throw new Error("Range exceeds maximum of 256 frames.");
           }
-          if (typeof durationMs !== "number" || !Number.isInteger(durationMs) || durationMs < 1 || durationMs > 60000) {
-            throw new Error("durationMs must be an integer between 1 and 60000.");
+          if (typeof durationMs !== "number" || !Number.isInteger(durationMs) || durationMs < 1 || durationMs > MAX_FRAME_DURATION_MS) {
+            throw new Error(`durationMs must be an integer between 1 and ${MAX_FRAME_DURATION_MS}.`);
           }
           normalizedDurations = [];
           for (let fn = fromFrame; fn <= toFrame; fn++) {
@@ -2981,8 +2994,8 @@ export class MockAsepriteEngine {
             throw new Error(`Duplicate frameNumber: ${fn}`);
           }
           seenFrames.add(fn);
-          if (typeof dur !== "number" || !Number.isInteger(dur) || dur < 1 || dur > 60000) {
-            throw new Error("durationMs must be an integer between 1 and 60000.");
+          if (typeof dur !== "number" || !Number.isInteger(dur) || dur < 1 || dur > MAX_FRAME_DURATION_MS) {
+            throw new Error(`durationMs must be an integer between 1 and ${MAX_FRAME_DURATION_MS}.`);
           }
         }
 

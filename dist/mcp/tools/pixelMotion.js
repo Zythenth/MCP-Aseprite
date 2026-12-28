@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { layerName, layerIndex } from "../parameters.js";
+import { frameDuration, layerName, layerIndex } from "../parameters.js";
 import { buildClusterTween, buildSmearFrame } from "../../image/pixelMotion.js";
 import { changedPixels, runTogether } from "./common.js";
 import { proposalOr } from "./proposal.js";
@@ -50,7 +50,7 @@ export function registerPixelMotionTools(server, dispatcher, state) {
         fromFrame: z.number().int().positive(),
         toFrame: z.number().int().positive(),
         inBetweenFrames: z.number().int().min(1).max(MAX_GENERATED_FRAMES),
-        durationMs: z.number().int().min(1).max(60_000).optional().default(100),
+        durationMs: frameDuration().optional().default(100),
         easing: z.enum(["linear", "ease_in_out"]).optional().default("ease_in_out"),
         ...layerSchema,
     }, async (params) => {
@@ -89,7 +89,7 @@ export function registerPixelMotionTools(server, dispatcher, state) {
         fromFrame: z.number().int().positive(),
         toFrame: z.number().int().positive(),
         stretch: z.number().int().min(1).max(32).optional().default(6),
-        durationMs: z.number().int().min(1).max(60_000).optional().default(50),
+        durationMs: frameDuration().optional().default(50),
         ...layerSchema,
     }, async (params) => {
         const proposed = [];
