@@ -315,6 +315,13 @@ No Windows via PowerShell:
 
 O conjunto completo contém **138 ferramentas únicas**. Para reduzir o contexto enviado ao modelo, exponha somente os toolsets necessários.
 
+### Convenções dos parâmetros
+
+- Toda ferramenta recusa parâmetros que não conhece e indica o nome mais próximo.
+- Cada conceito tem um nome só: `layerName`, `frameNumber`, `tagName` e `pixels`. Os nomes antigos (`name` ou `layer` para a camada, `frameIndex`, `frame`, `tag` e `points`) ainda são aceitos, com um aviso em `warnings`.
+- Cores são sempre `#RGB`, `#RGBA`, `#RRGGBB` ou `#RRGGBBAA`.
+- Em sprites indexados e em tons de cinza, uma cor que o sprite não pode guardar vira a mais próxima, e a resposta traz a troca em `approximatedColors`. Um sprite indexado novo começa com o índice 0 transparente e 32 cores.
+
 ### Inspeção Visual e Leitura
 - `aseprite_status`: Estado da conexão, arquivo ativo, tamanho do canvas, camada e frame selecionados e revisão atual.
 - `get_sprite_info`: Estrutura hierárquica de camadas, frames, opacidades e blend modes.

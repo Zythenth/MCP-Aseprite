@@ -23,7 +23,7 @@ function textResult(value) {
     return { content: [{ type: "text", text: JSON.stringify(value, null, 2) }] };
 }
 async function captureCanvas(dispatcher, state, frameNumber, layerName) {
-    const result = await dispatcher.send("get_canvas", { frameIndex: frameNumber, layerName }, 10_000);
+    const result = await dispatcher.send("get_canvas", { frameNumber: frameNumber, layerName }, 10_000);
     if (typeof result.revision === "number")
         state.setRevision(result.revision);
     return {

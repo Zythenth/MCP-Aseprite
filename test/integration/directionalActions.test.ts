@@ -74,7 +74,7 @@ describe("directional action MCP tools", () => {
     await client.callTool({ name: "create_tag", arguments: { name: "east", fromFrame: 1, toFrame: 1 } });
     const mirrored: any = await client.callTool({ name: "mirror_directional_animation", arguments: { sourceTagName: "east", targetTagName: "west", confirm: true } });
     expect(text(mirrored).success).toBe(true);
-    const grid: any = await client.callTool({ name: "get_pixel_grid", arguments: { frameIndex: text(mirrored).targetFrames[0], format: "hex" } });
+    const grid: any = await client.callTool({ name: "get_pixel_grid", arguments: { frameNumber: text(mirrored).targetFrames[0], format: "hex" } });
     expect(text(grid).grid[0][text(grid).width - 1]).toBe("#FF0000FF");
   });
 
@@ -99,9 +99,9 @@ describe("directional action MCP tools", () => {
     expect(result.generatedTags).toHaveLength(4);
     expect(result.generatedInBetweens).toHaveLength(4);
     const north = result.generatedTags[0];
-    const first: any = await client.callTool({ name: "get_pixel_grid", arguments: { frameIndex: north.fromFrame, format: "hex" } });
-    const middle: any = await client.callTool({ name: "get_pixel_grid", arguments: { frameIndex: north.fromFrame + 1, format: "hex" } });
-    const last: any = await client.callTool({ name: "get_pixel_grid", arguments: { frameIndex: north.toFrame, format: "hex" } });
+    const first: any = await client.callTool({ name: "get_pixel_grid", arguments: { frameNumber: north.fromFrame, format: "hex" } });
+    const middle: any = await client.callTool({ name: "get_pixel_grid", arguments: { frameNumber: north.fromFrame + 1, format: "hex" } });
+    const last: any = await client.callTool({ name: "get_pixel_grid", arguments: { frameNumber: north.toFrame, format: "hex" } });
     expect(text(first).grid[1][1]).toBe("#FF0000FF");
     expect(text(middle).grid[1][2]).toBe("#FF0000FF");
     expect(text(last).grid[1][3]).toBe("#FF0000FF");
@@ -156,11 +156,11 @@ describe("directional action MCP tools", () => {
     expect(mirrored.targetFrames).toHaveLength(4);
     expect(mirrored.sourceTagAfter).toEqual({ fromFrame: 1, toFrame: 4 });
     for (const [index, frameNumber] of mirrored.sourceFrames.entries()) {
-      const grid: any = await client.callTool({ name: "get_pixel_grid", arguments: { frameIndex: frameNumber, format: "hex" } });
+      const grid: any = await client.callTool({ name: "get_pixel_grid", arguments: { frameNumber: frameNumber, format: "hex" } });
       expect(text(grid).grid[0][0]).toBe(colors[index]);
     }
     for (const [index, frameNumber] of mirrored.targetFrames.entries()) {
-      const grid: any = await client.callTool({ name: "get_pixel_grid", arguments: { frameIndex: frameNumber, format: "hex" } });
+      const grid: any = await client.callTool({ name: "get_pixel_grid", arguments: { frameNumber: frameNumber, format: "hex" } });
       expect(text(grid).grid[0][text(grid).width - 1]).toBe(colors[index]);
     }
   });

@@ -318,7 +318,7 @@ export function registerDirectionalActionTools(server: McpServer, dispatcher: Co
           const frames = suppliedKeyPoses.get(direction)!;
           const grids = await Promise.all(frames.map(async (frameNumber) => {
             const pairs = await Promise.all(layerNames.map(async (layerName) => {
-              const result = await dispatcher.send("get_pixel_grid", { frameIndex: frameNumber, layerName, format: "hex" }, 10_000);
+              const result = await dispatcher.send("get_pixel_grid", { frameNumber: frameNumber, layerName, format: "hex" }, 10_000);
               return [layerName, validatePixelGrid(result, before.width, before.height, layerName)] as const;
             }));
             return new Map<string, PixelGrid>(pairs);
@@ -448,7 +448,7 @@ export function registerDirectionalActionTools(server: McpServer, dispatcher: Co
         for (const tag of plan.tags) {
           const playback = resolveAnimationPlayback(inspection, { tagName: tag.name });
           const frames = await Promise.all(playback.frameNumbers.map(async (frameNumber) => {
-            const canvas = await dispatcher.send<any>("get_canvas", { frameIndex: frameNumber }, 10_000);
+            const canvas = await dispatcher.send<any>("get_canvas", { frameNumber: frameNumber }, 10_000);
             if (typeof canvas.revision === "number") state.setRevision(canvas.revision);
             return decodeBridgeCanvas(canvas);
           }));
@@ -580,7 +580,7 @@ export function registerDirectionalActionTools(server: McpServer, dispatcher: Co
         const sourcePixels = await Promise.all(sourceFrames.map(async (sourceFrame) => ({
           frameNumber: sourceFrame.frameNumber,
           layers: await Promise.all(layerNames.map(async (layerName) => {
-            const gridResult = await dispatcher.send<{ width?: unknown; height?: unknown; grid?: unknown }>("get_pixel_grid", { frameIndex: sourceFrame.frameNumber, layerName, format: "hex" }, 10_000);
+            const gridResult = await dispatcher.send<{ width?: unknown; height?: unknown; grid?: unknown }>("get_pixel_grid", { frameNumber: sourceFrame.frameNumber, layerName, format: "hex" }, 10_000);
             if (gridResult.width !== before.width || gridResult.height !== before.height || !Array.isArray(gridResult.grid)) {
               throw new Error(`Aseprite returned an invalid canvas-sized pixel grid for layer '${layerName}'.`);
             }

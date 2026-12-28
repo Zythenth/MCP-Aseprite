@@ -8,6 +8,7 @@ import { bridgePreviewPngBase64 } from "../../image/bridgeCanvas.js";
 import { scaleNearestNeighbor } from "../../image/scaling.js";
 import { MAX_PIXELS_BATCH } from "../../config.js";
 import { bridgeToolError, bridgeToolResult } from "./common.js";
+import { hexColor } from "../parameters.js";
 
 export function registerEditingTools(
   server: McpServer,
@@ -23,7 +24,7 @@ export function registerEditingTools(
         z.object({
           x: z.number().int().describe("X coordinate in canvas space (0-indexed)"),
           y: z.number().int().describe("Y coordinate in canvas space (0-indexed)"),
-          color: z.string().describe("Hex color e.g. #FF0000FF, #363636FF, or #00000000 for transparent"),
+          color: hexColor().describe("Hex color e.g. #FF0000FF, #363636FF, or #00000000 for transparent"),
         })
       ).min(1).max(MAX_PIXELS_BATCH).describe("Batch of pixel coordinates and hex colors to paint"),
       layerName: z.string().optional().describe("Optional target layer name (defaults to active layer)"),
@@ -66,6 +67,8 @@ export function registerEditingTools(
             success: true,
             pixelsModified: res.pixelsModified ?? res.modifiedPixels ?? params.pixels.length,
             bounds: res.bounds ?? { x: 0, y: 0, width: 0, height: 0 },
+            approximatedColors: res.approximatedColors,
+            approximatedColorCount: res.approximatedColorCount,
             revision: res.revision,
           }, null, 2),
         });
@@ -84,7 +87,7 @@ export function registerEditingTools(
     {
       x: z.number().int().describe("X coordinate in canvas space"),
       y: z.number().int().describe("Y coordinate in canvas space"),
-      color: z.string().describe("Hex color (#RRGGBBAA or #RRGGBB)"),
+      color: hexColor().describe("Hex color (#RRGGBBAA or #RRGGBB)"),
       layerName: z.string().optional().describe("Optional target layer name"),
       layerIndex: z.number().int().min(0).optional().describe("Optional target layer index"),
       frameNumber: z.number().int().positive().optional().describe("Target frame number (1-indexed)"),
@@ -113,6 +116,8 @@ export function registerEditingTools(
             success: true,
             pixelsModified: res.pixelsModified ?? 1,
             bounds: res.bounds ?? { x: params.x, y: params.y, width: 1, height: 1 },
+            approximatedColors: res.approximatedColors,
+            approximatedColorCount: res.approximatedColorCount,
             revision: res.revision,
           }, null, 2),
         });
@@ -129,7 +134,7 @@ export function registerEditingTools(
     "erase_pixels",
     "Erases a list of pixel coordinates by turning them transparent (#00000000) within a single undo transaction.",
     {
-      points: z.array(
+      pixels: z.array(
         z.object({
           x: z.number().int(),
           y: z.number().int(),
@@ -142,7 +147,7 @@ export function registerEditingTools(
     },
     async (params) => {
       try {
-        const res = await dispatcher.send<any>("erase_pixels", params, 10000);
+        const res = await dispatcher.send<any>("erase_pixels", { ...params, pixels: undefined, points: params.pixels }, 10000);
         if (typeof res.revision === "number") {
           stateTracker.setRevision(res.revision);
         }
@@ -161,8 +166,10 @@ export function registerEditingTools(
           type: "text" as const,
           text: JSON.stringify({
             success: true,
-            pixelsErased: res.pixelsErased ?? res.pixelsModified ?? params.points.length,
+            pixelsErased: res.pixelsErased ?? res.pixelsModified ?? params.pixels.length,
             bounds: res.bounds ?? { x: 0, y: 0, width: 0, height: 0 },
+            approximatedColors: res.approximatedColors,
+            approximatedColorCount: res.approximatedColorCount,
             revision: res.revision,
           }, null, 2),
         });

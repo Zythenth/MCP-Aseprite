@@ -213,28 +213,6 @@ describe("Lua Bridge Contract Parity Tests (100% Parity)", () => {
       expect(helperBody).toContain("transparentColor");
     });
 
-    it("validates encodeColorToPixel handles RGB (rgba), GRAYSCALE (grayPixel), and INDEXED (transparentColor / index)", () => {
-      const luaPath = path.resolve(rootDir, "lua/aseprite-bridge.lua");
-      const luaContent = fs.readFileSync(luaPath, "utf-8");
-
-      const helperMatch = /local\s+function\s+encodeColorToPixel\s*\(([^)]+)\)([\s\S]*?)(?=\nlocal\s+function\s+colorToHex)/.exec(luaContent);
-      expect(helperMatch).not.toBeNull();
-      const helperBody = helperMatch![2];
-
-      // RGB mode
-      expect(helperBody).toContain("ColorMode.RGB");
-      expect(helperBody).toMatch(/app\.pixelColor\.rgba\s*\(/);
-
-      // Grayscale mode uses grayPixel
-      expect(helperBody).toContain("ColorMode.GRAYSCALE");
-      expect(helperBody).toContain("grayPixel");
-
-      // Indexed mode uses transparentColor for alpha 0 and .index for closest palette match
-      expect(helperBody).toContain("ColorMode.INDEXED");
-      expect(helperBody).toContain("transparentColor");
-      expect(helperBody).toContain(".index");
-    });
-
     it("validates create_layer resolves parentGroup recursively, requires single group match before mutation, and sets layer.parent", () => {
       const luaPath = path.resolve(rootDir, "lua/aseprite-bridge.lua");
       const luaContent = fs.readFileSync(luaPath, "utf-8");

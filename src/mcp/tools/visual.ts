@@ -120,7 +120,7 @@ export function registerVisualTools(
     "get_canvas",
     "Renders the active sprite canvas/frame as a crisp PNG image using nearest-neighbor scaling. Returns official MCP image content.",
     {
-      frameIndex: z.number().int().positive().optional().describe("Frame number to render (1-indexed, defaults to active frame)"),
+      frameNumber: z.number().int().positive().optional().describe("Frame number to render (1-indexed, defaults to active frame)"),
       scale: z.number().int().min(1).max(32).optional().default(1).describe("Nearest-neighbor integer scale multiplier (e.g. 8 for 8x zoom)"),
       checkerboard: z.boolean().optional().default(false).describe("Overlay checkerboard backdrop behind transparent pixels"),
       layerName: z.string().optional().describe("Optional specific layer name to render instead of composite"),
@@ -128,7 +128,7 @@ export function registerVisualTools(
     async (params) => {
       try {
         const res = await dispatcher.send<any>("get_canvas", {
-          frameIndex: params.frameIndex,
+          frameNumber: params.frameNumber,
           layerName: params.layerName,
         }, 10000);
         if (typeof res.revision === "number") {
@@ -185,7 +185,7 @@ export function registerVisualTools(
     "get_pixel_grid",
     "Returns exact pixel values from the canvas or cel in absolute canvas coordinates (0,0 is top-left). Supports hex, rgba, indexed, or token-saving compact format.",
     {
-      frameIndex: z.number().int().positive().optional().describe("Frame number (1-indexed)"),
+      frameNumber: z.number().int().positive().optional().describe("Frame number (1-indexed)"),
       layerName: z.string().optional().describe("Layer name to inspect (defaults to active layer)"),
       layerIndex: z.number().int().min(0).optional().describe("Layer index to inspect"),
       format: z.enum(["hex", "rgba", "indexed", "compact"]).optional().default("hex").describe("Pixel output format"),
@@ -227,7 +227,7 @@ export function registerVisualTools(
     "inspect_sprite",
     "PRIMARY VISION TOOL: Inspects the active sprite. In a single call returns: crisp PNG image content, sprite dimensions, active layer and frame, revision, and compact pixel matrix.",
     {
-      frameIndex: z.number().int().positive().optional().describe("Frame number (1-indexed)"),
+      frameNumber: z.number().int().positive().optional().describe("Frame number (1-indexed)"),
       scale: z.number().int().min(1).max(32).optional().default(4).describe("Nearest-neighbor scale multiplier for PNG preview (default 4x)"),
       format: z.enum(["compact", "hex", "rgba"]).optional().default("compact").describe("Pixel grid format (defaults to compact for token efficiency)"),
       includePixels: z.boolean().optional().default(true).describe("Whether to include the structured pixel grid in text response"),
@@ -284,7 +284,7 @@ export function registerVisualTools(
     "get_pixel_grid_preview",
     "Generates an enlarged visual inspection PNG with nearest-neighbor scaling, 1px pixel grid separators, X/Y coordinate rulers, and optional highlights.",
     {
-      frameIndex: z.number().int().positive().optional().describe("Frame number (1-indexed)"),
+      frameNumber: z.number().int().positive().optional().describe("Frame number (1-indexed)"),
       scale: z.number().int().min(4).max(48).optional().default(16).describe("Pixel zoom scale (default 16x)"),
       showGrid: z.boolean().optional().default(true).describe("Draw grid lines between pixel boundaries"),
       showCoordinates: z.boolean().optional().default(true).describe("Display coordinate numbers along top and left rulers"),
@@ -302,7 +302,7 @@ export function registerVisualTools(
     },
     async (params) => {
       try {
-        const canvasRes = await dispatcher.send<any>("get_canvas", { frameIndex: params.frameIndex }, 10000);
+        const canvasRes = await dispatcher.send<any>("get_canvas", { frameNumber: params.frameNumber }, 10000);
         if (typeof canvasRes.revision === "number") {
           stateTracker.setRevision(canvasRes.revision);
         }

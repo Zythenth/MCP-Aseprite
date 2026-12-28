@@ -13,12 +13,6 @@ const MAX_REFERENCE_DIMENSION = 4096;
 const MAX_REFERENCE_PIXELS = 16_777_216;
 const MAX_REFERENCE_SCAN_ENTRIES = 10_000;
 const MAX_ANIMATION_EXPORT_FRAMES = 256;
-function normalizeTagName(tagName, tag) {
-    if (tagName && tag && tagName !== tag) {
-        throw new Error("tag and tagName must match when both are provided.");
-    }
-    return tagName ?? tag;
-}
 function validateReferenceDimensions(width, height) {
     if (width < 1 || height < 1
         || width > MAX_REFERENCE_DIMENSION || height > MAX_REFERENCE_DIMENSION
@@ -355,7 +349,6 @@ export function registerFileTools(server, dispatcher, stateTracker, workflowStat
         fromFrame: z.number().int().positive().optional(),
         toFrame: z.number().int().positive().optional(),
         tagName: z.string().optional().describe("Animation tag to export; mutually exclusive with fromFrame/toFrame"),
-        tag: z.string().optional().describe("Alias for tagName; do not provide both"),
         layerNames: z.array(z.string()).min(1).max(64).optional().describe("Optional non-group layers to composite"),
         layout: z.enum(["horizontal", "vertical", "grid"]).optional().default("horizontal"),
         columns: z.number().int().min(1).max(64).optional().describe("Grid columns; required only to override automatic grid layout"),
@@ -364,7 +357,7 @@ export function registerFileTools(server, dispatcher, stateTracker, workflowStat
         overwrite: z.boolean().optional().default(false),
     }, async (params) => {
         try {
-            const tagName = normalizeTagName(params.tagName, params.tag);
+            const tagName = params.tagName;
             if (tagName && (params.fromFrame !== undefined || params.toFrame !== undefined)) {
                 throw new Error("tagName is mutually exclusive with fromFrame/toFrame.");
             }
@@ -377,7 +370,6 @@ export function registerFileTools(server, dispatcher, stateTracker, workflowStat
             const canonicalPath = validateExportPngPath(params.outputPath, params.overwrite ?? false, undefined, true);
             const result = await dispatcher.send("export_sprite_sheet", {
                 ...params,
-                tag: undefined,
                 tagName,
                 outputPath: canonicalPath,
                 overwrite: params.overwrite ?? false,
@@ -589,7 +581,6 @@ export function registerFileTools(server, dispatcher, stateTracker, workflowStat
         outputDirectory: z.string().optional().describe("Existing target directory for png_sequence"),
         baseName: z.string().min(1).max(120).optional().describe("PNG-sequence file stem without extension"),
         tagName: z.string().min(1).max(128).optional(),
-        tag: z.string().min(1).max(128).optional().describe("Alias for tagName; do not provide both"),
         fromFrame: z.number().int().positive().optional(),
         toFrame: z.number().int().positive().optional(),
         direction: z.enum(["forward", "reverse", "pingpong", "pingpong_reverse"]).optional(),
@@ -604,7 +595,7 @@ export function registerFileTools(server, dispatcher, stateTracker, workflowStat
         humanApprovalId: z.string().uuid().optional().describe("Approved receipt returned by request_human_approval; required for final exports"),
     }, async (params) => {
         try {
-            const tagName = normalizeTagName(params.tagName, params.tag);
+            const tagName = params.tagName;
             if (params.format === "apng") {
                 throw new Error("APNG export is not supported by the current Aseprite bridge. Use GIF or PNG sequence.");
             }

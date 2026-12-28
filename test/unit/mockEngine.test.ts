@@ -35,7 +35,8 @@ describe("MockAsepriteEngine Unit Tests", () => {
 
     expect(hexToRgba("#FF0000FF")).toBe(redPacked);
     expect(hexToRgba("#FF0000")).toBe(redPacked);
-    expect(hexToRgba("FF0000")).toBe(redPacked);
+    expect(hexToRgba("#F00")).toBe(redPacked);
+    for (const invalid of ["FF0000", "red", "", "#GG0000", "#FF000"]) expect(() => hexToRgba(invalid)).toThrow(/Invalid color/);
 
     const transparent = packRgba(0, 0, 0, 0);
     expect(rgbaToHex(transparent)).toBe("#00000000");

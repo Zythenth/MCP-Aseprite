@@ -4,6 +4,7 @@
  * session, active sprite, and revision tracking.
  */
 import { randomUUID } from "node:crypto";
+import { parseHexColor, rgbaToHex } from "../image/pixelArt.js";
 export const ANIMATION_WORKFLOW_22_CATEGORIES = [
     "silhouette",
     "proportions",
@@ -283,7 +284,7 @@ export class AnimationWorkflowState {
             analysis.transparency.translucentPixels !== ref.transparency.translucentPixels) {
             throw new Error(`Reference analysis transparency does not match loaded reference transparency.`);
         }
-        const normalizeColors = (colors) => colors.map((c) => c.toUpperCase()).sort();
+        const normalizeColors = (colors) => colors.map((color) => rgbaToHex(parseHexColor(color))).sort();
         const analysisColors = normalizeColors(analysis.observedPalette);
         const refColors = normalizeColors(ref.observedPalette);
         if (analysisColors.length !== refColors.length ||

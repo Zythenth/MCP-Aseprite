@@ -591,7 +591,9 @@ local function describeError(raw)
   if type(raw) == "table" and raw.message then
     return { code = raw.code or "EXECUTION_ERROR", message = tostring(raw.message), details = raw.details }
   end
-  local message = tostring(raw):gsub("^.-%.lua:%d+: ", "")
+  -- Errors born inside the editor carry the whole stack, with the paths of this machine.
+  local message = tostring(raw):gsub("%s*stack traceback:.*$", "")
+  message = message:gsub("^[^\n]-%.lua:%d+: ", ""):gsub('^%[string "[^\n]-"%]:%d+: ', "")
   return { code = "EXECUTION_ERROR", message = message }
 end
 
@@ -602,16 +604,13 @@ local function parseHexRgba(hex)
   if type(hex) == "table" and hex.r and hex.g and hex.b then
     return { r = hex.r, g = hex.g, b = hex.b, a = hex.a or 255 }
   end
-  if type(hex) ~= "string" then return { r = 0, g = 0, b = 0, a = 0 } end
-  hex = hex:gsub("^#", "")
-  local r = tonumber(hex:sub(1, 2), 16) or 0
-  local g = tonumber(hex:sub(3, 4), 16) or 0
-  local b = tonumber(hex:sub(5, 6), 16) or 0
-  local a = 255
-  if #hex >= 8 then
-    a = tonumber(hex:sub(7, 8), 16) or 255
+  local digits = type(hex) == "string" and hex:match("^#(%x+)$") or ""
+  if #digits == 3 or #digits == 4 then digits = digits:gsub("%x", "%0%0") end
+  if #digits ~= 6 and #digits ~= 8 then
+    fail("INVALID_COLOR", "Invalid color '" .. tostring(hex) .. "'. Use #RGB, #RGBA, #RRGGBB or #RRGGBBAA.")
   end
-  return { r = r, g = g, b = b, a = a }
+  local function channel(position) return tonumber(digits:sub(position, position + 1), 16) end
+  return { r = channel(1), g = channel(3), b = channel(5), a = #digits == 8 and channel(7) or 255 }
 end
 
 local function rgbaToHex(rgba)
@@ -670,26 +669,51 @@ local function decodePixelToRgba(spr, nativePixel)
   end
 end
 
+-- Colors that the current command could not write as asked, reported with its result.
+local MAX_REPORTED_APPROXIMATIONS = 32
+local approximations = { reported = {}, seen = {}, count = 0 }
+
+local function noteApproximation(spr, rgba, native)
+  local used = decodePixelToRgba(spr, native)
+  if used.r == rgba.r and used.g == rgba.g and used.b == rgba.b and used.a == rgba.a then return native end
+  if used.a == 0 and rgba.a == 0 then return native end
+  local requested = rgbaToHex(rgba)
+  if approximations.seen[requested] then return native end
+  approximations.seen[requested] = true
+  approximations.count = approximations.count + 1
+  if approximations.count <= MAX_REPORTED_APPROXIMATIONS then
+    table.insert(approximations.reported, {
+      requested = requested, used = rgbaToHex(used), index = spr.colorMode == ColorMode.INDEXED and native or nil
+    })
+  end
+  return native
+end
+
+-- The palette entry closest to a visible color. The transparent entry would erase it.
+local function closestPaletteIndex(spr, rgba)
+  local palette, best, bestDistance = spr.palettes[1], nil, math.huge
+  for index = 0, #palette - 1 do
+    if index ~= spr.transparentColor then
+      local color = palette:getColor(index)
+      local dr, dg, db, da = color.red - rgba.r, color.green - rgba.g, color.blue - rgba.b, color.alpha - rgba.a
+      local distance = dr * dr + dg * dg + db * db + da * da
+      if distance < bestDistance then best, bestDistance = index, distance end
+      if distance == 0 then break end
+    end
+  end
+  if not best then fail("NO_PALETTE_COLOR", "The palette has no visible color. Add one with set_palette_color.") end
+  return best
+end
+
 local function encodeColorToPixel(spr, colorInput)
   local rgba = parseHexRgba(colorInput)
-  if not spr then
-    return app.pixelColor.rgba(rgba.r, rgba.g, rgba.b, rgba.a)
-  end
-  if spr.colorMode == ColorMode.RGB then
-    return app.pixelColor.rgba(rgba.r, rgba.g, rgba.b, rgba.a)
+  if spr.colorMode == ColorMode.INDEXED then
+    if rgba.a == 0 then return spr.transparentColor or 0 end
+    return noteApproximation(spr, rgba, closestPaletteIndex(spr, rgba))
   elseif spr.colorMode == ColorMode.GRAYSCALE then
-    local c = Color{ r = rgba.r, g = rgba.g, b = rgba.b, a = rgba.a }
-    return c.grayPixel
-  elseif spr.colorMode == ColorMode.INDEXED then
-    if rgba.a == 0 then
-      return spr.transparentColor or 0
-    else
-      local c = Color{ r = rgba.r, g = rgba.g, b = rgba.b, a = rgba.a }
-      return c.index
-    end
-  else
-    return app.pixelColor.rgba(rgba.r, rgba.g, rgba.b, rgba.a)
+    return noteApproximation(spr, rgba, Color{ r = rgba.r, g = rgba.g, b = rgba.b, a = rgba.a }.grayPixel)
   end
+  return app.pixelColor.rgba(rgba.r, rgba.g, rgba.b, rgba.a)
 end
 
 local function colorToHex(spr, nativePixel)
@@ -1308,9 +1332,9 @@ local COMMAND_CONTRACT = {
   new_sprite = { access = "document", params = { width = "int", height = "int", colorMode = "enum:rgb,grayscale,indexed", returnPreview = "bool" } },
   open_sprite = { access = "document", params = { filePath = "string!" } },
   resize_canvas = { access = "document", params = { width = "int!", height = "int!", anchor = "enum:top_left,center,top_right,bottom_left,bottom_right", returnPreview = "bool" } },
-  get_canvas = { access = "read", params = { frameNumber = "int", frameIndex = "int", layerName = "string" } },
-  get_pixel_grid = { access = "read", params = { layerName = "string", layerIndex = "int", frameNumber = "int", frameIndex = "int", format = "enum:hex,rgba,indexed,compact", region = "rect" } },
-  inspect_sprite = { access = "read", params = { layerName = "string", layerIndex = "int", frameNumber = "int", frameIndex = "int", format = "enum:hex,rgba,indexed,compact", region = "rect" } },
+  get_canvas = { access = "read", params = { frameNumber = "int", layerName = "string" } },
+  get_pixel_grid = { access = "read", params = { layerName = "string", layerIndex = "int", frameNumber = "int", format = "enum:hex,rgba,indexed,compact", region = "rect" } },
+  inspect_sprite = { access = "read", params = { layerName = "string", layerIndex = "int", frameNumber = "int", format = "enum:hex,rgba,indexed,compact", region = "rect" } },
   set_pixels = { access = "paint", params = { pixels = "array!", layerName = "string", layerIndex = "int", frameNumber = "int", returnPreview = "bool" } },
   set_pixel = { access = "paint", params = { x = "int!", y = "int!", color = "color!", layerName = "string", layerIndex = "int", frameNumber = "int", returnPreview = "bool" } },
   erase_pixels = { access = "paint", params = { points = "array!", layerName = "string", layerIndex = "int", frameNumber = "int", returnPreview = "bool" } },
@@ -1520,7 +1544,7 @@ end
 handlers.get_canvas = function(params)
   local spr = app.sprite
   if not spr then error("No active sprite open in Aseprite.") end
-  local targetFrame = resolveTargetFrame(spr, params.frameIndex or params.frameNumber)
+  local targetFrame = resolveTargetFrame(spr, params.frameNumber)
   local frameNum = targetFrame.frameNumber
 
   local targetLayer = nil
@@ -1552,7 +1576,7 @@ handlers.get_pixel_grid = function(params)
   local spr = app.sprite
   if not spr then error("No active sprite open in Aseprite.") end
   local targetLayer = resolveTargetLayer(spr, params, false)
-  local targetFrame = resolveTargetFrame(spr, params.frameIndex or params.frameNumber)
+  local targetFrame = resolveTargetFrame(spr, params.frameNumber)
   local cel = targetLayer:cel(targetFrame)
   local format = params.format or "hex"
   local isIndexed = (spr.colorMode == ColorMode.INDEXED)
@@ -2477,13 +2501,10 @@ handlers.set_palette_color = function(params)
   if not spr then error("No active sprite.") end
   local pal = spr.palettes[1]
   if not pal then error("No palette in sprite.") end
-  local hex = params.color:gsub("^#", "")
-  local r = tonumber(hex:sub(1, 2), 16) or 0
-  local g = tonumber(hex:sub(3, 4), 16) or 0
-  local b = tonumber(hex:sub(5, 6), 16) or 0
-  local a = #hex >= 8 and (tonumber(hex:sub(7, 8), 16) or 255) or 255
+  if params.index >= #pal then error("Palette index " .. params.index .. " does not exist: the palette has " .. #pal .. " colors.") end
+  local rgba = parseHexRgba(params.color)
   executeMcpMutation(function()
-    pal:setColor(params.index, Color{ r = r, g = g, b = b, a = a })
+    pal:setColor(params.index, Color{ r = rgba.r, g = rgba.g, b = rgba.b, a = rgba.a })
     app.refresh()
   end)
   return finishMutation(params, { index = params.index, color = params.color }, "palette", rectToTable(spr.bounds), nil, true)
@@ -4233,6 +4254,20 @@ handlers.render_animation_gif = function(params)
 end
 
 -- File / Canvas tools
+-- A new indexed sprite would start with 256 black entries, where no color can be told apart.
+-- The first entry is the transparent one, so black gets an entry of its own.
+local STARTING_COLORS = "000000 222034 45283C 663931 8F563B DF7126 D9A066 EEC39A FBF236 99E550 6ABE30 37946E 4B692F 524B24 323C39 3F3F74 306082 5B6EE1 639BFF 5FCDE4 CBDBFC FFFFFF 9BADB7 847E87 696A6A 595652 76428A AC3232 D95763 D77BBA 8F974A 8A6F30"
+local function startingPalette()
+  local colors = { Color{ r = 0, g = 0, b = 0, a = 0 } }
+  for hex in STARTING_COLORS:gmatch("%x+") do
+    local rgba = parseHexRgba("#" .. hex)
+    table.insert(colors, Color{ r = rgba.r, g = rgba.g, b = rgba.b, a = 255 })
+  end
+  local palette = Palette(#colors)
+  for index, color in ipairs(colors) do palette:setColor(index - 1, color) end
+  return palette
+end
+
 handlers.new_sprite = function(params)
   local w = params.width or 32
   local h = params.height or 32
@@ -4240,6 +4275,7 @@ handlers.new_sprite = function(params)
   if params.colorMode == "grayscale" then mode = ColorMode.GRAYSCALE
   elseif params.colorMode == "indexed" then mode = ColorMode.INDEXED end
   local spr = Sprite(w, h, mode)
+  if mode == ColorMode.INDEXED then spr:setPalette(startingPalette()) end
   app.sprite = spr
   app.refresh()
   state.revision = 1
@@ -4836,7 +4872,13 @@ initWebSocket = function(dlg)
           local success, resultOrErr = pcall(function()
             local params = req.params or {}
             checkCommandParams(req.command, params)
-            return handlers[req.command](params)
+            approximations = { reported = {}, seen = {}, count = 0 }
+            local result = handlers[req.command](params)
+            if approximations.count > 0 then
+              result.approximatedColors = approximations.reported
+              result.approximatedColorCount = approximations.count
+            end
+            return result
           end)
           local response = { id = req.id, success = success }
           if success then

@@ -53,15 +53,15 @@ describe("pixel-motion MCP tools", () => {
     expect(created.isError, JSON.stringify(created.content)).toBeUndefined();
     const targetPaint: any = await client.callTool({ name: "set_pixels", arguments: { frameNumber: 2, pixels: [{ x: 5, y: 1, color: "#FF0000FF" }, { x: 6, y: 1, color: "#FF0000FF" }] } });
     expect(targetPaint.isError, JSON.stringify(targetPaint.content)).toBeUndefined();
-    const initialTarget: any = await client.callTool({ name: "get_pixel_grid", arguments: { frameIndex: 2, format: "hex" } });
+    const initialTarget: any = await client.callTool({ name: "get_pixel_grid", arguments: { frameNumber: 2, format: "hex" } });
     expect(text(initialTarget).grid[1][5]).toBe("#FF0000FF");
     const tween: any = await client.callTool({ name: "create_pixel_art_tween", arguments: { fromFrame: 1, toFrame: 2, inBetweenFrames: 1, easing: "linear" } });
     expect(tween.isError).toBeUndefined();
     expect(text(tween)).toMatchObject({ targetFrameAfterInsertion: 3, reviewRequired: true, generatedFrames: [{ frameNumber: 2, movedClusters: 1 }] });
-    const tweenGrid: any = await client.callTool({ name: "get_pixel_grid", arguments: { frameIndex: 2, format: "hex" } });
+    const tweenGrid: any = await client.callTool({ name: "get_pixel_grid", arguments: { frameNumber: 2, format: "hex" } });
     expect(text(tweenGrid).grid[1][3]).toBe("#FF0000FF");
     expect(text(tweenGrid).grid[1][4]).toBe("#FF0000FF");
-    const targetGrid: any = await client.callTool({ name: "get_pixel_grid", arguments: { frameIndex: 3, format: "hex" } });
+    const targetGrid: any = await client.callTool({ name: "get_pixel_grid", arguments: { frameNumber: 3, format: "hex" } });
     expect(text(targetGrid).grid[1][5]).toBe("#FF0000FF");
     expect(text(targetGrid).grid[1][6]).toBe("#FF0000FF");
   });
@@ -73,9 +73,9 @@ describe("pixel-motion MCP tools", () => {
     const smear: any = await client.callTool({ name: "create_smear_frame", arguments: { fromFrame: 1, toFrame: 2, stretch: 4 } });
     expect(smear.isError).toBeUndefined();
     expect(text(smear)).toMatchObject({ frameNumber: 2, targetFrameAfterInsertion: 3, motion: { x: 5, y: 0 }, keyframesPreserved: true });
-    const smearGrid: any = await client.callTool({ name: "get_pixel_grid", arguments: { frameIndex: 2, format: "hex" } });
+    const smearGrid: any = await client.callTool({ name: "get_pixel_grid", arguments: { frameNumber: 2, format: "hex" } });
     expect(text(smearGrid).grid[2].filter((color: string) => color === "#00FFFFFF").length).toBeGreaterThan(1);
-    const targetGrid: any = await client.callTool({ name: "get_pixel_grid", arguments: { frameIndex: 3, format: "hex" } });
+    const targetGrid: any = await client.callTool({ name: "get_pixel_grid", arguments: { frameNumber: 3, format: "hex" } });
     expect(text(targetGrid).grid[2][6]).toBe("#00FFFFFF");
   });
 

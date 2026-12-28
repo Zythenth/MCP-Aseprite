@@ -4,6 +4,7 @@ import { z } from "zod";
 import { CommandDispatcher } from "../../bridge/dispatcher.js";
 import { BridgeState } from "../../bridge/state.js";
 import { bridgeToolError, bridgeToolResult, confirmationError, requireBridgeCapability } from "./common.js";
+import { hexColor } from "../parameters.js";
 
 export function registerFrameTools(
   server: McpServer,
@@ -126,7 +127,7 @@ export function registerFrameTools(
       name: z.string().describe("Tag name e.g. 'idle', 'run'"),
       fromFrame: z.number().int().positive().describe("Start frame number"),
       toFrame: z.number().int().positive().describe("End frame number"),
-      color: z.string().optional().describe("Optional UI color for tag"),
+      color: hexColor().optional().describe("Optional UI color for tag"),
       direction: z.enum(["forward", "reverse", "pingpong", "pingpong_reverse"]).optional().default("forward").describe("Playback direction for the tag"),
       repeats: z.number().int().min(0).max(65535).optional().default(0).describe("Playback repetitions; 0 means continuous looping"),
       returnPreview: z.boolean().optional().default(false),
@@ -212,7 +213,7 @@ export function registerFrameTools(
       newName: z.string().min(1).max(128).optional(),
       fromFrame: z.number().int().positive().optional(),
       toFrame: z.number().int().positive().optional(),
-      color: z.string().regex(/^#[0-9a-f]{6}([0-9a-f]{2})?$/i).optional(),
+      color: hexColor().optional(),
       direction: z.enum(["forward", "reverse", "pingpong", "pingpong_reverse"]).optional(),
       repeats: z.number().int().min(0).max(65535).optional(),
       returnPreview: z.boolean().optional().default(false),

@@ -36,10 +36,13 @@ const frame = { frameNumber: "int" } as const;
 const preview = { returnPreview: "bool" } as const;
 const target = { ...layer, ...frame, ...preview } as const;
 
+/** Present when the color mode of the sprite could not hold a color as asked: [{ requested, used, index }]. */
+const approximated = { approximatedColors: "array", approximatedColorCount: "int" } as const;
+
 /** Every edit answers with these fields. */
-const edited = { success: "bool!", revision: "int!", bounds: "rect!", preview: "object" } as const;
+const edited = { success: "bool!", revision: "int!", bounds: "rect!", preview: "object", ...approximated } as const;
 const maybeEdited = { ...edited, changed: "bool!" } as const;
-const painted = { pixelsModified: "int!", pixelsChanged: "int!", bounds: "rect!", revision: "int!", preview: "object" } as const;
+const painted = { pixelsModified: "int!", pixelsChanged: "int!", bounds: "rect!", revision: "int!", preview: "object", ...approximated } as const;
 
 const cels = {
   sourceLayerName: "string", sourceLayerIndex: "int", sourceFrame: "int!",
@@ -75,14 +78,14 @@ export const COMMAND_CONTRACTS = {
   }),
 
   // --- Reading pixels
-  get_canvas: command("read", { frameNumber: "int", frameIndex: "int", layerName: "string" }, {
+  get_canvas: command("read", { frameNumber: "int", layerName: "string" }, {
     width: "int!", height: "int!", frameNumber: "int!", rgbaBase64: "string!", revision: "int!",
   }),
-  get_pixel_grid: command("read", { ...layer, frameNumber: "int", frameIndex: "int", format: "enum:hex,rgba,indexed,compact", region: "rect" }, {
+  get_pixel_grid: command("read", { ...layer, frameNumber: "int", format: "enum:hex,rgba,indexed,compact", region: "rect" }, {
     width: "int!", height: "int!", format: "string!", grid: "array!", palette: "array", indexedSource: "bool!",
     origin: "point", region: "rect", revision: "int!",
   }),
-  inspect_sprite: command("read", { ...layer, frameNumber: "int", frameIndex: "int", format: "enum:hex,rgba,indexed,compact", region: "rect" }, {
+  inspect_sprite: command("read", { ...layer, frameNumber: "int", format: "enum:hex,rgba,indexed,compact", region: "rect" }, {
     width: "int!", height: "int!", rgbaBase64: "string!", activeLayer: "string!", activeFrame: "int!", pixelGrid: "object!", revision: "int!",
   }),
 

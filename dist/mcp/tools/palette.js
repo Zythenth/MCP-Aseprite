@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { bridgeToolError, bridgeToolResult } from "./common.js";
+import { hexColor } from "../parameters.js";
 export function registerPaletteTools(server, dispatcher, stateTracker) {
     // get_palette
     server.tool("get_palette", "Retrieves all colors in the active sprite's color palette with index, RGBA, and HEX values.", {}, async () => {
@@ -14,7 +15,7 @@ export function registerPaletteTools(server, dispatcher, stateTracker) {
     // set_palette_color
     server.tool("set_palette_color", "Updates the color at a specific palette index.", {
         index: z.number().int().min(0).max(255).describe("Palette color index (0-255)"),
-        color: z.string().describe("New hex color e.g. #FF0000FF"),
+        color: hexColor().describe("New hex color e.g. #FF0000FF"),
         returnPreview: z.boolean().optional().default(false),
     }, async (params) => {
         try {
@@ -27,7 +28,7 @@ export function registerPaletteTools(server, dispatcher, stateTracker) {
     });
     // find_palette_color
     server.tool("find_palette_color", "Finds exact or nearest color match in the active palette using Euclidean distance.", {
-        color: z.string().describe("Hex color string e.g. #FF1E14FF"),
+        color: hexColor().describe("Hex color string e.g. #FF1E14FF"),
         findNearest: z.boolean().optional().default(true).describe("Whether to find nearest color if exact match not found"),
     }, async (params) => {
         try {

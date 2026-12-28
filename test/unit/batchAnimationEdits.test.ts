@@ -464,7 +464,7 @@ describe("batch_animation_edits Unit & Mock Tests", () => {
       expect(
         batchOperationSchema.safeParse({
           op: "erase_pixels",
-          points: [{ x: 1, y: 1 }],
+          pixels: [{ x: 1, y: 1 }],
         }).success
       ).toBe(true);
 

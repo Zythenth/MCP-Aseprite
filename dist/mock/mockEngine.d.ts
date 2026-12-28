@@ -146,11 +146,15 @@ export declare class MockAsepriteEngine {
     tilemaps: Map<string, MockTilemapCel>;
     mockExistingFiles: Set<string>;
     private commandDepth;
+    /** Colors that the running command could not write as asked, in the color mode of the sprite. */
+    private approximatedColors;
     private snapshotBefore;
     private savedDocuments;
     constructor(width?: number, height?: number);
     reset(width?: number, height?: number): void;
     getCelPixel(cel: MockCel, canvasX: number, canvasY: number): number;
+    /** The color that the sprite can hold: a palette entry, a gray, or the color itself. */
+    private encodeColor;
     /** The points that would really change: the last color asked for each one, inside the canvas. */
     private planPixelEdit;
     /** Grows the cel to hold the edit, never shrinks it, and changes every cel linked to it. */

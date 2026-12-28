@@ -56,7 +56,7 @@ async function fetchFrame(
   state: BridgeState,
   frameNumber: number
 ): Promise<ImageBuffer> {
-  const result = await dispatcher.send<any>("get_canvas", { frameIndex: frameNumber }, 10_000);
+  const result = await dispatcher.send<any>("get_canvas", { frameNumber: frameNumber }, 10_000);
   if (typeof result.revision === "number") state.setRevision(result.revision);
   try {
     return decodeBridgeCanvas(result);
@@ -132,18 +132,10 @@ async function fetchPlaybackFrames(
 function animationSelectionSchema(): Record<string, z.ZodTypeAny> {
   return {
     tagName: z.string().min(1).max(128).optional().describe("Exact animation tag name"),
-    tag: z.string().min(1).max(128).optional().describe("Alias for tagName; do not provide both"),
     fromFrame: z.number().int().positive().optional(),
     toFrame: z.number().int().positive().optional(),
     direction: animationDirectionSchema.optional().describe("Optional playback-direction override"),
   };
-}
-
-function normalizeAnimationSelection<T extends { tagName?: string; tag?: string }>(params: T): T & { tagName?: string } {
-  if (params.tagName && params.tag && params.tagName !== params.tag) {
-    throw new Error("tag and tagName must match when both are provided.");
-  }
-  return { ...params, tagName: params.tagName ?? params.tag };
 }
 
 export function registerAnimationInspectionTools(
@@ -156,10 +148,10 @@ export function registerAnimationInspectionTools(
     "inspect_animation",
     "Returns structured temporal metadata for the full sprite and a selected tag or frame range, including timing, playback order, loops, layers, and cel coverage.",
     animationSelectionSchema(),
-    async (params: { tagName?: string; tag?: string; fromFrame?: number; toFrame?: number; direction?: AnimationDirection }) => {
+    async (params: { tagName?: string; fromFrame?: number; toFrame?: number; direction?: AnimationDirection }) => {
       try {
         const inspection = await fetchAnimationInspection(dispatcher, state);
-        const playback = resolveAnimationPlayback(inspection, normalizeAnimationSelection(params));
+        const playback = resolveAnimationPlayback(inspection, params);
         return { content: [{ type: "text" as const, text: JSON.stringify({
           success: true,
           width: inspection.width,
@@ -197,7 +189,6 @@ export function registerAnimationInspectionTools(
     },
     async (params: {
       tagName?: string;
-      tag?: string;
       fromFrame?: number;
       toFrame?: number;
       direction?: AnimationDirection;
@@ -210,7 +201,7 @@ export function registerAnimationInspectionTools(
       try {
         requireAnimationCapability(state, "animationGif");
         const inspection = await fetchAnimationInspection(dispatcher, state);
-        const playback = resolveAnimationPlayback(inspection, normalizeAnimationSelection(params));
+        const playback = resolveAnimationPlayback(inspection, params);
         if (playback.frameNumbers.length > MAX_FILMSTRIP_FRAMES) {
           throw new Error(`Animation preview is limited to ${MAX_FILMSTRIP_FRAMES} playback frames.`);
         }
@@ -331,7 +322,6 @@ export function registerAnimationInspectionTools(
     },
     async (params: {
       tagName?: string;
-      tag?: string;
       fromFrame?: number;
       toFrame?: number;
       direction?: AnimationDirection;
@@ -352,7 +342,7 @@ export function registerAnimationInspectionTools(
     }) => {
       try {
         const inspection = await fetchAnimationInspection(dispatcher, state);
-        const playback = resolveAnimationPlayback(inspection, normalizeAnimationSelection(params));
+        const playback = resolveAnimationPlayback(inspection, params);
         if (playback.frameNumbers.length > MAX_ANALYSIS_FRAMES) {
           throw new Error(`Animation temporal analysis is limited to ${MAX_ANALYSIS_FRAMES} playback frames.`);
         }

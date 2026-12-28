@@ -41,10 +41,10 @@ export function registerLayerTools(server, dispatcher, stateTracker) {
     });
     // delete_layer
     server.tool("delete_layer", "Deletes a layer from the active sprite, and everything inside it when it is a group. Refused when it or a layer inside it is locked. Requires confirm: true for safety.", {
-        name: z.string().describe("Layer name to delete"),
+        layerName: z.string().describe("Layer name to delete"),
         confirm: z.boolean().describe("Explicit confirmation to delete (must be true)"),
         returnPreview: z.boolean().optional().default(false),
-    }, async (params) => {
+    }, async ({ layerName, ...params }) => {
         if (!params.confirm) {
             return {
                 content: [{ type: "text", text: JSON.stringify({ success: false, error: "Destructive operation aborted: confirm parameter must be true." }, null, 2) }],
@@ -52,7 +52,7 @@ export function registerLayerTools(server, dispatcher, stateTracker) {
             };
         }
         try {
-            const res = await dispatcher.send("delete_layer", params, 10000);
+            const res = await dispatcher.send("delete_layer", { ...params, name: layerName }, 10000);
             return bridgeToolResult(res, stateTracker, params.returnPreview);
         }
         catch (err) {
@@ -61,10 +61,10 @@ export function registerLayerTools(server, dispatcher, stateTracker) {
     });
     // select_layer
     server.tool("select_layer", "Sets the active working layer in Aseprite.", {
-        name: z.string().describe("Layer name to select as active"),
-    }, async (params) => {
+        layerName: z.string().describe("Layer name to select as active"),
+    }, async ({ layerName, ...params }) => {
         try {
-            const res = await dispatcher.send("select_layer", params, 5000);
+            const res = await dispatcher.send("select_layer", { ...params, name: layerName }, 5000);
             return { content: [{ type: "text", text: JSON.stringify(res, null, 2) }] };
         }
         catch (err) {
@@ -73,12 +73,12 @@ export function registerLayerTools(server, dispatcher, stateTracker) {
     });
     // set_layer_visibility
     server.tool("set_layer_visibility", "Shows or hides a layer.", {
-        name: z.string().describe("Layer name"),
+        layerName: z.string().describe("Layer name"),
         visible: z.boolean().describe("true to show, false to hide"),
         returnPreview: z.boolean().optional().default(false),
-    }, async (params) => {
+    }, async ({ layerName, ...params }) => {
         try {
-            const res = await dispatcher.send("set_layer_visibility", params, 5000);
+            const res = await dispatcher.send("set_layer_visibility", { ...params, name: layerName }, 5000);
             return bridgeToolResult(res, stateTracker, params.returnPreview);
         }
         catch (err) {
@@ -87,12 +87,12 @@ export function registerLayerTools(server, dispatcher, stateTracker) {
     });
     // set_layer_opacity
     server.tool("set_layer_opacity", "Adjusts opacity for a layer (0 to 255).", {
-        name: z.string().describe("Layer name"),
+        layerName: z.string().describe("Layer name"),
         opacity: z.number().int().min(0).max(255).describe("Opacity value (0 = transparent, 255 = fully opaque)"),
         returnPreview: z.boolean().optional().default(false),
-    }, async (params) => {
+    }, async ({ layerName, ...params }) => {
         try {
-            const res = await dispatcher.send("set_layer_opacity", params, 5000);
+            const res = await dispatcher.send("set_layer_opacity", { ...params, name: layerName }, 5000);
             return bridgeToolResult(res, stateTracker, params.returnPreview);
         }
         catch (err) {
@@ -101,12 +101,12 @@ export function registerLayerTools(server, dispatcher, stateTracker) {
     });
     // move_layer
     server.tool("move_layer", "Reorders a layer position in the layer stack.", {
-        name: z.string().describe("Layer name to move"),
+        layerName: z.string().describe("Layer name to move"),
         targetIndex: z.number().int().min(0).describe("Destination stack index"),
         returnPreview: z.boolean().optional().default(false),
-    }, async (params) => {
+    }, async ({ layerName, ...params }) => {
         try {
-            const res = await dispatcher.send("move_layer", params, 5000);
+            const res = await dispatcher.send("move_layer", { ...params, name: layerName }, 5000);
             return bridgeToolResult(res, stateTracker, params.returnPreview);
         }
         catch (err) {
@@ -136,31 +136,31 @@ export function registerLayerTools(server, dispatcher, stateTracker) {
         }
     });
     server.tool("move_layer_to_group", "Moves a layer or group to a target group, or to the sprite root when parentGroup is omitted.", {
-        name: z.string().min(1).max(128),
+        layerName: z.string().min(1).max(128),
         parentGroup: z.string().min(1).max(128).optional(),
         targetIndex: z.number().int().positive().optional().describe("1-based index within the new parent"),
         returnPreview: z.boolean().optional().default(false),
-    }, async (params) => {
+    }, async ({ layerName, ...params }) => {
         try {
-            return bridgeToolResult(await dispatcher.send("move_layer_to_group", params, 10000), stateTracker, params.returnPreview);
+            return bridgeToolResult(await dispatcher.send("move_layer_to_group", { ...params, name: layerName }, 10000), stateTracker, params.returnPreview);
         }
         catch (error) {
             return bridgeToolError(error);
         }
     });
     server.tool("ungroup_layer", "Dissolves a group while preserving and reparenting all of its children.", {
-        name: z.string().min(1).max(128),
+        layerName: z.string().min(1).max(128),
         returnPreview: z.boolean().optional().default(false),
-    }, async (params) => {
+    }, async ({ layerName, ...params }) => {
         try {
-            return bridgeToolResult(await dispatcher.send("ungroup_layer", params, 10000), stateTracker, params.returnPreview);
+            return bridgeToolResult(await dispatcher.send("ungroup_layer", { ...params, name: layerName }, 10000), stateTracker, params.returnPreview);
         }
         catch (error) {
             return bridgeToolError(error);
         }
     });
     server.tool("set_layer_blend_mode", "Sets the blend mode of a non-group image or tilemap layer.", {
-        name: z.string().min(1).max(128).optional(),
+        layerName: z.string().min(1).max(128).optional(),
         layerIndex: z.number().int().min(0).optional(),
         blendMode: z.enum([
             "normal", "src", "multiply", "screen", "overlay", "darken", "lighten",
@@ -168,24 +168,24 @@ export function registerLayerTools(server, dispatcher, stateTracker) {
             "hsl_hue", "hsl_saturation", "hsl_color", "hsl_luminosity", "addition", "subtract", "divide",
         ]),
         returnPreview: z.boolean().optional().default(false),
-    }, async ({ name, ...command }) => {
+    }, async (params) => {
         try {
-            return bridgeToolResult(await dispatcher.send("set_layer_blend_mode", { ...command, layerName: name }, 10000), stateTracker, command.returnPreview);
+            return bridgeToolResult(await dispatcher.send("set_layer_blend_mode", params, 10000), stateTracker, params.returnPreview);
         }
         catch (error) {
             return bridgeToolError(error);
         }
     });
     server.tool("merge_down_layer", "Merges an image layer with the layer directly below it. Requires confirmation.", {
-        name: z.string().min(1).max(128).optional(),
+        layerName: z.string().min(1).max(128).optional(),
         layerIndex: z.number().int().min(0).optional(),
         confirm: z.boolean(),
         returnPreview: z.boolean().optional().default(false),
-    }, async ({ name, ...command }) => {
-        if (!command.confirm)
+    }, async (params) => {
+        if (!params.confirm)
             return confirmationError("merge_down_layer");
         try {
-            return bridgeToolResult(await dispatcher.send("merge_down_layer", { ...command, layerName: name }, 15000), stateTracker, command.returnPreview);
+            return bridgeToolResult(await dispatcher.send("merge_down_layer", params, 15000), stateTracker, params.returnPreview);
         }
         catch (error) {
             return bridgeToolError(error);

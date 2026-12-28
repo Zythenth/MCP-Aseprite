@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { MAX_PIXELS_BATCH, MAX_TILESET_PIXELS } from "../../config.js";
 import { bridgeToolError, bridgeToolResult, confirmationError } from "./common.js";
+import { hexColor } from "../parameters.js";
 const tilemapSelector = {
     layerName: z.string().min(1).max(128).optional(),
     layerIndex: z.number().int().min(0).optional(),
@@ -58,7 +59,7 @@ export function registerTileTools(server, dispatcher, state) {
         tilesetIndex: z.number().int().min(0), tileIndex: z.number().int().min(1),
         pixels: z.array(z.object({
             x: z.number().int().min(0), y: z.number().int().min(0),
-            color: z.string().regex(/^#[0-9a-f]{6}([0-9a-f]{2})?$/i),
+            color: hexColor(),
         })).min(1).max(MAX_PIXELS_BATCH),
         returnPreview: z.boolean().optional().default(false),
     }, async (params) => {

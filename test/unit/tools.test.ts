@@ -22,7 +22,7 @@ describe("Aseprite Tools & Mock Engine Execution", () => {
   });
 
   it("get_canvas returns the pixels and dimensions", () => {
-    const canvas = engine.executeCommand("get_canvas", { frameIndex: 1 });
+    const canvas = engine.executeCommand("get_canvas", { frameNumber: 1 });
     expect(canvas.width).toBe(32);
     expect(canvas.height).toBe(32);
     expect(typeof canvas.rgbaBase64).toBe("string");
@@ -332,10 +332,10 @@ describe("Aseprite Tools & Mock Engine Execution", () => {
       expect(res.pixelsModified).toBe(1);
       expect(engine.activeFrameNumber).toBe(1); // active frame unchanged!
 
-      const frame2Grid = engine.executeCommand("get_pixel_grid", { frameIndex: 2, format: "hex" });
+      const frame2Grid = engine.executeCommand("get_pixel_grid", { frameNumber: 2, format: "hex" });
       expect(frame2Grid.grid[8][8]).toBe("#FF00FFFF");
 
-      const frame1Grid = engine.executeCommand("get_pixel_grid", { frameIndex: 1, format: "hex" });
+      const frame1Grid = engine.executeCommand("get_pixel_grid", { frameNumber: 1, format: "hex" });
       expect(frame1Grid.grid[8][8]).toBe("#00000000");
     });
 
@@ -564,15 +564,15 @@ describe("Aseprite Tools & Mock Engine Execution", () => {
       expect(engine.frames.map((f) => f.frameNumber)).toEqual([1, 2, 3]);
 
       // Previous frame 2 is now shifted to frame 3, and its pixel at (4,4) is preserved!
-      const shiftedGrid = engine.executeCommand("get_pixel_grid", { frameIndex: 3, format: "hex" });
+      const shiftedGrid = engine.executeCommand("get_pixel_grid", { frameNumber: 3, format: "hex" });
       expect(shiftedGrid.grid[4][4]).toBe("#222222FF");
 
       // Frame 1 pixel at (2,2) remains untouched
-      const frame1Grid = engine.executeCommand("get_pixel_grid", { frameIndex: 1, format: "hex" });
+      const frame1Grid = engine.executeCommand("get_pixel_grid", { frameNumber: 1, format: "hex" });
       expect(frame1Grid.grid[2][2]).toBe("#111111FF");
 
       // Newly inserted frame 2 is blank (transparent)
-      const frame2Grid = engine.executeCommand("get_pixel_grid", { frameIndex: 2, format: "hex" });
+      const frame2Grid = engine.executeCommand("get_pixel_grid", { frameNumber: 2, format: "hex" });
       expect(frame2Grid.grid[4][4]).toBe("#00000000");
 
       // The new frame becomes the active one, as in the editor
@@ -922,7 +922,7 @@ describe("Aseprite Tools & Mock Engine Execution", () => {
 
       // 3. Frame targeting without changing active frame
       engine.executeCommand("create_frame", { duration: 100 });
-      const frameCanvas = engine.executeCommand("get_canvas", { frameIndex: 2 });
+      const frameCanvas = engine.executeCommand("get_canvas", { frameNumber: 2 });
       expect(frameCanvas.frameNumber).toBe(2);
       expect(engine.executeCommand("get_canvas", {}).frameNumber).toBe(2); // the new frame is the active one
 

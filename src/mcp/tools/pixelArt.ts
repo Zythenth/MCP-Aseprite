@@ -15,6 +15,7 @@ import {
 } from "../../image/pixelArt.js";
 import { bridgeToolError, bridgeToolResult } from "./common.js";
 import { ReviewState } from "../reviewState.js";
+import { hexColor } from "../parameters.js";
 
 async function fetchCanvas(
   dispatcher: CommandDispatcher,
@@ -22,7 +23,7 @@ async function fetchCanvas(
   params: { frameNumber?: number; layerName?: string }
 ) {
   const result = await dispatcher.send<any>("get_canvas", {
-    frameIndex: params.frameNumber,
+    frameNumber: params.frameNumber,
     layerName: params.layerName,
   }, 10_000);
   if (typeof result.revision === "number") state.setRevision(result.revision);
@@ -109,7 +110,7 @@ export function registerPixelArtTools(
     "find_perceptual_palette_color",
     "Finds the nearest active-palette entry using CIEDE2000 rather than raw RGB distance.",
     {
-      color: z.string().describe("Target color in #RGB, #RGBA, #RRGGBB, or #RRGGBBAA format"),
+      color: hexColor().describe("Target color in #RGB, #RGBA, #RRGGBB, or #RRGGBBAA format"),
       includeTransparent: z.boolean().optional().default(false),
     },
     async (params) => {
@@ -145,7 +146,7 @@ export function registerPixelArtTools(
     "generate_palette_ramp",
     "Generates a deterministic lightness ramp around a base color with optional opposing shadow/highlight hue shifts. It does not modify the sprite.",
     {
-      baseColor: z.string(),
+      baseColor: hexColor(),
       steps: z.number().int().min(2).max(16).optional().default(5),
       shadowLightness: z.number().min(0).max(1).optional().default(0.18),
       highlightLightness: z.number().min(0).max(1).optional().default(0.82),
@@ -182,8 +183,8 @@ export function registerPixelArtTools(
       }).refine((region) => region.width * region.height <= MAX_PIXELS_BATCH, {
         message: `Dither region cannot exceed ${MAX_PIXELS_BATCH} pixels.`,
       }),
-      colorA: z.string(),
-      colorB: z.string(),
+      colorA: hexColor(),
+      colorB: hexColor(),
       amount: z.number().min(0).max(1).optional().default(0.5).describe("Approximate share of colorB"),
       matrixSize: z.union([z.literal(2), z.literal(4), z.literal(8)]).optional().default(4),
       layerName: z.string().optional(),

@@ -13,10 +13,12 @@ const layer = { layerName: "string", layerIndex: "int" };
 const frame = { frameNumber: "int" };
 const preview = { returnPreview: "bool" };
 const target = { ...layer, ...frame, ...preview };
+/** Present when the color mode of the sprite could not hold a color as asked: [{ requested, used, index }]. */
+const approximated = { approximatedColors: "array", approximatedColorCount: "int" };
 /** Every edit answers with these fields. */
-const edited = { success: "bool!", revision: "int!", bounds: "rect!", preview: "object" };
+const edited = { success: "bool!", revision: "int!", bounds: "rect!", preview: "object", ...approximated };
 const maybeEdited = { ...edited, changed: "bool!" };
-const painted = { pixelsModified: "int!", pixelsChanged: "int!", bounds: "rect!", revision: "int!", preview: "object" };
+const painted = { pixelsModified: "int!", pixelsChanged: "int!", bounds: "rect!", revision: "int!", preview: "object", ...approximated };
 const cels = {
     sourceLayerName: "string", sourceLayerIndex: "int", sourceFrame: "int!",
     targetLayerName: "string", targetLayerIndex: "int", targetFrame: "int!",
@@ -49,14 +51,14 @@ export const COMMAND_CONTRACTS = {
         oldDimensions: "object!", newDimensions: "object!", anchor: "string!", contentOffset: "point!",
     }),
     // --- Reading pixels
-    get_canvas: command("read", { frameNumber: "int", frameIndex: "int", layerName: "string" }, {
+    get_canvas: command("read", { frameNumber: "int", layerName: "string" }, {
         width: "int!", height: "int!", frameNumber: "int!", rgbaBase64: "string!", revision: "int!",
     }),
-    get_pixel_grid: command("read", { ...layer, frameNumber: "int", frameIndex: "int", format: "enum:hex,rgba,indexed,compact", region: "rect" }, {
+    get_pixel_grid: command("read", { ...layer, frameNumber: "int", format: "enum:hex,rgba,indexed,compact", region: "rect" }, {
         width: "int!", height: "int!", format: "string!", grid: "array!", palette: "array", indexedSource: "bool!",
         origin: "point", region: "rect", revision: "int!",
     }),
-    inspect_sprite: command("read", { ...layer, frameNumber: "int", frameIndex: "int", format: "enum:hex,rgba,indexed,compact", region: "rect" }, {
+    inspect_sprite: command("read", { ...layer, frameNumber: "int", format: "enum:hex,rgba,indexed,compact", region: "rect" }, {
         width: "int!", height: "int!", rgbaBase64: "string!", activeLayer: "string!", activeFrame: "int!", pixelGrid: "object!", revision: "int!",
     }),
     // --- Painting

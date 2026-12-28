@@ -110,7 +110,7 @@ describe("export_animation", () => {
   });
 
   it("exports GIF and sprite-sheet playback in the exact expanded tag order", async () => {
-    const gif = await handler({ format: "gif", outputPath: "exports/walk.gif", tag: "walk", scale: 2 });
+    const gif = await handler({ format: "gif", outputPath: "exports/walk.gif", tagName: "walk", scale: 2 });
     expect(gif.isError).toBeUndefined();
     expect(commands.at(-1)).toMatchObject({
       command: "render_animation_gif",
@@ -130,21 +130,12 @@ describe("export_animation", () => {
       params: { frameNumbers: [1, 2, 3, 2], layout: "grid", columns: 2 },
     });
 
-    const directSheet = await spriteSheetHandler({ outputPath: "exports/direct.png", tag: "walk" });
+    const directSheet = await spriteSheetHandler({ outputPath: "exports/direct.png", tagName: "walk" });
     expect(directSheet.isError).toBeUndefined();
     expect(commands.at(-1)).toMatchObject({
       command: "export_sprite_sheet",
-      params: { tagName: "walk", tag: undefined },
+      params: { tagName: "walk" },
     });
-
-    const conflictingTag = await handler({
-      format: "gif",
-      outputPath: "exports/conflict.gif",
-      tagName: "walk",
-      tag: "idle",
-    });
-    expect(conflictingTag.isError).toBe(true);
-    expect(parseText(conflictingTag).error).toMatch(/must match/i);
   });
 
   it("writes deterministic PNG-sequence names and reports their source frames", async () => {

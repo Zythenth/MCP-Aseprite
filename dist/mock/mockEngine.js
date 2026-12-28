@@ -3,6 +3,7 @@ import { PNG } from "pngjs";
 import { contractOf } from "../bridge/contracts/commands.js";
 import { randomUUID } from "node:crypto";
 import { MAX_PIXELS_BATCH, MAX_TILESET_PIXELS, MAX_ANIMATION_BATCH_OPERATIONS, MAX_ANIMATION_BATCH_FRAMES, MAX_ANIMATION_BATCH_PAYLOAD_BYTES, } from "../config.js";
+import { HEX_COLOR } from "../bridge/contracts/validate.js";
 export const MAX_CHANGE_JOURNAL_ENTRIES = 128;
 export function packRgba(r, g, b, a) {
     return (((a & 0xff) << 24) | ((b & 0xff) << 16) | ((g & 0xff) << 8) | (r & 0xff)) >>> 0;
@@ -67,43 +68,22 @@ function encodePixelBufferPng(width, height, pixels) {
     return PNG.sync.write(png).toString("base64");
 }
 export function hexToRgba(hex) {
-    const clean = hex.trim().replace(/^#/, "");
-    let r = 0, g = 0, b = 0, a = 255;
-    if (clean.length === 3) {
-        r = parseInt(clean[0] + clean[0], 16);
-        g = parseInt(clean[1] + clean[1], 16);
-        b = parseInt(clean[2] + clean[2], 16);
+    if (typeof hex !== "string" || !HEX_COLOR.test(hex)) {
+        throw Object.assign(new Error(`Invalid color '${hex}'. Use #RGB, #RGBA, #RRGGBB or #RRGGBBAA.`), { code: "INVALID_COLOR" });
     }
-    else if (clean.length === 4) {
-        r = parseInt(clean[0] + clean[0], 16);
-        g = parseInt(clean[1] + clean[1], 16);
-        b = parseInt(clean[2] + clean[2], 16);
-        a = parseInt(clean[3] + clean[3], 16);
-    }
-    else if (clean.length === 6) {
-        r = parseInt(clean.substring(0, 2), 16);
-        g = parseInt(clean.substring(2, 4), 16);
-        b = parseInt(clean.substring(4, 6), 16);
-    }
-    else if (clean.length === 8) {
-        r = parseInt(clean.substring(0, 2), 16);
-        g = parseInt(clean.substring(2, 4), 16);
-        b = parseInt(clean.substring(4, 6), 16);
-        a = parseInt(clean.substring(6, 8), 16);
-    }
-    else {
-        throw new Error(`Invalid hex color string: "${hex}"`);
-    }
-    if (isNaN(r) || isNaN(g) || isNaN(b) || isNaN(a)) {
-        throw new Error(`Failed to parse hex color: "${hex}"`);
-    }
-    return packRgba(r, g, b, a);
+    let digits = hex.slice(1);
+    if (digits.length < 6)
+        digits = [...digits].map((digit) => digit + digit).join("");
+    const channel = (index) => parseInt(digits.slice(index * 2, index * 2 + 2), 16);
+    return packRgba(channel(0), channel(1), channel(2), digits.length === 8 ? channel(3) : 255);
 }
 export function rgbaToHex(color) {
     const { r, g, b, a } = unpackRgba(color);
     const toHex = (n) => n.toString(16).padStart(2, "0").toUpperCase();
     return `#${toHex(r)}${toHex(g)}${toHex(b)}${toHex(a)}`;
 }
+/** The palette of a new indexed sprite, after its transparent entry. */
+const STARTING_COLORS = "000000 222034 45283C 663931 8F563B DF7126 D9A066 EEC39A FBF236 99E550 6ABE30 37946E 4B692F 524B24 323C39 3F3F74 306082 5B6EE1 639BFF 5FCDE4 CBDBFC FFFFFF 9BADB7 847E87 696A6A 595652 76428A AC3232 D95763 D77BBA 8F974A 8A6F30".split(" ");
 export class MockAsepriteEngine {
     sessionId = randomUUID();
     hasActiveSprite = true;
@@ -128,6 +108,8 @@ export class MockAsepriteEngine {
     tilemaps = new Map();
     mockExistingFiles = new Set();
     commandDepth = 0;
+    /** Colors that the running command could not write as asked, in the color mode of the sprite. */
+    approximatedColors = new Map();
     snapshotBefore = null;
     savedDocuments = new Map();
     constructor(width = 32, height = 32) {
@@ -200,6 +182,32 @@ export class MockAsepriteEngine {
             return 0; // outside cel is transparent
         }
         return cel.pixels[relY * cel.bounds.width + relX];
+    }
+    /** The color that the sprite can hold: a palette entry, a gray, or the color itself. */
+    encodeColor(hex) {
+        const requested = hexToRgba(hex);
+        const { r, g, b, a } = unpackRgba(requested);
+        if (this.colorMode === "rgb")
+            return requested;
+        let used;
+        let index;
+        if (this.colorMode === "grayscale") {
+            const gray = Math.floor((Math.max(r, g, b) + Math.min(r, g, b)) / 2);
+            used = packRgba(gray, gray, gray, a);
+        }
+        else {
+            if (a === 0)
+                return 0;
+            const distances = [...this.palette].map((entry, position) => {
+                const color = unpackRgba(entry);
+                return position === 0 ? Infinity : (color.r - r) ** 2 + (color.g - g) ** 2 + (color.b - b) ** 2 + (color.a - a) ** 2;
+            });
+            index = distances.indexOf(Math.min(...distances));
+            used = this.palette[index];
+        }
+        if (used !== requested && a > 0)
+            this.approximatedColors.set(requested, { requested: rgbaToHex(requested), used: rgbaToHex(used), ...(index === undefined ? {} : { index }) });
+        return used;
     }
     /** The points that would really change: the last color asked for each one, inside the canvas. */
     planPixelEdit(cel, points) {
@@ -639,10 +647,17 @@ export class MockAsepriteEngine {
     }
     executeCommand(command, params) {
         this.commandDepth++;
-        if (this.commandDepth === 1)
+        if (this.commandDepth === 1) {
             this.snapshotBefore = isUndoable(command) ? this.takeSnapshot() : null;
+            this.approximatedColors.clear();
+        }
         try {
-            return this.runCommand(command, params);
+            const result = this.runCommand(command, params);
+            if (this.commandDepth === 1 && this.approximatedColors.size > 0) {
+                result.approximatedColors = [...this.approximatedColors.values()].slice(0, 32);
+                result.approximatedColorCount = this.approximatedColors.size;
+            }
+            return result;
         }
         finally {
             this.commandDepth--;
@@ -696,7 +711,7 @@ export class MockAsepriteEngine {
             case "get_canvas": {
                 if (!this.hasActiveSprite)
                     throw new Error("No active sprite open in Aseprite.");
-                const targetFrame = this.resolveTargetFrame(params.frameIndex ?? params.frameNumber);
+                const targetFrame = this.resolveTargetFrame(params.frameNumber);
                 const frameNum = targetFrame.frameNumber;
                 let targetLayer;
                 if (params.layerName !== undefined) {
@@ -724,7 +739,7 @@ export class MockAsepriteEngine {
                 if (!this.hasActiveSprite)
                     throw new Error("No active sprite open in Aseprite.");
                 const targetLayer = this.resolveTargetLayer(params, false);
-                const targetFrame = this.resolveTargetFrame(params.frameIndex ?? params.frameNumber);
+                const targetFrame = this.resolveTargetFrame(params.frameNumber);
                 const frameNum = targetFrame.frameNumber;
                 let rx = 0;
                 let ry = 0;
@@ -764,7 +779,7 @@ export class MockAsepriteEngine {
                             row.push(unpackRgba(colorInt));
                         }
                         else if (format === "indexed") {
-                            row.push(colorInt);
+                            row.push(isIndexed ? (colorInt === 0 ? 0 : this.palette.indexOf(colorInt, 1)) : colorInt);
                         }
                         else if (format === "compact") {
                             const hex = rgbaToHex(colorInt);
@@ -819,7 +834,7 @@ export class MockAsepriteEngine {
                 const targetFrame = this.resolveTargetFrame(params.frameNumber);
                 const layerIdx = targetLayer.index;
                 const frameNum = targetFrame.frameNumber;
-                const edit = this.planPixelEdit(this.cels.get(`${layerIdx}:${frameNum}`), pixels.map((pixel) => ({ x: pixel.x, y: pixel.y, color: hexToRgba(pixel.color) })));
+                const edit = this.planPixelEdit(this.cels.get(`${layerIdx}:${frameNum}`), pixels.map((pixel) => ({ x: pixel.x, y: pixel.y, color: this.encodeColor(pixel.color) })));
                 const modifiedCount = edit.changes.length;
                 if (modifiedCount > 0) {
                     this.applyPixelEdit(layerIdx, frameNum, edit);
@@ -943,7 +958,7 @@ export class MockAsepriteEngine {
                                 if (typeof p.color !== "string") {
                                     throw new Error(`Pixel color must be a hex string at op ${idx}, pixel ${pIdx}.`);
                                 }
-                                const nativeColor = hexToRgba(p.color);
+                                const nativeColor = this.encodeColor(p.color);
                                 validatedPixels.push({ x: p.x, y: p.y, color: nativeColor });
                             }
                             plans.push({ op: "set_pixels", layer, frame, pixels: validatedPixels });
@@ -1150,6 +1165,8 @@ export class MockAsepriteEngine {
                 this.reset(w, h);
                 if (params.colorMode)
                     this.colorMode = params.colorMode;
+                if (this.colorMode === "indexed")
+                    this.palette = Uint32Array.from(["#0000", ...STARTING_COLORS.map((hex) => `#${hex}`)].map(hexToRgba));
                 this.recordChange({ revision: this.revision, pixelsChanged: 0, bounds: { x: 0, y: 0, width: this.width, height: this.height }, scope: "sprite", fullRefreshRequired: true, reason: "new_sprite" });
                 return {
                     success: true,
@@ -1211,7 +1228,7 @@ export class MockAsepriteEngine {
                 const targetFrame = this.resolveTargetFrame(params.frameNumber);
                 const cel = this.cels.get(`${targetLayer.index}:${targetFrame.frameNumber}`);
                 const targetColor = (cel ? this.getCelPixel(cel, x, y) : 0);
-                const newColor = hexToRgba(color);
+                const newColor = this.encodeColor(color);
                 if (targetColor === newColor && tolerance === 0) {
                     return {
                         pixelsModified: 0,
@@ -1602,7 +1619,7 @@ export class MockAsepriteEngine {
                     throw new Error("Cel already exists at target layer and frame.");
                 const width = params.width ?? this.width;
                 const height = params.height ?? this.height;
-                const color = hexToRgba(params.color ?? "#00000000");
+                const color = this.encodeColor(params.color ?? "#00000000");
                 const pixels = new Uint32Array(width * height);
                 pixels.fill(color);
                 const cel = {
@@ -2152,7 +2169,7 @@ export class MockAsepriteEngine {
                         throw new Error("Tile pixel outside tile bounds.");
                     }
                     const index = pixel.y * tileset.tileWidth + pixel.x;
-                    const color = hexToRgba(pixel.color);
+                    const color = this.encodeColor(pixel.color);
                     if (nextPixels[index] !== color) {
                         nextPixels[index] = color;
                         changed++;

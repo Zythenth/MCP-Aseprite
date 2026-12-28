@@ -4,13 +4,14 @@ import { bridgePreviewPngBase64 } from "../../image/bridgeCanvas.js";
 import { scaleNearestNeighbor } from "../../image/scaling.js";
 import { MAX_PIXELS_BATCH } from "../../config.js";
 import { bridgeToolError, bridgeToolResult } from "./common.js";
+import { hexColor } from "../parameters.js";
 export function registerEditingTools(server, dispatcher, stateTracker) {
     // 1. set_pixels (PRIMARY DRAWING TOOL)
     server.tool("set_pixels", "PRIMARY DRAWING TOOL: Paints tens to thousands of pixels in a single batch operation and single atomic undo step. Returns modified count, affected bounding box, and optional updated preview.", {
         pixels: z.array(z.object({
             x: z.number().int().describe("X coordinate in canvas space (0-indexed)"),
             y: z.number().int().describe("Y coordinate in canvas space (0-indexed)"),
-            color: z.string().describe("Hex color e.g. #FF0000FF, #363636FF, or #00000000 for transparent"),
+            color: hexColor().describe("Hex color e.g. #FF0000FF, #363636FF, or #00000000 for transparent"),
         })).min(1).max(MAX_PIXELS_BATCH).describe("Batch of pixel coordinates and hex colors to paint"),
         layerName: z.string().optional().describe("Optional target layer name (defaults to active layer)"),
         layerIndex: z.number().int().min(0).optional().describe("Optional target layer index"),
@@ -47,6 +48,8 @@ export function registerEditingTools(server, dispatcher, stateTracker) {
                     success: true,
                     pixelsModified: res.pixelsModified ?? res.modifiedPixels ?? params.pixels.length,
                     bounds: res.bounds ?? { x: 0, y: 0, width: 0, height: 0 },
+                    approximatedColors: res.approximatedColors,
+                    approximatedColorCount: res.approximatedColorCount,
                     revision: res.revision,
                 }, null, 2),
             });
@@ -60,7 +63,7 @@ export function registerEditingTools(server, dispatcher, stateTracker) {
     server.tool("set_pixel", "Paints a single pixel at (x, y) with the specified color within an atomic undo transaction.", {
         x: z.number().int().describe("X coordinate in canvas space"),
         y: z.number().int().describe("Y coordinate in canvas space"),
-        color: z.string().describe("Hex color (#RRGGBBAA or #RRGGBB)"),
+        color: hexColor().describe("Hex color (#RRGGBBAA or #RRGGBB)"),
         layerName: z.string().optional().describe("Optional target layer name"),
         layerIndex: z.number().int().min(0).optional().describe("Optional target layer index"),
         frameNumber: z.number().int().positive().optional().describe("Target frame number (1-indexed)"),
@@ -86,6 +89,8 @@ export function registerEditingTools(server, dispatcher, stateTracker) {
                     success: true,
                     pixelsModified: res.pixelsModified ?? 1,
                     bounds: res.bounds ?? { x: params.x, y: params.y, width: 1, height: 1 },
+                    approximatedColors: res.approximatedColors,
+                    approximatedColorCount: res.approximatedColorCount,
                     revision: res.revision,
                 }, null, 2),
             });
@@ -97,7 +102,7 @@ export function registerEditingTools(server, dispatcher, stateTracker) {
     });
     // 3. erase_pixels
     server.tool("erase_pixels", "Erases a list of pixel coordinates by turning them transparent (#00000000) within a single undo transaction.", {
-        points: z.array(z.object({
+        pixels: z.array(z.object({
             x: z.number().int(),
             y: z.number().int(),
         })).min(1).max(MAX_PIXELS_BATCH).describe("List of (x, y) pixel coordinates to erase"),
@@ -107,7 +112,7 @@ export function registerEditingTools(server, dispatcher, stateTracker) {
         returnPreview: z.boolean().optional().default(false).describe("When true, returns updated preview image"),
     }, async (params) => {
         try {
-            const res = await dispatcher.send("erase_pixels", params, 10000);
+            const res = await dispatcher.send("erase_pixels", { ...params, pixels: undefined, points: params.pixels }, 10000);
             if (typeof res.revision === "number") {
                 stateTracker.setRevision(res.revision);
             }
@@ -124,8 +129,10 @@ export function registerEditingTools(server, dispatcher, stateTracker) {
                 type: "text",
                 text: JSON.stringify({
                     success: true,
-                    pixelsErased: res.pixelsErased ?? res.pixelsModified ?? params.points.length,
+                    pixelsErased: res.pixelsErased ?? res.pixelsModified ?? params.pixels.length,
                     bounds: res.bounds ?? { x: 0, y: 0, width: 0, height: 0 },
+                    approximatedColors: res.approximatedColors,
+                    approximatedColorCount: res.approximatedColorCount,
                     revision: res.revision,
                 }, null, 2),
             });

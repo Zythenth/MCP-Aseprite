@@ -89,7 +89,7 @@ describe("analyze_animation_temporal tool layer", () => {
           if (mutateRevisionDuringFetch) {
             revision += 1;
           }
-          const pngBase64 = framePngs.get(params.frameIndex) || framePngs.get(1)!;
+          const pngBase64 = framePngs.get(params.frameNumber) || framePngs.get(1)!;
           return { pngBase64, revision };
         }
         throw new Error(`Unexpected command: ${command}`);

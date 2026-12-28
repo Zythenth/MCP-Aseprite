@@ -1,0 +1,13 @@
+import { z } from "zod";
+export declare const hexColor: () => z.ZodString;
+export interface CheckedInput {
+    args: Record<string, unknown>;
+    warnings: string[];
+    problems: string[];
+}
+/** The strict schema of a tool, and the check that its arguments go through. */
+export declare function toolParameters(shape: z.ZodRawShape): {
+    schema: z.ZodObject<z.ZodRawShape>;
+    check: (input: unknown) => Promise<CheckedInput>;
+};
+//# sourceMappingURL=parameters.d.ts.map
