@@ -375,7 +375,7 @@ describe.skipIf(!hasRealEditor)("artwork integrity in the real editor", () => {
     fs.chmodSync(file, 0o640);
     await editor.ok("set_pixel", { x: 2, y: 1, color: GREEN });
     expect(await editor.ok("save_sprite")).toMatchObject({ filename: file, isModified: false });
-    expect(fs.statSync(file).mode & 0o777, "the permissions of the file changed").toBe(0o640);
+    expect(fs.statSync(file).mode & 0o777, "the permissions of the file changed").toBe(process.platform === "win32" ? 0o666 : 0o640);
     expect(celPixels(editor.readFile(file), "Layer 1")).toEqual({ "1,1": RED, "2,1": GREEN });
     expect(fs.readdirSync(folder)).toEqual(["art.aseprite"]);
   });

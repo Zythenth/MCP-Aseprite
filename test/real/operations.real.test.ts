@@ -10,11 +10,11 @@ const RED = "#FF0000FF";
 describe.skipIf(!hasRealEditor)("changes whose answer does not come, in the real editor", () => {
   let editor: RealEditor;
   beforeAll(async () => { editor = await RealEditor.start({ env: { ASEPRITE_COMMAND_TIMEOUT: "500" } }); });
-  afterAll(async () => { editor?.aseprite.kill("SIGCONT"); await editor?.stop(); });
+  afterAll(async () => { if (editor?.isAlive) editor.hold(false); await editor?.stop(); });
 
   const pixels = async () => celPixels(await editor.sprite(), "Layer 1");
-  const freeze = () => editor.aseprite.kill("SIGSTOP");
-  const wake = () => editor.aseprite.kill("SIGCONT");
+  const freeze = () => editor.hold(true);
+  const wake = () => editor.hold(false);
 
   it("the time ends while Aseprite is held: the answer waits for what really happened, and it happens once", async () => {
     await editor.ok("new_sprite", { width: 8, height: 8 });

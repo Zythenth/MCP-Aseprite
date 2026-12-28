@@ -15,7 +15,7 @@ function init(plugin)
     local fn, compileError = load(source, "@" .. debug.getinfo(1, "S").source:sub(2))
     local ok, result = false, compileError
     if fn then ok, result = pcall(fn) end
-    local output = io.open(dir .. "/out.tmp", "w")
+    local output = io.open(dir .. "/out.tmp", "wb")
     output:write((ok and "OK\n" or "ERR\n") .. tostring(result))
     output:close()
     os.rename(dir .. "/out.tmp", dir .. "/out.txt")

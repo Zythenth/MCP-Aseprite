@@ -470,6 +470,13 @@ export class RealEditor {
     fs.writeFileSync(file, PNG.sync.write(png));
   }
 
+  /** Holds the editor in the middle of whatever it does, as a computer without a moment to spare, until it is let go. */
+  public hold(held: boolean): void {
+    if (process.platform !== "win32") { this.aseprite.kill(held ? "SIGSTOP" : "SIGCONT"); return; }
+    const action = held ? "NtSuspendProcess" : "NtResumeProcess";
+    execFileSync("powershell", ["-NoProfile", "-Command", `Add-Type -Namespace Held -Name Editor -MemberDefinition '[DllImport(\"ntdll.dll\")] public static extern int ${action}(IntPtr process);'; exit [Held.Editor]::${action}((Get-Process -Id ${this.aseprite.pid}).Handle)`]);
+  }
+
   /** Resident memory of a process in megabytes. */
   public memoryOf({ pid }: { pid?: number }): number {
     if (process.platform === "win32") {
@@ -482,6 +489,10 @@ export class RealEditor {
     for (const client of this.clients) await client.close().catch(() => undefined);
     for (const child of [this.aseprite, this.daemon, this.xvfb]) {
       if (child && child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
+    }
+    // A daemon that a server started is nobody's child, and Windows does not remove the folder where it runs.
+    if (process.platform === "win32") {
+      try { execFileSync("powershell", ["-NoProfile", "-Command", `Get-NetTCPConnection -State Listen -LocalPort ${this.port} | ForEach-Object { Stop-Process -Force -Id $_.OwningProcess }`], { stdio: "ignore" }); } catch { /* there is none */ }
     }
     // The daemon that the packaged extension starts is nobody's child, and runs from this folder.
     if (this.options.packaged) {
