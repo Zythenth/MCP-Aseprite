@@ -1228,6 +1228,7 @@ function documents.of(spr)
   if not document then
     document = { id = tostring(Uuid()), revision = 1, journal = {}, sprite = spr, shownLayers = documents.shownLayers(spr) }
     documents.open[spr.id] = document
+    documents.forgetSteps(document)
     documents.watch(document)
   end
   return document
@@ -1242,6 +1243,70 @@ function documents.find(id)
     local document = documents.of(spr)
     if document.id == id then return document end
   end
+end
+
+-- Who made each step of the undo history, so that nobody undoes the work of somebody else by
+-- accident. Steps of the user, and those from before the bridge knew the sprite, have no client.
+function documents.forgetSteps(document)
+  local history, serial = document.sprite.undoHistory, document.history and document.history.serial or 0
+  local steps = {}
+  for index = 1, history.undoSteps + history.redoSteps do steps[index] = { serial = serial + index } end
+  document.history = { steps = steps, position = history.undoSteps, serial = serial + #steps }
+end
+
+function documents.madeBy(step, mine)
+  return step.client == nil and "user" or mine[step.client] and "you" or "another conversation"
+end
+
+function documents.recordStep(document, fromUndo)
+  local history, position = document.history, document.sprite.undoHistory.undoSteps
+  local steps, client = history.steps, state.isExecutingMcp and documents.client or nil
+  if fromUndo then
+    for index = position + 1, history.position do
+      if steps[index] then steps[index].undoneBy = client or "user" end
+    end
+    history.position = position
+    return
+  end
+  local expected = (app.preferences.undo.allow_nonlinear_history and #steps or history.position) + 1
+  -- With a size limit, the editor drops the oldest steps, some of them after this event.
+  for _ = position + 1, expected do table.remove(steps, 1) end
+  for index = #steps, position, -1 do steps[index] = nil end
+  history.serial = history.serial + 1
+  steps[position] = { serial = history.serial, client = client, command = client and state.runningCommand }
+  history.position = position
+end
+
+function documents.steps(document)
+  local known, history = document.history, document.sprite.undoHistory
+  local dropped = known.position - history.undoSteps
+  if dropped > 0 and #known.steps - dropped == history.undoSteps + history.redoSteps then
+    for _ = 1, dropped do table.remove(known.steps, 1) end
+    known.position = history.undoSteps
+  elseif dropped ~= 0 or #known.steps ~= history.undoSteps + history.redoSteps then
+    documents.forgetSteps(document)
+  end
+  return document.history.steps, document.history.position
+end
+
+-- The place where the history is now, to come back to it. The client goes along because the
+-- same conversation may have another one after it connects again.
+function documents.mark(document)
+  local steps, position = documents.steps(document)
+  return (position > 0 and steps[position].serial or 0) .. "@" .. documents.client
+end
+
+-- How many steps were made after a mark, and by whom.
+function documents.since(document, mark)
+  local steps, position = documents.steps(document)
+  local serial, client = mark:match("^(%d+)@(.+)$")
+  serial = tonumber(serial)
+  local start = serial == 0 and (#steps == 0 or steps[1].serial == 1) and 0 or nil
+  for index, step in ipairs(steps) do if step.serial == serial then start = index end end
+  if not start then
+    fail("STEP_FORGOTTEN", "Nothing was done: that point is not in the undo history of the sprite any more.")
+  end
+  return math.max(0, position - start), client
 end
 
 function documents.advance(document, scope, count, bounds, fullRefreshRequired, reason)
@@ -1262,6 +1327,12 @@ local function rectToTable(rect)
   return { x = rect.x, y = rect.y, width = rect.width, height = rect.height }
 end
 
+-- The change is already made, so a preview that fails is not a command that failed.
+local function addPreview(result, spr, frameNumber)
+  local ok, problem = pcall(attachFramePreview, result, spr, frameNumber)
+  if not ok then result.previewError = "The change was made, but its preview failed: " .. tostring(problem) end
+end
+
 local function finishMutation(params, result, scope, bounds, frameNumber, fullRefreshRequired)
   local spr = app.sprite
   result = result or {}
@@ -1269,9 +1340,7 @@ local function finishMutation(params, result, scope, bounds, frameNumber, fullRe
   if result.changed == nil then result.changed = true end
   result.bounds = bounds or (spr and rectToTable(spr.bounds)) or { x = 0, y = 0, width = 0, height = 0 }
   if spr then documents.advance(documents.of(spr), scope or "structure", 0, result.bounds, fullRefreshRequired == true, "mcp_mutation") end
-  if params and params.returnPreview and spr then
-    attachFramePreview(result, spr, frameNumber)
-  end
+  if params and params.returnPreview and spr then addPreview(result, spr, frameNumber) end
   return result
 end
 
@@ -1297,7 +1366,7 @@ end
 -- What a command answers when the sprite already was as asked.
 local function nothingChanged(params, result, bounds, frameNumber)
   result.success, result.changed, result.bounds = true, false, bounds
-  if params.returnPreview then attachFramePreview(result, app.sprite, frameNumber) end
+  if params.returnPreview then addPreview(result, app.sprite, frameNumber) end
   return result
 end
 
@@ -1547,7 +1616,7 @@ end
 -- Command Contract
 -- ------------------------------------------------------------------------------
 -- BEGIN GENERATED CONTRACT (npm run generate:contract; do not edit by hand)
-local BRIDGE_VERSION, BRIDGE_BUILD = "0.1.0", "e3e3b094f4f6"
+local BRIDGE_VERSION, BRIDGE_BUILD = "0.1.0", "4ab81cae40a0"
 local COMMAND_CONTRACT = {
   aseprite_status = { access = "read", readOnly = true, params = { } },
   get_sprite_info = { access = "read", readOnly = true, params = { } },
@@ -1568,8 +1637,9 @@ local COMMAND_CONTRACT = {
   flood_fill = { access = "fill", needsDocument = true, params = { x = "int!", y = "int!", color = "color!", tolerance = "int", contiguous = "bool", layerName = "string", layerIndex = "int", frameNumber = "int", returnPreview = "bool" } },
   replace_color = { access = "fill", needsDocument = true, params = { fromColor = "color!", toColor = "color!", tolerance = "int", layerName = "string", layerIndex = "int", frameNumber = "int", returnPreview = "bool" } },
   batch_animation_edits = { access = "composite", needsDocument = true, params = { operations = "array!", returnPreview = "bool" } },
-  undo = { access = "history", needsDocument = true, params = { returnPreview = "bool" } },
-  redo = { access = "history", needsDocument = true, params = { returnPreview = "bool" } },
+  undo = { access = "history", needsDocument = true, params = { steps = "int", mark = "string", includeOthers = "bool", returnPreview = "bool" } },
+  redo = { access = "history", needsDocument = true, params = { steps = "int", includeOthers = "bool", returnPreview = "bool" } },
+  get_history = { access = "read", readOnly = true, params = { mark = "string", limit = "int" } },
   get_palette = { access = "read", readOnly = true, params = { } },
   set_palette_color = { access = "structure", needsDocument = true, params = { index = "int!", color = "color!", returnPreview = "bool" } },
   find_palette_color = { access = "read", readOnly = true, params = { color = "color!", findNearest = "bool" } },
@@ -1998,7 +2068,7 @@ handlers.set_pixels = function(params)
   }
   wroteTo(spr, targetLayer, targetFrame, res)
   if params.returnPreview then
-    attachFramePreview(res, spr, targetFrame.frameNumber)
+    addPreview(res, spr, targetFrame.frameNumber)
   end
   return res
 end
@@ -2394,7 +2464,7 @@ handlers.batch_animation_edits = function(params)
     }
     if params and params.returnPreview and spr then
       local previewFrame = documents.impliedFrame(spr)
-      attachFramePreview(noChangeResult, spr, previewFrame)
+      addPreview(noChangeResult, spr, previewFrame)
     end
     return noChangeResult
   end
@@ -2449,24 +2519,79 @@ handlers.batch_animation_edits = function(params)
   }, "animation", bounds, primaryFrame, false)
 end
 
-handlers.undo = function(params)
-  local spr = app.sprite
-  if not spr then error("No active sprite.") end
+-- Undoes or redoes steps, all of them or none. `mine` is who the steps must be of.
+local function travel(params, name, count, mine)
+  local document = documents.active()
+  if not document then error("No active sprite.") end
+  local spr, back = document.sprite, name == "undo"
+  local steps, position = documents.steps(document)
+  local available = back and position or #steps - position
+  if available == 0 then fail(back and "NOTHING_TO_UNDO" or "NOTHING_TO_REDO", "Nothing was done: the sprite has nothing to " .. name .. ".") end
+  if count > available then fail("INVALID_PARAMS", "Nothing was done: the sprite has only " .. available .. " steps to " .. name .. ".") end
+
+  local done, others = listOf(), 0
+  for offset = 1, count do
+    local step = steps[back and position - offset + 1 or position + offset]
+    -- Whoever undid a step may do it again, whoever made it.
+    if not mine[back and step.client or not back and step.undoneBy or "user"] then others = others + 1 end
+    table.insert(done, { command = step.command, by = documents.madeBy(step, mine) })
+  end
+  if others > 0 and params.includeOthers ~= true then
+    fail("STEP_OF_OTHERS", "Nothing was done: " .. (count == 1 and "this step was" or others .. " of these " .. count .. " steps were")
+      .. (back and " not made by you" or " not undone by you") .. ". Use includeOthers: true only when the user asks to " .. name .. " it.", { steps = done })
+  end
+
+  local layer, frame = app.layer, documents.activeFrame()
+  local nested = state.isExecutingMcp
   state.isExecutingMcp = true
-  app.undo()
+  local ok, problem = pcall(function()
+    for _ = 1, count do if back then app.undo() else app.redo() end end
+  end)
+  state.isExecutingMcp = nested
+  if not ok then error(problem, 0) end
+  -- The editor may go to where the change was. The user stays where they are.
+  pcall(function() app.layer = layer end)
+  app.frame = math.min(frame, #spr.frames)
   app.refresh()
-  state.isExecutingMcp = false
-  return finishMutation(params, { message = "Undo executed successfully" }, "undo", rectToTable(spr.bounds), nil, true)
+  local _, now = documents.steps(document)
+  return finishMutation(params, {
+    steps = done, undoLeft = now, redoLeft = #document.history.steps - now
+  }, name, rectToTable(spr.bounds), nil, true)
+end
+
+handlers.undo = function(params)
+  local mine, count = { [documents.client] = true }, params.steps or 1
+  if params.mark then
+    local document = documents.active()
+    if not document then error("No active sprite.") end
+    local since, client = documents.since(document, params.mark)
+    if since == 0 then return nothingChanged(params, { steps = listOf(), undoLeft = document.history.position, redoLeft = #document.history.steps - document.history.position }, rectToTable(app.sprite.bounds)) end
+    mine[client], count = true, since
+  end
+  if count < 1 then error("steps must be 1 or more.") end
+  return travel(params, "undo", count, mine)
 end
 
 handlers.redo = function(params)
-  local spr = app.sprite
-  if not spr then error("No active sprite.") end
-  state.isExecutingMcp = true
-  app.redo()
-  app.refresh()
-  state.isExecutingMcp = false
-  return finishMutation(params, { message = "Redo executed successfully" }, "redo", rectToTable(spr.bounds), nil, true)
+  if (params.steps or 1) < 1 then error("steps must be 1 or more.") end
+  return travel(params, "redo", params.steps or 1, { [documents.client] = true })
+end
+
+handlers.get_history = function(params)
+  local document = documents.active()
+  if not document then error("No active sprite.") end
+  local steps, position = documents.steps(document)
+  local since, client = nil, nil
+  if params.mark then since, client = documents.since(document, params.mark) end
+  local mine = { [documents.client] = true, [client or documents.client] = true }
+  local list, others = listOf(), 0
+  for index = position, math.max(1, position - (since or params.limit or 20) + 1), -1 do
+    local step = steps[index]
+    local by = documents.madeBy(step, mine)
+    if by ~= "you" then others = others + 1 end
+    table.insert(list, { command = step.command, by = by })
+  end
+  return { success = true, steps = list, others = others, undoLeft = position, redoLeft = #steps - position, mark = documents.mark(document) }
 end
 
 -- Shape tools
@@ -4606,7 +4731,7 @@ handlers.new_sprite = function(params)
   app.sprite = spr
   app.refresh()
   local result = { success = true, width = w, height = h, colorMode = params.colorMode or "rgb" }
-  if params.returnPreview then attachFramePreview(result, spr, 1) end
+  if params.returnPreview then addPreview(result, spr, 1) end
   return result
 end
 
@@ -5044,7 +5169,7 @@ end
 handlers.reserve_document = function(params)
   if params.seconds < 1 or params.seconds > 600 then error("seconds must be between 1 and 600.") end
   documents.active().reservation = { client = documents.client, reason = params.reason, seconds = params.seconds, untilTime = os.time() + params.seconds }
-  return { success = true, reason = params.reason, seconds = params.seconds }
+  return { success = true, reason = params.reason, seconds = params.seconds, mark = documents.mark(documents.active()) }
 end
 
 handlers.release_document = function()
@@ -5131,8 +5256,9 @@ end
 function documents.watch(document)
   local spr = document.sprite
   local code = spr.events:on('change', function(ev)
-    if state.isExecutingMcp then return end
     local fromUndo = ev and ev.fromUndo or false
+    documents.recordStep(document, fromUndo)
+    if state.isExecutingMcp then return end
     documents.advance(document, "external", 0, JSON_NULL, true, fromUndo and "external_undo" or "external_edit")
     if state.runningCommands == 0 then documents.report(fromUndo) end
   end)

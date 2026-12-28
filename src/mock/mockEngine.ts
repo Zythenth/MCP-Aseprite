@@ -101,6 +101,11 @@ export interface MockTransaction {
   revisionAfter: number;
   before: MockDocumentSnapshot;
   after: MockDocumentSnapshot;
+  serial: number;
+  /** Null when the user did it by hand. */
+  client: string | null;
+  undoneBy?: string | null;
+  command: string;
 }
 
 /** The whole document. Pixel arrays are shared, because edits replace them instead of changing them. */
@@ -252,7 +257,9 @@ export class MockAsepriteEngine {
   /** Colors that the running command could not write as asked, in the color mode of the sprite. */
   private approximatedColors = new Map<number, { requested: string; used: string; index?: number }>();
   private snapshotBefore: MockDocumentSnapshot | null = null;
-  private client = "daemon";
+  private client: string | null = "daemon";
+  private runningCommand = "";
+  private serial = 0;
   private reservation: { client: string; reason: string; until: number } | null = null;
   private savedDocuments = new Map<string, MockDocumentSnapshot>();
 
@@ -405,6 +412,30 @@ export class MockAsepriteEngine {
     }
   }
 
+  private describeStep(step: MockTransaction, mine: Array<string | null | undefined>): { command?: string; by: string } {
+    if (step.client === null) return { by: "user" };
+    return { command: step.command, by: mine.includes(step.client) ? "you" : "another conversation" };
+  }
+
+  private mark(): string {
+    return `${this.undoStack.at(-1)?.serial ?? 0}@${this.client}`;
+  }
+
+  private since(mark: string): { count: number; client: string } {
+    const [serial, client] = mark.split(/@(.*)/);
+    const all = [...this.undoStack, ...[...this.redoStack].reverse()];
+    const start = Number(serial) === 0 ? 0 : all.findIndex((step) => step.serial === Number(serial)) + 1;
+    if (start === 0 && Number(serial) !== 0) throw this.refusal("STEP_FORGOTTEN", "Nothing was done: that point is not in the undo history of the sprite any more.");
+    return { count: Math.max(0, this.undoStack.length - start), client };
+  }
+
+  /** What the user does by hand in the editor. */
+  public byUser(command: string, params: Record<string, any>): any {
+    const { client } = this;
+    this.client = null;
+    try { return this.executeCommand(command, params); } finally { this.client = client; }
+  }
+
   private pushUndo(name: string): void {
     if (!this.snapshotBefore) return;
     this.undoStack.push({
@@ -414,6 +445,9 @@ export class MockAsepriteEngine {
       revisionAfter: this.revision,
       before: this.snapshotBefore,
       after: this.takeSnapshot(),
+      serial: ++this.serial,
+      client: this.client,
+      command: this.runningCommand,
     });
     this.redoStack = [];
   }
@@ -913,6 +947,7 @@ export class MockAsepriteEngine {
   public executeCommand(command: string, params: Record<string, any>): any {
     this.commandDepth++;
     if (this.commandDepth === 1) {
+      this.runningCommand = command;
       this.snapshotBefore = isUndoable(command) ? this.takeSnapshot() : null;
       this.approximatedColors.clear();
     }
@@ -1427,24 +1462,45 @@ export class MockAsepriteEngine {
         return result;
       }
 
-      case "undo": {
-        if (!this.hasActiveSprite) throw new Error("No active sprite.");
-        if (this.undoStack.length === 0) throw new Error("No undo transactions available.");
-
-        const tx = this.undoStack.pop()!;
-        this.restoreSnapshot(tx.before);
-        this.redoStack.push(tx);
-        return this.finishMutation(params, { message: "Undo executed successfully" }, { x: 0, y: 0, width: this.width, height: this.height }, "undo", this.activeFrameNumber, true);
-      }
-
+      case "undo":
       case "redo": {
         if (!this.hasActiveSprite) throw new Error("No active sprite.");
-        if (this.redoStack.length === 0) throw new Error("No redo transactions available.");
+        const back = command === "undo";
+        const [from, to] = back ? [this.undoStack, this.redoStack] : [this.redoStack, this.undoStack];
+        const since = params.mark ? this.since(params.mark) : null;
+        const mine = [this.client, since?.client];
+        const count = since?.count ?? params.steps ?? 1;
+        if (count < 1 && !since) throw new Error("steps must be 1 or more.");
+        const left = () => ({ undoLeft: this.undoStack.length, redoLeft: this.redoStack.length });
+        if (count === 0) return this.nothingChanged(params, { steps: [], ...left() });
+        if (from.length === 0) throw this.refusal(back ? "NOTHING_TO_UNDO" : "NOTHING_TO_REDO", `Nothing was done: the sprite has nothing to ${command}.`);
+        if (count > from.length) throw this.refusal("INVALID_PARAMS", `Nothing was done: the sprite has only ${from.length} steps to ${command}.`);
+        const steps = from.slice(-count).reverse();
+        if (!params.includeOthers && steps.some((step) => !mine.includes(back ? step.client ?? undefined : step.undoneBy ?? undefined))) {
+          throw this.refusal("STEP_OF_OTHERS", `Nothing was done: some of these ${count} steps were not ${back ? "made" : "undone"} by you. Use includeOthers: true only when the user asks to ${command} it.`);
+        }
+        const { activeFrameNumber: frame } = this;
+        const layer = this.layers.find((item) => item.index === this.activeLayerIndex)?.uuid;
+        for (const step of steps) {
+          from.pop();
+          this.restoreSnapshot(back ? step.before : step.after);
+          if (back) step.undoneBy = this.client;
+          to.push(step);
+        }
+        this.activeFrameNumber = Math.min(frame, this.frames.length);
+        this.activeLayerIndex = this.layers.find((item) => item.uuid === layer)?.index ?? this.activeLayerIndex;
+        return this.finishMutation(params, { steps: steps.map((step) => this.describeStep(step, mine)), ...left() }, this.canvasBounds(), command, this.activeFrameNumber, true);
+      }
 
-        const tx = this.redoStack.pop()!;
-        this.restoreSnapshot(tx.after);
-        this.undoStack.push(tx);
-        return this.finishMutation(params, { message: "Redo executed successfully" }, { x: 0, y: 0, width: this.width, height: this.height }, "redo", this.activeFrameNumber, true);
+      case "get_history": {
+        if (!this.hasActiveSprite) throw new Error("No active sprite.");
+        const since = params.mark ? this.since(params.mark) : null;
+        const count = since?.count ?? params.limit ?? 20;
+        const steps = (count > 0 ? this.undoStack.slice(-count).reverse() : []).map((step) => this.describeStep(step, [this.client, since?.client]));
+        return {
+          success: true, steps, others: steps.filter((step) => step.by !== "you").length,
+          undoLeft: this.undoStack.length, redoLeft: this.redoStack.length, mark: this.mark(),
+        };
       }
 
       case "new_sprite": {
@@ -1805,8 +1861,8 @@ export class MockAsepriteEngine {
 
       case "reserve_document":
         if (params.seconds < 1 || params.seconds > 600) throw new Error("seconds must be between 1 and 600.");
-        this.reservation = { client: this.client, reason: params.reason, until: Date.now() + params.seconds * 1000 };
-        return { success: true, reason: params.reason, seconds: params.seconds };
+        this.reservation = { client: this.client!, reason: params.reason, until: Date.now() + params.seconds * 1000 };
+        return { success: true, reason: params.reason, seconds: params.seconds, mark: this.mark() };
 
       case "release_document": {
         const released = this.reservation !== null;

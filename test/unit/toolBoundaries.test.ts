@@ -142,16 +142,16 @@ describe("Tool boundaries", () => {
       const engine = new MockAsepriteEngine(16, 16);
       
       // Empty undo stack throws descriptive error
-      expect(() => engine.executeCommand("undo", {})).toThrow(/No undo transactions available/);
+      expect(() => engine.executeCommand("undo", {})).toThrow(/nothing to undo/);
 
       // Empty redo stack throws descriptive error
-      expect(() => engine.executeCommand("redo", {})).toThrow(/No redo transactions available/);
+      expect(() => engine.executeCommand("redo", {})).toThrow(/nothing to redo/);
 
       // Mutate -> Undo -> Mutate -> Redo must fail (redo stack invalidated)
       engine.executeCommand("set_pixel", { x: 0, y: 0, color: "#111111FF" });
       engine.executeCommand("undo", {});
       engine.executeCommand("set_pixel", { x: 1, y: 1, color: "#222222FF" });
-      expect(() => engine.executeCommand("redo", {})).toThrow(/No redo transactions available/);
+      expect(() => engine.executeCommand("redo", {})).toThrow(/nothing to redo/);
     });
   });
 

@@ -93,9 +93,19 @@ describe.skipIf(!hasRealEditor)("two conversations on one sprite", () => {
     await editor.ok("aseprite_status", {}, painter);
     await editor.ok("begin_live_painting_stage", { stage: "blocks", description: "two" }, painter);
     expect((await editor.call("set_pixel", { x: 3, y: 1, color: BLUE }, other)).json.code).toBe("DOCUMENT_RESERVED");
+    // The conversation is the same after the daemon falls, and the other one still is another.
+    const fell = new Promise((resolve) => editor.daemon.once("exit", resolve));
+    editor.daemon.kill("SIGKILL");
+    await fell;
+    await editor.startDaemon();
+    for (const client of [painter, other]) await editor.waitConnected(client);
+    await editor.ok("aseprite_status", {}, other);
+    expect((await editor.call("set_pixel", { x: 3, y: 1, color: BLUE }, other)).json.code).toBe("DOCUMENT_RESERVED");
+    await editor.ok("set_pixel", { x: 4, y: 4, color: RED }, painter);
+    await editor.ok("aseprite_status", {}, other);
     await painter.close();
     await expect.poll(async () => (await editor.call("set_pixel", { x: 3, y: 1, color: BLUE }, other)).isError, { timeout: 5_000 }).toBe(false);
-    expect(celPixels(await editor.sprite(), "Layer 1")).toEqual({ "2,2": RED, "1,1": BLUE, "3,1": BLUE });
+    expect(celPixels(await editor.sprite(), "Layer 1")).toEqual({ "2,2": RED, "1,1": BLUE, "3,1": BLUE, "4,4": RED });
   });
 
   it("a directional animation is one step of undo, leaves the other tags alone and nothing behind when it fails", async () => {

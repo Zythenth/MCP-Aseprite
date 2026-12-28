@@ -238,12 +238,12 @@ describe("Tier 2: Boundary & Corner Cases", () => {
   describe("Category 5: Undo / Redo Extremes", () => {
     it("Case 1: calling undo on a pristine sprite returns a clean error", async () => {
       const res = await harness.callTool("undo");
-      assertToolError(res, undefined, "no undo");
+      assertToolError(res, undefined, "nothing_to_undo");
     });
 
     it("Case 2: calling redo on an empty redo stack returns a clean error", async () => {
       const res = await harness.callTool("redo");
-      assertToolError(res, undefined, "no redo");
+      assertToolError(res, undefined, "nothing_to_redo");
     });
 
     it("Case 3: reverts multiple sequential edits (10 operations) in exact reverse order", async () => {
@@ -261,7 +261,7 @@ describe("Tier 2: Boundary & Corner Cases", () => {
 
       // Final undo should fail cleanly
       const finalUndo = await harness.callTool("undo");
-      assertToolError(finalUndo, undefined, "no undo");
+      assertToolError(finalUndo, undefined, "nothing_to_undo");
     });
 
     it("Case 4: new drawing operation after undo completely purges the redo stack", async () => {
@@ -273,7 +273,7 @@ describe("Tier 2: Boundary & Corner Cases", () => {
 
       // Redo should now be empty and fail
       const redoRes = await harness.callTool("redo");
-      assertToolError(redoRes, undefined, "no redo");
+      assertToolError(redoRes, undefined, "nothing_to_redo");
     });
 
     it("Case 5: undo of resize_canvas restores original canvas dimensions", async () => {

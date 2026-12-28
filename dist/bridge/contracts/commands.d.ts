@@ -47,6 +47,7 @@ export declare const COMMAND_CONTRACTS: {
     batch_animation_edits: CommandContract;
     undo: CommandContract;
     redo: CommandContract;
+    get_history: CommandContract;
     get_palette: CommandContract;
     set_palette_color: CommandContract;
     find_palette_color: CommandContract;

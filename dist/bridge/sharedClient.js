@@ -17,6 +17,9 @@ export class ConnectionProblem extends Error {
         this.code = code;
     }
 }
+export function newClientId() {
+    return `mcp-${process.pid}-${randomUUID()}`;
+}
 function isStatusResult(value) {
     if (typeof value !== "object" || value === null || Array.isArray(value))
         return false;
@@ -39,6 +42,7 @@ export class SharedBridgeClient extends EventEmitter {
     socket = null;
     closing = false;
     daemon = null;
+    clientId;
     dispatcher;
     state;
     host;
@@ -54,6 +58,7 @@ export class SharedBridgeClient extends EventEmitter {
         this.port = options.port;
         this.token = options.token;
         this.access = options.access;
+        this.clientId = options.clientId ?? newClientId();
         this.handshakeTimeoutMs = options.handshakeTimeoutMs ?? 5_000;
     }
     async connect() {
@@ -108,7 +113,7 @@ export class SharedBridgeClient extends EventEmitter {
                     if (!authenticating) {
                         const identity = {
                             sharedBridgeProtocolVersion: SHARED_BRIDGE_PROTOCOL_VERSION,
-                            clientId: `mcp-${process.pid}-${randomUUID()}`,
+                            clientId: this.clientId,
                             access,
                         };
                         try {

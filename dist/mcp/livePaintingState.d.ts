@@ -25,6 +25,8 @@ export interface LivePaintingStage {
     startedAt: string;
     completedAt?: string;
     mutationTool?: string;
+    /** Where the undo history was when the stage began. */
+    mark?: string;
     /** False when the undo history of the editor no longer has this stage. */
     canUndo?: boolean;
     snapshotId?: string;
@@ -92,16 +94,25 @@ export declare class LivePaintingState {
         name: LivePaintingStageName;
         description: string;
         comment?: string;
+        mark?: string;
     }): LivePaintingStage;
     beforeSpriteMutation(toolName: string): void;
     recordSpriteMutation(toolName: string): void;
+    activeMark(): string | undefined;
+    /** What the undo history says of the active stage, whatever its commands answered. */
+    recordHistory(steps: Array<{
+        command?: string;
+    }>): void;
     completeStage(snapshot: Omit<LivePaintingSnapshot, "id" | "kind" | "stage" | "description" | "comment" | "capturedAt">): LivePaintingStage;
     pause(): LivePaintingSummary;
     continue(): LivePaintingSummary;
     setSpeed(speed: LivePaintingSpeed): LivePaintingSummary;
     cancel(): LivePaintingSummary;
     complete(): LivePaintingSummary;
-    getLastUndoableStage(): LivePaintingStage;
+    /** The stage that is open, or the last one, and where the undo history was before it. */
+    getLastUndoableStage(): LivePaintingStage & {
+        mark?: string;
+    };
     confirmUndoLastStage(): LivePaintingStage;
     getSnapshot(id: string): LivePaintingSnapshot | undefined;
     listSnapshots(): Array<Omit<LivePaintingSnapshot, "image"> & {

@@ -48,6 +48,8 @@ export interface LivePaintingStage {
   startedAt: string;
   completedAt?: string;
   mutationTool?: string;
+  /** Where the undo history was when the stage began. */
+  mark?: string;
   /** False when the undo history of the editor no longer has this stage. */
   canUndo?: boolean;
   snapshotId?: string;
@@ -91,7 +93,8 @@ function cloneImage(image: ImageBuffer): ImageBuffer {
 }
 
 function cloneStage(stage: LivePaintingStage): LivePaintingStage {
-  return { ...stage };
+  const { mark: _mark, ...shown } = stage;
+  return shown;
 }
 
 export class LivePaintingState {
@@ -194,7 +197,7 @@ export class LivePaintingState {
     return this.run;
   }
 
-  public beginStage(input: { name: LivePaintingStageName; description: string; comment?: string }): LivePaintingStage {
+  public beginStage(input: { name: LivePaintingStageName; description: string; comment?: string; mark?: string }): LivePaintingStage {
     const run = this.getRunOrThrow();
     if (run.status !== "active") throw new Error(`Live painting is ${run.status}; continue or start a new process before painting.`);
     if (run.activeStage) throw new Error(`Live painting stage '${run.activeStage.name}' is already in progress.`);
@@ -208,6 +211,7 @@ export class LivePaintingState {
       description: input.description,
       comment: input.comment,
       startedAt: new Date().toISOString(),
+      mark: input.mark,
     };
     return cloneStage(run.activeStage);
   }
@@ -231,11 +235,21 @@ export class LivePaintingState {
     if (stage) stage.mutationTool = toolName;
   }
 
+  public activeMark(): string | undefined {
+    return this.run?.activeStage?.mark;
+  }
+
+  /** What the undo history says of the active stage, whatever its commands answered. */
+  public recordHistory(steps: Array<{ command?: string }>): void {
+    const stage = this.run?.activeStage;
+    if (stage) stage.mutationTool = steps.length > 0 ? stage.mutationTool ?? steps[0].command ?? "unknown" : undefined;
+  }
+
   public completeStage(snapshot: Omit<LivePaintingSnapshot, "id" | "kind" | "stage" | "description" | "comment" | "capturedAt">): LivePaintingStage {
     const run = this.getRunOrThrow();
     const stage = run.activeStage;
     if (run.status !== "active" || !stage) throw new Error("No active live painting stage to complete.");
-    if (!stage.mutationTool) throw new Error("A live painting stage must perform one Aseprite mutation before it can be completed.");
+    if (!stage.mutationTool) throw new Error("Nothing changed in the sprite in this stage. Paint before completing it.");
     stage.completedAt = new Date().toISOString();
     const saved = this.addSnapshot({
       ...snapshot,
@@ -291,19 +305,21 @@ export class LivePaintingState {
     return this.getSummary()!;
   }
 
-  public getLastUndoableStage(): LivePaintingStage {
+  /** The stage that is open, or the last one, and where the undo history was before it. */
+  public getLastUndoableStage(): LivePaintingStage & { mark?: string } {
     const run = this.getRunOrThrow();
     if (run.status !== "active" && run.status !== "paused") throw new Error(`Live painting is ${run.status}; no stage can be undone.`);
-    if (run.activeStage) throw new Error("Complete or cancel the current stage before undoing a completed stage.");
+    if (run.activeStage) return { ...run.activeStage };
     const stage = run.stages.at(-1);
-    if (!stage || !stage.mutationTool) throw new Error("There is no completed live painting stage to undo.");
+    if (!stage) throw new Error("There is no live painting stage to undo.");
     if (stage.canUndo === false) throw new Error("This stage cannot be undone: the sprite was closed since then, and the editor keeps no history of it. Correct it with another stage.");
-    return cloneStage(stage);
+    return { ...stage };
   }
 
   public confirmUndoLastStage(): LivePaintingStage {
     const run = this.getRunOrThrow();
-    const stage = run.stages.pop();
+    const stage = run.activeStage ?? run.stages.pop();
+    run.activeStage = null;
     if (!stage) throw new Error("There is no completed live painting stage to undo.");
     if (stage.snapshotId) this.snapshots.delete(stage.snapshotId);
     return cloneStage(stage);

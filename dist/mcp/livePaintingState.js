@@ -21,7 +21,8 @@ function cloneImage(image) {
     return { width: image.width, height: image.height, data: new Uint8Array(image.data) };
 }
 function cloneStage(stage) {
-    return { ...stage };
+    const { mark: _mark, ...shown } = stage;
+    return shown;
 }
 export class LivePaintingState {
     elsewhere;
@@ -130,6 +131,7 @@ export class LivePaintingState {
             description: input.description,
             comment: input.comment,
             startedAt: new Date().toISOString(),
+            mark: input.mark,
         };
         return cloneStage(run.activeStage);
     }
@@ -155,13 +157,22 @@ export class LivePaintingState {
         if (stage)
             stage.mutationTool = toolName;
     }
+    activeMark() {
+        return this.run?.activeStage?.mark;
+    }
+    /** What the undo history says of the active stage, whatever its commands answered. */
+    recordHistory(steps) {
+        const stage = this.run?.activeStage;
+        if (stage)
+            stage.mutationTool = steps.length > 0 ? stage.mutationTool ?? steps[0].command ?? "unknown" : undefined;
+    }
     completeStage(snapshot) {
         const run = this.getRunOrThrow();
         const stage = run.activeStage;
         if (run.status !== "active" || !stage)
             throw new Error("No active live painting stage to complete.");
         if (!stage.mutationTool)
-            throw new Error("A live painting stage must perform one Aseprite mutation before it can be completed.");
+            throw new Error("Nothing changed in the sprite in this stage. Paint before completing it.");
         stage.completedAt = new Date().toISOString();
         const saved = this.addSnapshot({
             ...snapshot,
@@ -219,22 +230,24 @@ export class LivePaintingState {
         run.completedAt = new Date().toISOString();
         return this.getSummary();
     }
+    /** The stage that is open, or the last one, and where the undo history was before it. */
     getLastUndoableStage() {
         const run = this.getRunOrThrow();
         if (run.status !== "active" && run.status !== "paused")
             throw new Error(`Live painting is ${run.status}; no stage can be undone.`);
         if (run.activeStage)
-            throw new Error("Complete or cancel the current stage before undoing a completed stage.");
+            return { ...run.activeStage };
         const stage = run.stages.at(-1);
-        if (!stage || !stage.mutationTool)
-            throw new Error("There is no completed live painting stage to undo.");
+        if (!stage)
+            throw new Error("There is no live painting stage to undo.");
         if (stage.canUndo === false)
             throw new Error("This stage cannot be undone: the sprite was closed since then, and the editor keeps no history of it. Correct it with another stage.");
-        return cloneStage(stage);
+        return { ...stage };
     }
     confirmUndoLastStage() {
         const run = this.getRunOrThrow();
-        const stage = run.stages.pop();
+        const stage = run.activeStage ?? run.stages.pop();
+        run.activeStage = null;
         if (!stage)
             throw new Error("There is no completed live painting stage to undo.");
         if (stage.snapshotId)

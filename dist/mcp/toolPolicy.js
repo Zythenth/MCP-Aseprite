@@ -48,8 +48,8 @@ export function createPolicyToolRegistrar(server, readOnly, work, documents) {
         const needsDocument = toolNeedsDocument(name);
         const ownDocument = rest[0]?.documentId?.isOptional() === true;
         const { schema, check } = toolParameters({ ...(rest[0] ?? {}), ...(needsDocument ? DOCUMENT_PARAMETERS : {}) });
-        // Going to another sprite leaves the process of this one waiting.
-        const guarded = changesWork && !["control", "document"].includes(toolClass(name)) ? work.livePainting : undefined;
+        // Only what can be seen in the art belongs to a stage. Saving, exporting and selecting do not.
+        const guarded = changesWork && !["control", "document", "file", "context"].includes(toolClass(name)) ? work.livePainting : undefined;
         // The SDK gets the schema to publish it, and leaves the arguments to the check below.
         const published = schema.strict();
         Object.defineProperty(published, "safeParseAsync", { value: async (input) => ({ success: true, data: input }) });

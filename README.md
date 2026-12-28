@@ -342,7 +342,7 @@ O conjunto completo contém **139 ferramentas únicas**. Para reduzir o contexto
 - `erase_pixels`: Limpeza de pixels para transparência (`#00000000`).
 - `draw_line`, `draw_rectangle`, `draw_ellipse`: Rasterização de formas geométricas.
 - `flood_fill`, `replace_color`: Preenchimento por tolerância e substituição de cores.
-- `undo`, `redo`: Controle do histórico de edição.
+- `undo`, `redo`: desfaz e refaz só o que esta conversa fez, um passo por ferramenta (`steps` para vários). Se um dos passos for seu ou de outra conversa, nada é desfeito, a não ser que você peça (`includeOthers`).
 
 ### Camadas, grupos e composição
 
@@ -403,7 +403,7 @@ O conjunto completo contém **139 ferramentas únicas**. Para reduzir o contexto
 
 - `start_live_painting` inicia um processo observável e devolve o PNG inicial. Ele aceita as etapas `sketch`, `blocks`, `silhouette`, `line`, `base_colors`, `shadows`, `details` e `polish`, além de velocidade e modo comentário.
 - Para cada etapa, o agente deve chamar `begin_live_painting_stage`, fazer exatamente uma mutação atômica no Aseprite e chamar `complete_live_painting_stage`. A conclusão retorna o PNG atualizado, de modo que a construção fica visível no canvas e registrada no log.
-- `pause_live_painting`, `continue_live_painting`, `cancel_live_painting`, `set_live_painting_speed` e `undo_live_painting_stage` fornecem os controles do processo. Enquanto ativo, o MCP bloqueia edições fora da etapa aberta; cada etapa contém uma única transação do Aseprite para que o Undo da etapa seja seguro. Cancelar não apaga silenciosamente a arte já feita.
+- `pause_live_painting`, `continue_live_painting`, `cancel_live_painting`, `set_live_painting_speed` e `undo_live_painting_stage` fornecem os controles do processo. Enquanto ativo, o MCP bloqueia edições fora da etapa aberta; `undo_live_painting_stage` volta o sprite exatamente ao ponto em que a etapa começou, e se recusa se você mexeu nele depois. Cancelar não apaga silenciosamente a arte já feita.
 - `get_live_painting_status`, `list_live_painting_snapshots`, `get_live_painting_snapshot` e `render_live_painting_replay` permitem acompanhar e revisar o log visual. São guardados até 16 snapshots e 64 MiB por processo.
 - O trabalho em andamento (pintura ao vivo, workflow de animação, referências, checkpoints e waivers) pertence a cada sprite. Ele espera enquanto outra aba está ativa, continua com `select_document` e sobrevive ao reinício do servidor e do Aseprite. Quando o arquivo é reaberto, a pintura volta pausada e `continue_live_painting` diz se o sprite ainda é o do último snapshot; prévias e revisões da animação precisam ser refeitas.
 - A velocidade é uma recomendação de espaçamento entre snapshots visíveis: `slow` 900 ms, `normal` 350 ms e `fast` 100 ms. Com `commentaryMode: true`, cada etapa exige uma explicação curta do agente.

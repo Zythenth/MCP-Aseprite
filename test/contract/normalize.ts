@@ -23,6 +23,7 @@ export function normalize(value: unknown, step: Step, directory: string): unknow
         output[name] = shown;
         continue;
       }
+      if (name === "mark" && typeof entry === "string") { output[name] = entry.replace(/@.*/, "@"); continue; }
       output[name] = name === "pngBase64" && typeof entry === "string" ? decodeImage(entry) : visit(entry, depth + 1);
     }
     return output;

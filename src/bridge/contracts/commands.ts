@@ -47,10 +47,10 @@ const target = { ...layer, ...frame, ...preview } as const;
 const approximated = { approximatedColors: "array", approximatedColorCount: "int" } as const;
 
 /** Every edit answers with these fields. `changed` is false when the sprite already was as asked, and then there is nothing to undo. */
-const edited = { success: "bool!", changed: "bool!", bounds: "rect!", preview: "object", ...approximated } as const;
+const edited = { success: "bool!", changed: "bool!", bounds: "rect!", preview: "object", previewError: "string", ...approximated } as const;
 /** Where a command wrote. `layerId` when the name is not enough, `alsoChangedFrames` when the cel is linked to others. */
 const written = { layer: "string!", frameNumber: "int!", layerId: "string", alsoChangedFrames: "array" } as const;
-const painted = { pixelsModified: "int!", pixelsChanged: "int!", bounds: "rect!", preview: "object", ...written, ...approximated } as const;
+const painted = { pixelsModified: "int!", pixelsChanged: "int!", bounds: "rect!", preview: "object", previewError: "string", ...written, ...approximated } as const;
 /** `warnings` when another layer has the same name. */
 const newLayer = { ...edited, layerId: "string!", warnings: "array" } as const;
 
@@ -117,8 +117,14 @@ export const COMMAND_CONTRACTS = {
   }),
 
   // --- History
-  undo: command("history", { ...preview }, { ...edited, message: "string!" }),
-  redo: command("history", { ...preview }, { ...edited, message: "string!" }),
+  // `steps` answers who made each one: "you", "user" or "another conversation". Those of others need `includeOthers`.
+  // With `mark`, given by reserve_document or get_history, it goes back to that moment.
+  undo: command("history", { steps: "int", mark: "string", includeOthers: "bool", ...preview }, { ...edited, steps: "array!", undoLeft: "int!", redoLeft: "int!" }),
+  redo: command("history", { steps: "int", includeOthers: "bool", ...preview }, { ...edited, steps: "array!", undoLeft: "int!", redoLeft: "int!" }),
+  // The last steps, or the ones after a mark, from the newest.
+  get_history: command("read", { mark: "string", limit: "int" }, {
+    success: "bool!", steps: "array!", others: "int!", undoLeft: "int!", redoLeft: "int!", mark: "string!",
+  }),
 
   // --- Palette
   get_palette: command("read", {}, { count: "int!", colors: "array!" }),
@@ -175,7 +181,7 @@ export const COMMAND_CONTRACTS = {
   set_selection: command("context", {
     x: "int!", y: "int!", width: "int!", height: "int!", operation: "enum:replace,add,subtract,intersect", ...preview,
   }, { ...edited, isEmpty: "bool!", origin: "point!" }),
-  clear_selection: command("context", { ...preview }, { success: "bool!", changed: "bool!", isEmpty: "bool!", bounds: "rect|null!", origin: "point!", preview: "object" }),
+  clear_selection: command("context", { ...preview }, { success: "bool!", changed: "bool!", isEmpty: "bool!", bounds: "rect|null!", origin: "point!", preview: "object", previewError: "string" }),
   invert_selection: command("context", { ...preview }, { ...edited, isEmpty: "bool!", origin: "point!" }),
 
   // --- Tilesets
@@ -224,14 +230,14 @@ export const COMMAND_CONTRACTS = {
   update_tag: command("structure", {
     name: "string!", newName: "string", fromFrame: "int", toFrame: "int", color: "color",
     direction: "enum:forward,reverse,pingpong,pingpong_reverse", repeats: "int", ...preview,
-  }, { success: "bool!", changed: "bool!", tag: "string!", fromFrame: "int!", toFrame: "int!", repeats: "int!", bounds: "rect", preview: "object" }),
+  }, { success: "bool!", changed: "bool!", tag: "string!", fromFrame: "int!", toFrame: "int!", repeats: "int!", bounds: "rect", preview: "object", previewError: "string" }),
   delete_tag: command("structure", { name: "string!", confirm: "bool!", ...preview }, { ...edited, tag: "string!", deleted: "bool!", metadata: "object!" }),
 
   // --- Several commands as one, and one writer at a time
   // Every step is done, or none is. It counts as one change and as one step of undo.
   run_together: command("composite", { label: "string!", steps: "array!" }, { ...edited, results: "array!" }),
   // While it lasts, the changes of other clients to the sprite are refused. Each change of the owner renews it.
-  reserve_document: command("context", { seconds: "int!", reason: "string!" }, { success: "bool!", reason: "string!", seconds: "int!" }),
+  reserve_document: command("context", { seconds: "int!", reason: "string!" }, { success: "bool!", reason: "string!", seconds: "int!", mark: "string!" }),
   release_document: command("context", {}, { success: "bool!", released: "bool!" }),
 
   // --- Files and dialogs

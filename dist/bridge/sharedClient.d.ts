@@ -5,6 +5,8 @@ import { type AccessRules } from "./accessRules.js";
 import type { CommandDispatcher } from "./dispatcher.js";
 import type { BridgeState } from "./state.js";
 export interface SharedBridgeClientOptions {
+    /** Who comes back with the same one is the same conversation, and keeps the undo of what it did. */
+    clientId?: string;
     host: string;
     port: number;
     /** Replaces the token of the current user, for tests. */
@@ -18,10 +20,12 @@ export declare class ConnectionProblem extends Error implements ConnectionIssue 
     readonly code: string;
     constructor(code: string, message: string);
 }
+export declare function newClientId(): string;
 export declare class SharedBridgeClient extends EventEmitter {
     private socket;
     private closing;
     private daemon;
+    private readonly clientId;
     private readonly dispatcher;
     private readonly state;
     private readonly host;

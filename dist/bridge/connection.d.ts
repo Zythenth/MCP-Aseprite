@@ -17,6 +17,7 @@ export declare class DaemonConnection {
     private launchProblem;
     /** Only once: two servers with different code would go on replacing each other. */
     private askedToRetire;
+    private readonly clientId;
     constructor(dispatcher: CommandDispatcher, state: BridgeState, options: {
         host: string;
         port: number;

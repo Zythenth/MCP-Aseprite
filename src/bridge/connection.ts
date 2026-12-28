@@ -3,7 +3,7 @@ import { isOlder, ownBuild } from "./build.js";
 import { launchBridgeDaemon } from "./daemonLauncher.js";
 import type { CommandDispatcher } from "./dispatcher.js";
 import type { ConnectionIssue } from "./protocol.js";
-import { ConnectionProblem, SharedBridgeClient } from "./sharedClient.js";
+import { ConnectionProblem, newClientId, SharedBridgeClient } from "./sharedClient.js";
 import type { BridgeState } from "./state.js";
 
 const RETRY_DELAY_MS = 1_000;
@@ -28,6 +28,7 @@ export class DaemonConnection {
   private launchProblem: ConnectionIssue | null = null;
   /** Only once: two servers with different code would go on replacing each other. */
   private askedToRetire = false;
+  private readonly clientId = newClientId();
 
   constructor(
     private readonly dispatcher: CommandDispatcher,
@@ -39,7 +40,7 @@ export class DaemonConnection {
     if (this.closed || this.peer || this.joining) return;
     this.joining = true;
     const { port } = this.options;
-    const peer = new SharedBridgeClient(this.dispatcher, this.state, this.options);
+    const peer = new SharedBridgeClient(this.dispatcher, this.state, { ...this.options, clientId: this.clientId });
     this.peer = peer;
     peer.once("disconnect", () => {
       if (this.peer !== peer) return;

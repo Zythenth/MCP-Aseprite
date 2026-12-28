@@ -1,7 +1,7 @@
 import { logger } from "../logger.js";
 import { isOlder, ownBuild } from "./build.js";
 import { launchBridgeDaemon } from "./daemonLauncher.js";
-import { ConnectionProblem, SharedBridgeClient } from "./sharedClient.js";
+import { ConnectionProblem, newClientId, SharedBridgeClient } from "./sharedClient.js";
 const RETRY_DELAY_MS = 1_000;
 const SPAWN_COOLDOWN_MS = 5_000;
 function isConnectionRefused(error) {
@@ -27,6 +27,7 @@ export class DaemonConnection {
     launchProblem = null;
     /** Only once: two servers with different code would go on replacing each other. */
     askedToRetire = false;
+    clientId = newClientId();
     constructor(dispatcher, state, options) {
         this.dispatcher = dispatcher;
         this.state = state;
@@ -37,7 +38,7 @@ export class DaemonConnection {
             return;
         this.joining = true;
         const { port } = this.options;
-        const peer = new SharedBridgeClient(this.dispatcher, this.state, this.options);
+        const peer = new SharedBridgeClient(this.dispatcher, this.state, { ...this.options, clientId: this.clientId });
         this.peer = peer;
         peer.once("disconnect", () => {
             if (this.peer !== peer)

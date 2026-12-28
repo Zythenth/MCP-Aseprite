@@ -88,8 +88,15 @@ export const SCENARIOS: Scenario[] = [
   },
   {
     name: "nothing to undo",
-    pending: { reason: "the editor reports success when there is nothing to undo", differs: ["undo"] },
-    steps: [canvas(), s("undo")],
+    steps: [canvas(), s("undo"), s("redo"), s("set_pixel", { x: 1, y: 1, color: RED }), s("undo", { steps: 2 }), s("redo"), s("undo", { steps: 0 }), s("undo", { includeOthers: true })],
+  },
+  {
+    name: "undoing several steps",
+    steps: [
+      canvas(), s("get_history"), s("set_pixel", { x: 1, y: 1, color: RED }), s("create_layer", { name: "Top" }), s("select_layer", { name: "Top" }), s("set_pixel", { x: 2, y: 2, color: RED }),
+      s("get_history"), s("get_history", { limit: 1 }), s("undo", { steps: 2 }), s("list_layers"), s("get_history"), s("redo", { steps: 2 }), s("list_layers"), grid(),
+      s("undo", { steps: 3 }), grid(), s("set_pixel", { x: 3, y: 3, color: RED }), s("redo"), s("get_history"),
+    ],
   },
   {
     name: "undoing a new layer",

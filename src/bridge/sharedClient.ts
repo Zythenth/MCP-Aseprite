@@ -22,6 +22,8 @@ import type { CommandDispatcher } from "./dispatcher.js";
 import type { BridgeState } from "./state.js";
 
 export interface SharedBridgeClientOptions {
+  /** Who comes back with the same one is the same conversation, and keeps the undo of what it did. */
+  clientId?: string;
   host: string;
   port: number;
   /** Replaces the token of the current user, for tests. */
@@ -36,6 +38,10 @@ export class ConnectionProblem extends Error implements ConnectionIssue {
   constructor(public readonly code: string, message: string) {
     super(message);
   }
+}
+
+export function newClientId(): string {
+  return `mcp-${process.pid}-${randomUUID()}`;
 }
 
 function isStatusResult(value: unknown): value is AsepriteStatusResult {
@@ -62,6 +68,7 @@ export class SharedBridgeClient extends EventEmitter {
   private socket: WebSocket | null = null;
   private closing = false;
   private daemon: BuildInfo | null = null;
+  private readonly clientId: string;
   private readonly dispatcher: CommandDispatcher;
   private readonly state: BridgeState;
   private readonly host: string;
@@ -82,6 +89,7 @@ export class SharedBridgeClient extends EventEmitter {
     this.port = options.port;
     this.token = options.token;
     this.access = options.access;
+    this.clientId = options.clientId ?? newClientId();
     this.handshakeTimeoutMs = options.handshakeTimeoutMs ?? 5_000;
   }
 
@@ -138,7 +146,7 @@ export class SharedBridgeClient extends EventEmitter {
           if (!authenticating) {
             const identity: BridgePeerData = {
               sharedBridgeProtocolVersion: SHARED_BRIDGE_PROTOCOL_VERSION,
-              clientId: `mcp-${process.pid}-${randomUUID()}`,
+              clientId: this.clientId,
               access,
             };
             try {

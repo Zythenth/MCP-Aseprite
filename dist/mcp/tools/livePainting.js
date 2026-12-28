@@ -80,8 +80,8 @@ export function registerLivePaintingTools(server, dispatcher, state, livePaintin
     }, async (params) => {
         try {
             // Until the stage ends, or this server does, nobody else changes the sprite.
-            await dispatcher.send("reserve_document", { seconds: STAGE_SECONDS, reason: `painting stage '${params.stage}'` }, 5_000);
-            const stage = livePainting.beginStage({ name: params.stage, description: params.description, comment: params.comment });
+            const { mark } = await dispatcher.send("reserve_document", { seconds: STAGE_SECONDS, reason: `painting stage '${params.stage}'` }, 5_000);
+            const stage = livePainting.beginStage({ name: params.stage, description: params.description, comment: params.comment, mark });
             return textResult({ success: true, stage, recommendedDelayMs: livePainting.getSummary().recommendedDelayMs });
         }
         catch (error) {
@@ -95,6 +95,10 @@ export function registerLivePaintingTools(server, dispatcher, state, livePaintin
         layerName: layerName().optional(),
     }, async (params) => {
         try {
+            const mark = livePainting.activeMark();
+            const history = mark && await dispatcher.send("get_history", { mark }, 5_000);
+            if (history)
+                livePainting.recordHistory(history.steps);
             const captured = await captureCanvas(dispatcher, state, params.frameNumber, params.layerName);
             const stage = livePainting.completeStage(captured);
             await release();
@@ -104,7 +108,8 @@ export function registerLivePaintingTools(server, dispatcher, state, livePaintin
             return {
                 content: [
                     { type: "image", data: encodeRgbaToPngBase64(snapshot.image.data, snapshot.image.width, snapshot.image.height).base64, mimeType: "image/png" },
-                    { type: "text", text: JSON.stringify({ success: true, stage, snapshot: { ...snapshot, image: undefined }, livePainting: livePainting.getSummary() }, null, 2) },
+                    { type: "text", text: JSON.stringify({ success: true, stage, snapshot: { ...snapshot, image: undefined }, livePainting: livePainting.getSummary(),
+                            ...(history?.others > 0 ? { warnings: ["Not everything in this stage was yours: the user changed the sprite too."] } : {}) }, null, 2) },
                 ],
             };
         }
@@ -158,13 +163,19 @@ export function registerLivePaintingTools(server, dispatcher, state, livePaintin
             return bridgeToolError(error);
         }
     });
-    server.tool("undo_live_painting_stage", "Undoes the complete most recently captured live painting stage. Every stage has exactly one atomic Aseprite mutation, so this operation is a single reliable undo.", { confirm: z.boolean() }, async (params) => {
+    server.tool("undo_live_painting_stage", "Takes the sprite back to where it was before the open stage, or before the last completed one. Refuses, and undoes nothing, when somebody else changed the sprite after that.", {
+        confirm: z.boolean(),
+        includeOthers: z.boolean().optional().default(false).describe("Also undo what others did after the stage began. Only when the user asks for it"),
+    }, async (params) => {
         if (!params.confirm)
             return confirmationError("undo_live_painting_stage");
         try {
-            livePainting.getLastUndoableStage();
-            const result = await dispatcher.send("undo", { returnPreview: false }, 10_000);
+            const { mark } = livePainting.getLastUndoableStage();
+            if (!mark)
+                throw new Error("This stage cannot be undone: where it began is not known.");
+            const result = await dispatcher.send("undo", { mark, includeOthers: params.includeOthers }, 10_000);
             const undone = livePainting.confirmUndoLastStage();
+            await release();
             return textResult({ success: true, undoneStage: undone, undoResult: result, livePainting: livePainting.getSummary() });
         }
         catch (error) {

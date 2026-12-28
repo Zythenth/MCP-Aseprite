@@ -40,6 +40,25 @@ describe("LivePaintingState", () => {
     expect(live.listSnapshots()).toHaveLength(1);
   });
 
+  it("goes by the undo history, and not by what the commands answered", () => {
+    const live = new LivePaintingState();
+    live.start({ title: "Live icon", spriteIdentifier: "live.aseprite", revision: 1, speed: "fast", commentaryMode: false, stageOrder: ["sketch", "blocks"], initialSnapshot: { frameNumber: 1, revision: 1, image: image() } });
+    const snapshot = { frameNumber: 1, revision: 2, image: image(9) };
+    live.beginStage({ name: "sketch", description: "one", mark: "0@me" });
+    live.recordSpriteMutation("set_pixels");
+    live.recordHistory([]);
+    expect(() => live.completeStage(snapshot), "the tool changed nothing").toThrow(/Nothing changed/);
+    expect(() => live.beforeSpriteMutation("set_pixels"), "so it may paint").not.toThrow();
+    live.recordHistory([{ command: "set_pixels" }, { command: "set_pixels" }]);
+    expect(live.completeStage(snapshot), "the tool failed after painting").toMatchObject({ mutationTool: "set_pixels" });
+    expect(live.getSummary()!.completedStages[0], "of no use to the client").not.toHaveProperty("mark");
+
+    live.beginStage({ name: "blocks", description: "two", mark: "2@me" });
+    expect(live.getLastUndoableStage()).toMatchObject({ name: "blocks", mark: "2@me" });
+    live.confirmUndoLastStage();
+    expect(live.getLastUndoableStage()).toMatchObject({ name: "sketch", mark: "0@me" });
+  });
+
   it("blocks mutations while paused, and unlocks them after cancellation", () => {
     const live = new LivePaintingState();
     live.start({

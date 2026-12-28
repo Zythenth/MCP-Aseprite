@@ -4,7 +4,7 @@
  * Manages socket lifecycle, loopback IP security checks, and keepalive heartbeat.
  */
 
-import { randomUUID } from "node:crypto";
+import { createHash } from "node:crypto";
 import { WebSocketServer, WebSocket } from "ws";
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import { logger } from "../logger.js";
@@ -352,7 +352,9 @@ export class BridgeWebSocketServer {
           promoted = true;
           role = "peer";
           this.peerSockets.add(socket);
-          this.peerIds.set(socket, randomUUID());
+          // Only who has the identifier can come back as the same client, so it is not written anywhere.
+          const client = createHash("sha256").update(handshake.data.clientId).digest("hex").slice(0, 16);
+          this.peerIds.set(socket, client);
           this.peerAccess.set(socket, combineAccessRules(handshake.access, this.accessLimits));
           const acknowledgement: BridgePeerAckMessage = {
             event: "peer_ack",
@@ -364,7 +366,7 @@ export class BridgeWebSocketServer {
             },
           };
           socket.send(JSON.stringify(acknowledgement));
-          logger.info(`Shared MCP bridge peer connected from ${remoteIp} (${handshake.data.clientId})`);
+          logger.info(`Shared MCP bridge peer connected from ${remoteIp} (client ${client})`);
           return;
         }
 
@@ -634,7 +636,10 @@ export class BridgeWebSocketServer {
 
   /** What the client had reserved in the editor is free for the others at once. */
   private forgetPeer(socket: AliveWebSocket): void {
-    if (this.peerSockets.delete(socket)) this.dispatcher.notify("client_left", { client: this.peerIds.get(socket) });
+    if (!this.peerSockets.delete(socket)) return;
+    const client = this.peerIds.get(socket);
+    // It may already be back in another connection.
+    if (![...this.peerSockets].some((other) => this.peerIds.get(other) === client)) this.dispatcher.notify("client_left", { client });
   }
 
   private sendPeerResponse(socket: AliveWebSocket, response: BridgeResponseMessage): void {

@@ -8,7 +8,7 @@ import { SharedBridgeClient } from "../../src/bridge/sharedClient.js";
 import { BridgeState } from "../../src/bridge/state.js";
 import { withDirectory } from "../contract/normalize.js";
 import { SCENARIOS } from "../contract/scenarios.js";
-import { hasRealEditor, RealEditor } from "./harness/editor.js";
+import { celPixels, hasRealEditor, RealEditor, sleep } from "./harness/editor.js";
 
 describe.skipIf(!hasRealEditor)("undo history of the real editor", () => {
   let editor: RealEditor;
@@ -47,4 +47,137 @@ describe.skipIf(!hasRealEditor)("undo history of the real editor", () => {
     const all = Object.keys(COMMAND_CONTRACTS).filter((name) => ["paint", "fill", "composite", "structure"].includes(contractOf(name)!.access));
     expect(all.filter((name) => !changing.has(name)), "every command is tried").toEqual([]);
   }, 100_000);
+
+  const RED = "#FF0000FF", BLUE = "#0000FFFF";
+  const pixels = async () => celPixels(await editor.sprite(), "Layer 1");
+  /** The user paints with the mouse. */
+  const stroke = async (): Promise<void> => {
+    const { undo } = await editor.history();
+    await editor.lua(`app.activeTool="pencil" app.fgColor=Color(0,0,255) app.activeBrush=Brush(1) app.command.FitScreen() return ''`);
+    await sleep(200);
+    editor.input("move 480 300", "down", "move 500 320", "move 520 340", "up");
+    await expect.poll(async () => (await editor.history()).undo).toBe(undo + 1);
+    await editor.ok("aseprite_status");
+  };
+
+  it("undoes only what is its own, unless the user asks, and says when there is nothing", async () => {
+    await editor.ok("new_sprite", { width: 32, height: 32 });
+    const { revision } = await editor.ok("aseprite_status");
+    for (const [tool, code] of [["undo", "NOTHING_TO_UNDO"], ["redo", "NOTHING_TO_REDO"]]) expect((await editor.call(tool)).json.code).toBe(code);
+    expect((await editor.ok("aseprite_status")).revision, "nothing was done").toBe(revision);
+
+    await editor.ok("set_pixel", { x: 31, y: 0, color: RED });
+    const mine = await pixels();
+    await stroke();
+    const both = await pixels();
+    expect(Object.keys(both).length).toBeGreaterThan(1);
+    const refused = await editor.call("undo");
+    expect(refused.json).toMatchObject({ code: "STEP_OF_OTHERS", details: { steps: [{ by: "user" }] } });
+    expect((await editor.call("undo", { steps: 2 })).json).toMatchObject({ code: "STEP_OF_OTHERS", details: { steps: [{ by: "user" }, { by: "you", command: "set_pixel" }] } });
+    expect(await pixels(), "not even a part of it").toEqual(both);
+
+    expect(await editor.ok("undo", { includeOthers: true })).toMatchObject({ steps: [{ by: "user" }], undoLeft: 1, redoLeft: 1 });
+    expect(await pixels()).toEqual(mine);
+    await editor.ok("redo");
+    expect(await pixels(), "it may take its own undo back").toEqual(both);
+  });
+
+  it("does not redo what the user undid", async () => {
+    await editor.ok("new_sprite", { width: 8, height: 8 });
+    await editor.ok("set_pixel", { x: 1, y: 1, color: RED });
+    await editor.lua("app.undo() return ''");
+    await editor.ok("aseprite_status");
+    expect((await editor.call("redo")).json.code).toBe("STEP_OF_OTHERS");
+    await editor.lua("app.redo() return ''");
+    await editor.ok("aseprite_status");
+    expect(await editor.ok("undo"), "the user only put it back").toMatchObject({ steps: [{ by: "you" }] });
+  });
+
+  it("tells conversations apart, also after the daemon starts again", async () => {
+    const other = await editor.connectClient();
+    await editor.waitConnected(other);
+    await editor.ok("new_sprite", { width: 8, height: 8 });
+    await editor.ok("set_pixel", { x: 1, y: 1, color: RED });
+    await editor.ok("aseprite_status", {}, other);
+    expect((await editor.call("undo", {}, other)).json).toMatchObject({ code: "STEP_OF_OTHERS", details: { steps: [{ by: "another conversation" }] } });
+    await editor.ok("set_pixel", { x: 2, y: 2, color: BLUE }, other);
+    await editor.ok("aseprite_status");
+    expect((await editor.call("undo")).json.code).toBe("STEP_OF_OTHERS");
+
+    const ended = new Promise((resolve) => editor.daemon.once("exit", resolve));
+    editor.daemon.kill();
+    await ended;
+    await editor.startDaemon();
+    for (const client of [other, editor.client]) { await editor.waitConnected(client); }
+    await editor.ok("aseprite_status", {}, other);
+    await editor.ok("undo", {}, other);
+    await editor.ok("aseprite_status");
+    await editor.ok("undo");
+    expect(await pixels()).toEqual({});
+    await other.close();
+  });
+
+  it("a stage goes back to where it began, whatever happened in it", async () => {
+    await editor.ok("new_sprite", { width: 32, height: 32 });
+    await editor.ok("start_live_painting", { title: "hero", stages: ["sketch", "blocks", "shadows"] });
+    const stage = (name: string) => editor.ok("begin_live_painting_stage", { stage: name, description: name });
+    await stage("sketch");
+    await editor.ok("set_pixel", { x: 31, y: 0, color: RED });
+    await editor.ok("complete_live_painting_stage");
+    const sketch = await pixels();
+
+    await stage("blocks");
+    await editor.ok("export_png", { outputPath: path.join(editor.workspace, "stage.png") });
+    expect((await editor.call("complete_live_painting_stage")).json.error, "saving a picture is not painting").toContain("Nothing changed");
+    await editor.ok("set_pixel", { x: 31, y: 0, color: RED });
+    expect((await editor.call("complete_live_painting_stage")).json.error, "the same color is no change").toContain("Nothing changed");
+    await editor.ok("create_layer", { name: "Shade" });
+    await editor.ok("complete_live_painting_stage");
+    await editor.ok("undo_live_painting_stage", { confirm: true });
+    expect((await editor.ok("list_layers")).layers).toHaveLength(1);
+    expect(await pixels(), "the stage before it stays").toEqual(sketch);
+
+    await stage("blocks");
+    await Promise.all([1, 2, 3, 4].map((x) => editor.call("set_pixel", { x, y: 1, color: RED })));
+    await editor.ok("complete_live_painting_stage");
+    await stroke();
+    const all = await pixels();
+    expect((await editor.call("undo_live_painting_stage", { confirm: true })).json.code).toBe("STEP_OF_OTHERS");
+    expect(await pixels()).toEqual(all);
+    await editor.ok("undo_live_painting_stage", { confirm: true, includeOthers: true });
+    expect(await pixels()).toEqual(sketch);
+
+    await stage("blocks");
+    await editor.ok("set_pixel", { x: 5, y: 5, color: RED });
+    expect(await editor.ok("undo_live_painting_stage", { confirm: true }), "in the middle of it").toMatchObject({ undoneStage: { name: "blocks" }, livePainting: { nextStage: "blocks" } });
+    expect(await pixels()).toEqual(sketch);
+    await editor.ok("cancel_live_painting", { confirm: true });
+  });
+
+  it("knows whose step it is with a size limit and with a history of several branches", async () => {
+    try {
+      for (const [preference, value] of [["size_limit", "1"], ["allow_nonlinear_history", "true"]]) {
+        await editor.ok("new_sprite", { width: 256, height: 256 });
+        await editor.lua(`app.preferences.undo.${preference} = ${value} return ''`);
+        const user = (index: number) => editor.lua(`app.useTool{tool="filled_rectangle", color=Color(${index * 9 % 255},9,9), points={Point(0,0),Point(255,255)}} return ''`);
+        for (let index = 1; index <= 24; index++) {
+          await editor.ok("aseprite_status");
+          if (index % 5 === 0) await editor.call("undo", { includeOthers: index % 2 === 0 });
+          else if (index % 3 === 0) await editor.ok("draw_rectangle", { x: 0, y: 0, width: 256, height: 256, color: `#00FF${(index * 9).toString(16).padStart(2, "0")}FF`, filled: true });
+          else await user(index);
+        }
+        await editor.ok("aseprite_status");
+        for (;;) {
+          const before = await editor.sprite("app.sprite");
+          const { code } = (await editor.call("undo")).json;
+          if (code === "NOTHING_TO_UNDO") break;
+          const top = Object.values(celPixels(before, "Layer 1"))[0];
+          expect([preference, top, code ?? "undone"]).toEqual([preference, top, top?.startsWith("#00FF") ? "undone" : "STEP_OF_OTHERS"]);
+          if (code) await editor.ok("undo", { includeOthers: true });
+        }
+      }
+    } finally {
+      await editor.lua("app.preferences.undo.size_limit = 0 app.preferences.undo.allow_nonlinear_history = false return ''");
+    }
+  }, 60_000);
 });

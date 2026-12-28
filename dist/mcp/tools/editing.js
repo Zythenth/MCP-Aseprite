@@ -5,6 +5,11 @@ import { scaleNearestNeighbor } from "../../image/scaling.js";
 import { MAX_PIXELS_BATCH } from "../../config.js";
 import { bridgeToolError, bridgeToolResult } from "./common.js";
 import { hexColor, layerName, layerIndex } from "../parameters.js";
+const historyParameters = (action) => ({
+    steps: z.number().int().min(1).max(100).optional().default(1),
+    includeOthers: z.boolean().optional().default(false).describe(`Also ${action} steps that are not yours. Only when the user asks for it`),
+    returnPreview: z.boolean().optional().default(false),
+});
 export function registerEditingTools(server, dispatcher) {
     // 1. set_pixels (PRIMARY DRAWING TOOL)
     server.tool("set_pixels", "PRIMARY DRAWING TOOL: Paints tens to thousands of pixels in a single batch operation and single atomic undo step. Returns modified count, affected bounding box, and optional updated preview.", {
@@ -146,7 +151,7 @@ export function registerEditingTools(server, dispatcher) {
         }
     });
     // 4. undo
-    server.tool("undo", "Undoes the most recent editing tool call or transaction on the active sprite.", { returnPreview: z.boolean().optional().default(false) }, async (params) => {
+    server.tool("undo", "Undoes your last changes to the sprite, one step for each tool call. Refuses, and undoes nothing, when a step is of the user or of another conversation.", historyParameters("undo"), async (params) => {
         try {
             return bridgeToolResult(await dispatcher.send("undo", params, 5000), params.returnPreview);
         }
@@ -155,7 +160,7 @@ export function registerEditingTools(server, dispatcher) {
         }
     });
     // 5. redo
-    server.tool("redo", "Redoes the most recently undone editing operation on the active sprite.", { returnPreview: z.boolean().optional().default(false) }, async (params) => {
+    server.tool("redo", "Redoes the steps that you undid last. Refuses when the user undid them.", historyParameters("redo"), async (params) => {
         try {
             return bridgeToolResult(await dispatcher.send("redo", params, 5000), params.returnPreview);
         }
