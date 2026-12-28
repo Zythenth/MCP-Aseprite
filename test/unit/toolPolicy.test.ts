@@ -63,7 +63,7 @@ describe("MCP tool exposure policy", () => {
   });
 
   it("a tool without a class cannot be registered", () => {
-    const registrar = createPolicyToolRegistrar({ registerTool: () => undefined } as any, false);
+    const registrar = createPolicyToolRegistrar({ registerTool: () => undefined } as any, { readOnly: false }, undefined as any, undefined as any);
     expect(() => registrar.tool("brand_new_tool", "Does something.", {}, async () => ({ content: [] }))).toThrow(/has no class/);
   });
 });

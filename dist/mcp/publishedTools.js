@@ -1,0 +1,73 @@
+import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
+import { toolClass } from "./toolClasses.js";
+/**
+ * The standard list is read by the model in every conversation, so it goes without the limits of each argument:
+ * the server checks them anyway, and says what is wrong.
+ */
+const LIMITS = new Set(["minLength", "maxLength", "pattern", "minItems", "maxItems", "exclusiveMinimum"]);
+/** Other ways to say the same, which every tool takes and only the complete list shows. */
+const OTHER_WAYS = /^(layerIndex|\w+LayerIndex)$/;
+/** The picture that comes along matters for what paints. After the others, get_canvas shows it. */
+const paints = (name) => ["paint", "fill"].includes(toolClass(name));
+/** In a rectangle or a point, the names say it all. */
+const PLAIN = new Set(["x", "y", "width", "height"]);
+/** The same in every tool. */
+const BRIEF_TEXT = {
+    layerName: "Name or layerId. Default: active", frameNumber: "Default: active", documentId: "Default: last seen", expectedRevision: "Default: last seen",
+    returnPreview: "Also the picture", authorization: "From observe_painting", overwrite: "Replace the file", confirm: "true",
+};
+function compact(schema, brief, inside = false) {
+    if (Array.isArray(schema))
+        return schema.map((item) => compact(item, brief, inside));
+    if (!schema || typeof schema !== "object")
+        return schema;
+    const output = {};
+    for (const [key, value] of Object.entries(schema)) {
+        if (key === "$schema" || (key === "default" && value === false))
+            continue;
+        if (brief && (LIMITS.has(key) || (key === "minimum" && (value === 0 || value === 1)) || (key === "additionalProperties" && value === false && inside)))
+            continue;
+        if (key !== "properties") {
+            output[key] = compact(value, brief, true);
+            continue;
+        }
+        output[key] = Object.fromEntries(Object.entries(value).filter(([name]) => !brief || !OTHER_WAYS.test(name)).map(([name, field]) => {
+            const { description, ...rest } = compact(field, brief, true);
+            if (brief && inside && PLAIN.has(name))
+                return [name, rest];
+            return [name, { ...rest, description: (brief && !inside && BRIEF_TEXT[name]) || description }];
+        }));
+    }
+    return output;
+}
+/** Replaces the list that the library gives with a shorter one of the same tools. */
+export function publishBriefly(server, brief) {
+    const list = server.server._requestHandlers?.get("tools/list");
+    // Another version of the library may keep it elsewhere: its own list works too.
+    if (!list)
+        return;
+    server.server.setRequestHandler(ListToolsRequestSchema, async (request, extra) => {
+        const { tools, ...rest } = await list(request, extra);
+        return { ...rest, tools: tools.map(({ execution: _execution, inputSchema, ...tool }) => {
+                const schema = compact(inputSchema, brief);
+                if (brief && !paints(tool.name))
+                    delete schema.properties?.returnPreview;
+                return { ...tool, inputSchema: schema };
+            }) };
+    });
+}
+/** Whoever asks for a tool that exists and is off hears how the user turns it on, and not that it does not exist. */
+export function explainWhatIsOff(server, off) {
+    const call = server.server._requestHandlers?.get("tools/call");
+    if (!call || off.size === 0)
+        return;
+    server.server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
+        const { name } = request.params, toolset = off.get(name);
+        if (toolset === undefined)
+            return call(request, extra);
+        const error = toolset === null ? `'${name}' changes the sprite or files, and this server only reads (ASEPRITE_READ_ONLY).`
+            : `'${name}' is off in this client. The user turns it on in the configuration of the client, with ASEPRITE_TOOLSETS=standard,${toolset} or all.`;
+        return { content: [{ type: "text", text: JSON.stringify({ success: false, code: "TOOL_OFF", error: `Nothing was done: ${error}` }) }], isError: true };
+    });
+}
+//# sourceMappingURL=publishedTools.js.map

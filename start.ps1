@@ -29,7 +29,7 @@ if ($PSBoundParameters.ContainsKey('Toolsets')) {
         Write-Error "Toolsets was explicitly provided but contains no values."
         exit 1
     }
-    $allowedToolsets = @('core','visual','editing','files','shapes','layers','frames','palette','cels','slices','selection','tiles','animation','pixel-art','review')
+    $allowedToolsets = @('all','core','standard','visual','editing','files','shapes','layers','frames','palette','cels','slices','selection','tiles','animation','pixel-art','review')
     foreach ($toolset in $Toolsets) {
         if ($allowedToolsets -notcontains $toolset) {
             Write-Error "Unknown toolset '$toolset'. Allowed values: $($allowedToolsets -join ', ')."

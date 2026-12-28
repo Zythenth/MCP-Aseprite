@@ -6,6 +6,18 @@
 export type ToolClass = "read" | "context" | "paint" | "fill" | "composite" | "structure" | "history" | "document" | "file" | "control";
 export declare const TOOL_NAMES: readonly string[];
 export declare function toolClass(name: string): ToolClass;
+/**
+ * What a client gets unless the user asks for more: enough to draw, animate, check and save. Of the tools
+ * that do nearly the same, only the one to prefer is here.
+ */
+export declare const STANDARD_TOOLS: ReadonlySet<string>;
+export type ToolHints = {
+    readOnlyHint: true;
+} | {
+    destructiveHint: boolean;
+};
+/** What a client may tell the user before it runs a tool. A tool that only reads has nothing to destroy. */
+export declare function toolHints(name: string): ToolHints;
 export declare function isReadOnlyTool(name: string): boolean;
 /** Whether a tool changes or saves the sprite that the client has been working on. */
 export declare function toolNeedsDocument(name: string): boolean;

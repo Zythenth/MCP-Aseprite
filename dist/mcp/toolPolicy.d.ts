@@ -7,9 +7,13 @@ export interface ToolRegistrationPolicy {
     toolsets: ReadonlySet<Toolset>;
 }
 /**
- * The single place where tools are registered. Every tool needs a class, and gets a strict
+ * The single place where tools are registered. Every tool needs a class, a description of itself
+ * and of each parameter, and gets hints for the client, a strict
  * schema, the former parameter names, the read-only filter, the live painting guard and the
  * sprite it is for.
  */
-export declare function createPolicyToolRegistrar(server: McpServer, readOnly: boolean, work: DocumentWork, documents: DocumentSession): McpServer;
+export declare function createPolicyToolRegistrar(server: McpServer, { readOnly, offers }: {
+    readOnly: boolean;
+    offers?: (name: string) => boolean;
+}, work: DocumentWork, documents: DocumentSession): McpServer;
 //# sourceMappingURL=toolPolicy.d.ts.map

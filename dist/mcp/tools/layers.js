@@ -3,7 +3,7 @@ import { layerName, layerIndex } from "../parameters.js";
 import { bridgeToolError, bridgeToolResult, confirmationError } from "./common.js";
 export function registerLayerTools(server, dispatcher) {
     // list_layers
-    server.tool("list_layers", "Lists all layers in the active sprite with visibility, opacity and position. Any tool takes a layer by its name or by its layerId, which tells apart layers with the same name.", {}, async () => {
+    server.tool("list_layers", "Lists the layers with visibility, opacity and position. For groups, prefer list_layer_tree.", {}, async () => {
         try {
             const res = await dispatcher.send("list_layers", {});
             return { content: [{ type: "text", text: JSON.stringify(res) }] };
@@ -41,7 +41,7 @@ export function registerLayerTools(server, dispatcher) {
         }
     });
     // delete_layer
-    server.tool("delete_layer", "Deletes a layer from the active sprite, and everything inside it when it is a group. Refused when it or a layer inside it is locked. Requires confirm: true for safety.", {
+    server.tool("delete_layer", "Deletes a layer, and everything inside it when it is a group. Refused when something in it is locked.", {
         layerName: layerName(),
         confirm: z.boolean().describe("Explicit confirmation to delete (must be true)"),
         returnPreview: z.boolean().optional().default(false),

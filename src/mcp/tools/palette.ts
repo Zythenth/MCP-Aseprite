@@ -44,7 +44,7 @@ export function registerPaletteTools(
   // find_palette_color
   server.tool(
     "find_palette_color",
-    "Finds exact or nearest color match in the active palette using Euclidean distance.",
+    "Finds a color of the palette, or the closest one by its RGB numbers. To match what the eye sees, prefer find_perceptual_palette_color.",
     {
       color: hexColor().describe("Hex color string e.g. #FF1E14FF"),
       findNearest: z.boolean().optional().default(true).describe("Whether to find nearest color if exact match not found"),

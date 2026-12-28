@@ -75,6 +75,32 @@ export function toolClass(name) {
         throw new Error(`Tool '${name}' has no class. Add it to src/mcp/toolClasses.ts.`);
     return kind;
 }
+/**
+ * What a client gets unless the user asks for more: enough to draw, animate, check and save. Of the tools
+ * that do nearly the same, only the one to prefer is here.
+ */
+export const STANDARD_TOOLS = new Set([
+    "aseprite_status", "get_operation", "new_sprite", "open_sprite", "select_document", "save_sprite", "save_sprite_as",
+    "get_sprite_info", "inspect_sprite", "get_canvas", "get_pixel_grid", "get_changes_since",
+    "observe_painting", "paint_intervention", "undo_intervention", "get_painting_log", "set_pixels", "draw_rectangle", "draw_ellipse",
+    "flood_fill", "replace_color", "undo", "redo", "resize_canvas", "set_selection", "clear_selection",
+    "list_layer_tree", "create_layer", "delete_layer", "set_layer_visibility",
+    "create_frame", "duplicate_frame", "delete_frame", "select_frame", "set_frame_durations", "create_tag",
+    "copy_cel", "unlink_cel", "get_palette", "set_palette_color", "lint_pixel_art",
+    "inspect_animation", "render_animation_preview", "compare_frames",
+    "export_png", "export_animation", "find_reference_images", "load_reference_image",
+    "analyze_animation_temporal", "request_human_approval",
+]);
+/** What may lose something that undo does not bring back at once, or that somebody else made. */
+const DESTRUCTIVE = new Set([
+    "flatten_layers", "merge_down_layer", "resize_canvas", "erase_pixels", "reset_animation_workflow", "cancel_live_painting",
+]);
+/** What a client may tell the user before it runs a tool. A tool that only reads has nothing to destroy. */
+export function toolHints(name) {
+    if (isReadOnlyTool(name))
+        return { readOnlyHint: true };
+    return { destructiveHint: DESTRUCTIVE.has(name) || name.startsWith("delete_") || toolClass(name) === "file" };
+}
 /** Looking around needs these; none of them changes a sprite or a file. */
 const NAVIGATION = new Set(["open_sprite", "select_document", "select_layer", "select_frame"]);
 export function isReadOnlyTool(name) {

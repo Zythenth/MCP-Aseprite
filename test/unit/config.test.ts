@@ -106,8 +106,9 @@ describe("Config Constants & Sanitization Tests", () => {
       expect(() => parseBooleanEnv("TEST", "sometimes")).toThrow(/Invalid TEST/);
     });
 
-    it("enables all toolsets by default and validates explicit lists", () => {
-      expect(parseToolsets(undefined)).toEqual([...TOOLSETS]);
+    it("enables the standard tools by default and validates explicit lists", () => {
+      expect(parseToolsets(undefined)).toEqual(["core", "standard"]);
+      expect(parseToolsets("standard,tiles")).toEqual(["core", "standard", "tiles"]);
       expect(parseToolsets("all")).toEqual([...TOOLSETS]);
       expect(parseToolsets("visual,pixel-art")).toEqual(["core", "visual", "pixel-art"]);
       expect(parseToolsets("visual,visual")).toEqual(["core", "visual"]);

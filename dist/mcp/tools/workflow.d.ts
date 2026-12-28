@@ -13,12 +13,12 @@ export declare const transparencySummarySchema: z.ZodObject<{
     transparentPixels: z.ZodNumber;
     translucentPixels: z.ZodNumber;
 }, "strict", z.ZodTypeAny, {
-    transparentPixels: number;
     hasTransparency: boolean;
+    transparentPixels: number;
     translucentPixels: number;
 }, {
-    transparentPixels: number;
     hasTransparency: boolean;
+    transparentPixels: number;
     translucentPixels: number;
 }>;
 export declare const findingInputSchema: z.ZodObject<{
@@ -29,11 +29,11 @@ export declare const findingInputSchema: z.ZodObject<{
         from: z.ZodNumber;
         to: z.ZodNumber;
     }, "strict", z.ZodTypeAny, {
-        to: number;
         from: number;
+        to: number;
     }, {
-        to: number;
         from: number;
+        to: number;
     }>]>;
     bounds: z.ZodOptional<z.ZodObject<{
         x: z.ZodNumber;
@@ -57,14 +57,14 @@ export declare const findingInputSchema: z.ZodObject<{
 }, "strict", z.ZodTypeAny, {
     id: string;
     description: string;
-    severity: "low" | "medium" | "high" | "critical";
-    category: string;
     frameOrRange: string | number | {
-        to: number;
         from: number;
+        to: number;
     };
+    severity: "low" | "medium" | "high" | "critical";
     evidence: string;
     suggestion: string;
+    category: string;
     bounds?: {
         width: number;
         height: number;
@@ -74,14 +74,14 @@ export declare const findingInputSchema: z.ZodObject<{
 }, {
     id: string;
     description: string;
-    severity: "low" | "medium" | "high" | "critical";
-    category: string;
     frameOrRange: string | number | {
-        to: number;
         from: number;
+        to: number;
     };
+    severity: "low" | "medium" | "high" | "critical";
     evidence: string;
     suggestion: string;
+    category: string;
     bounds?: {
         width: number;
         height: number;

@@ -52,7 +52,7 @@ export function registerPixelArtTools(
 ): void {
   server.tool(
     "lint_pixel_art",
-    "Runs deterministic pixel-art checks for orphan pixels, one-pixel gaps, banding, possible pillow shading, symmetry drift, and tile seams. Heuristic findings include confidence and are never applied automatically.",
+    "Looks for orphan pixels, gaps, banding, pillow shading, broken symmetry and tile seams. These are hints with a confidence, never applied by themselves.",
     {
       frameNumber: z.number().int().positive().optional(),
       layerName: layerName().optional(),

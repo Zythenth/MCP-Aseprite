@@ -103,7 +103,7 @@ export function registerFrameTools(
   // set_frame_duration
   server.tool(
     "set_frame_duration",
-    "Sets duration for a frame in milliseconds.",
+    "Sets how long one frame lasts. set_frame_durations does this too, for many.",
     {
       frameNumber: z.number().int().positive().describe("Target frame number"),
       durationMs: frameDuration(),
@@ -175,15 +175,15 @@ export function registerFrameTools(
 
   server.tool(
     "set_frame_durations",
-    "Sets up to 256 frame durations atomically, useful for timing and spacing passes. Accepts either Mode A (explicit 'durations' list) or Mode B (range via 'fromFrame', 'toFrame', and 'durationMs').",
+    "Sets how long frames last, as one step: a list in durations, or one durationMs for all of fromFrame to toFrame. The tool to prefer for one frame too.",
     {
       durations: z.array(z.object({
         frameNumber: z.number().int().positive(),
         durationMs: frameDuration(),
-      })).min(1).max(256).optional().describe("Mode A: Explicit list of frame numbers and durations (1-256 items)."),
-      fromFrame: z.number().int().positive().optional().describe("Mode B: Start frame number (inclusive) of the range."),
-      toFrame: z.number().int().positive().optional().describe("Mode B: End frame number (inclusive) of the range."),
-      durationMs: frameDuration("Mode B: Duration in milliseconds for all frames in the range.").optional(),
+      })).min(1).max(256).optional().describe("A duration for each frame"),
+      fromFrame: z.number().int().positive().optional().describe("First frame of the range"),
+      toFrame: z.number().int().positive().optional().describe("Last frame of the range"),
+      durationMs: frameDuration("Milliseconds, for all of the range").optional(),
       returnPreview: z.boolean().optional().default(false),
     },
     async (params) => {
@@ -194,7 +194,7 @@ export function registerFrameTools(
           throw new Error("Cannot mix 'durations' and range parameters ('fromFrame', 'toFrame', 'durationMs'). Provide exactly one mode.");
         }
         if (!hasDurations && !hasRangePart) {
-          throw new Error("Must provide either 'durations' (Mode A) or 'fromFrame', 'toFrame', and 'durationMs' (Mode B).");
+          throw new Error("Must provide either 'durations' or 'fromFrame', 'toFrame', and 'durationMs'.");
         }
         if (hasRangePart && (params.fromFrame === undefined || params.toFrame === undefined || params.durationMs === undefined)) {
           throw new Error("Range mode requires all of 'fromFrame', 'toFrame', and 'durationMs'.");

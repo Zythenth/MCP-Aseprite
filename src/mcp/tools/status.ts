@@ -50,7 +50,7 @@ export function registerStatusTool(server: McpServer, dispatcher: CommandDispatc
 
   server.tool(
     "aseprite_status",
-    "Returns connection status with Aseprite, open document details, dimensions, color mode, layers, frames, active layer/frame, and revision. Without a connection, it says why and what to do.",
+    "Says whether Aseprite is connected, which sprites are open and what is active in it. Without a connection, says why and what to do.",
     {},
     async () => {
       if (!dispatcher.isConnected() && !state.isConnected()) {

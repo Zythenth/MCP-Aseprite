@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { MAX_FRAME_DURATION_MS } from "../bridge/contracts/commands.js";
+import { PARAMETER_TEXT } from "./parameterText.js";
 import { HEX_COLOR, closestName } from "../bridge/contracts/validate.js";
 
 export const hexColor = (): z.ZodString =>
@@ -21,6 +22,14 @@ const FORMER_NAMES: Record<string, readonly string[]> = {
 
 const plain = (name: string): string => name.toLowerCase().replace(/[^a-z0-9]/g, "");
 
+/** The description of a parameter may be outside or inside of what makes it optional. */
+function described(name: string, field: any): any {
+  for (let level = field; level; level = level._def?.innerType) if (level.description || level._def?.typeName === "ZodLiteral") return field;
+  const text = Object.hasOwn(PARAMETER_TEXT, name) ? PARAMETER_TEXT[name] : undefined;
+  if (!text) throw new Error(`The parameter '${name}' has no description. Give it one in its tool or in src/mcp/parameterText.ts.`);
+  return field.describe(text);
+}
+
 /** Rebuilds a schema so that every object in it refuses names it does not know. */
 function strict(schema: any): any {
   const definition = schema?._def;
@@ -28,11 +37,12 @@ function strict(schema: any): any {
   const rebuild = (changes: object) => new schema.constructor({ ...definition, ...changes });
   switch (definition.typeName) {
     case "ZodObject": {
-      const shape = Object.fromEntries(Object.entries(schema.shape).map(([name, field]) => [name, strict(field)]));
+      const shape = Object.fromEntries(Object.entries(schema.shape).map(([name, field]) => [name, described(name, strict(field))]));
       return rebuild({ shape: () => shape, unknownKeys: "strict" });
     }
     case "ZodArray": return rebuild({ type: strict(definition.type) });
     case "ZodOptional": case "ZodNullable": case "ZodDefault": return rebuild({ innerType: strict(definition.innerType) });
+    case "ZodEffects": return rebuild({ schema: strict(definition.schema) });
     case "ZodUnion": return rebuild({ options: definition.options.map(strict) });
     case "ZodDiscriminatedUnion": return z.discriminatedUnion(definition.discriminator, definition.options.map(strict));
     default: return schema;

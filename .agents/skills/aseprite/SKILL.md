@@ -23,7 +23,7 @@ Observar, planejar uma intervenção, pintar, observar o resultado, avaliar e de
 
 1. Observar: chame `observe_painting` na camada e no frame em que vai pintar. Ela devolve o sprite como está, de perto a última parte alterada, e uma autorização para uma única intervenção.
 2. Planejar: a partir dessa imagem, escolha uma coisa só, pequena o bastante para ser julgada sozinha, como a nuca ou a sombra debaixo do braço.
-3. Pintar: envie com `paint_intervention`, a autorização e a intenção. Qualquer outra ferramenta de pintura também as aceita. Os limites são os da resposta de `observe_painting`. Cubra uma massa grande com uma forma preenchida ou `flood_fill`, sozinha.
+3. Pintar: envie com `paint_intervention`, a autorização e a intenção. Qualquer outra ferramenta de pintura também as aceita. Os limites são os da resposta de `observe_painting`. Cubra uma massa grande com uma forma preenchida ou um balde de tinta, sozinhos.
 4. Observar o resultado: olhe a imagem que volta antes de enviar qualquer outra coisa.
 5. Avaliar: a próxima `observe_painting` pede o `resultId` que veio com essa imagem e, em `evaluation`, o que ela mostra. Diga o que está lá, certo ou errado, e não o que se pretendia.
 6. Decidir: seguir ou corrigir, em `decision`. Quando o desenho piorou, use `undo_intervention`.
@@ -51,7 +51,7 @@ Observar, planejar uma intervenção, pintar, observar o resultado, avaliar e de
 - Planeje poses-chave, intermediários, timing, spacing, frames, durações e tags antes de finalizar.
 - Traduza verbos de movimento em critérios visuais verificáveis antes de pintar. Em salto ou pulo, inclua decolagem, pelo menos uma pose inteiramente no ar com espaço transparente sob os pés/corpo e aterrissagem; não confunda alongamento preso ao chão com pose aérea. Em idle, só mantenha contato constante quando esse for realmente o movimento solicitado.
 - Renderize um preview, execute a análise temporal e faça a autorrevisão antes de salvar.
-- Na revisão final, obtenha um PNG de cada frame com `get_canvas` e uma visão temporal em PNG (filmstrip/spritesheet) com a ferramenta de preview apropriada. Quando o usuário pedir exportação, gere também o spritesheet PNG com `export_sprite_sheet` e confirme o caminho gravado.
+- Na revisão final, obtenha um PNG de cada frame com `get_canvas` e uma visão temporal em PNG (filmstrip/spritesheet) com a ferramenta de preview apropriada. Quando o usuário pedir exportação, gere também o spritesheet PNG com `export_animation` e confirme o caminho gravado.
 - Trate a escala e as dimensões retornadas por previews como propriedades da mídia de revisão. Elas nunca justificam `resize_canvas`; preserve as dimensões solicitadas do sprite original.
 - Se o sprite ativo mudar após um preview, pare as edições e recupere ou reabra o projeto original. Nunca redimensione, desfaça ou “conserte” um documento temporário de preview.
 - No Gemini/Antigravity, o agente principal deve chamar um subagente independente de revisão pela função nativa de subagentes/tarefas antes de concluir. Não substitua essa etapa por autorrevisão do mesmo agente. Se o recurso não estiver disponível, informe que a revisão independente não foi concluída.

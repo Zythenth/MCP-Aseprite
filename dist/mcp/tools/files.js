@@ -232,7 +232,7 @@ export function registerFileTools(server, dispatcher, stateTracker, workflowStat
         }
     });
     // 4. save_sprite_as
-    server.tool("save_sprite_as", "Saves the active sprite to a specific target file path on disk. Accepts relative (project-root based) or absolute path.", {
+    server.tool("save_sprite_as", "Saves the sprite to another file, relative to the project folder or absolute.", {
         filePath: z.string().describe("Target file path (.aseprite or .ase; .png only for a sprite with one layer, one frame and no tags); relative or absolute"),
         overwrite: z.boolean().optional().default(false).describe("Whether to overwrite existing target file"),
     }, async (params) => {
@@ -247,7 +247,7 @@ export function registerFileTools(server, dispatcher, stateTracker, workflowStat
             return bridgeToolError(err);
         }
     });
-    server.tool("save_project", "Safely saves the active document as an .aseprite project using an exact supplied file name or a deterministic descriptive name.", {
+    server.tool("save_project", "Saves the sprite as an .aseprite project, with the name given or one made from its content. When you know the path, prefer save_sprite_as.", {
         filePath: z.string().optional().describe("Complete .aseprite target path, absolute or relative to ASEPRITE_PROJECT_ROOT"),
         directory: z.string().optional().describe("Target directory, absolute or relative to ASEPRITE_PROJECT_ROOT"),
         fileName: z.string().optional().describe("Exact .aseprite file name; never rewritten"),
@@ -350,7 +350,7 @@ export function registerFileTools(server, dispatcher, stateTracker, workflowStat
         }
     });
     // 7. export_sprite_sheet
-    server.tool("export_sprite_sheet", "Exports a tag or explicit frame range as a horizontal, vertical, or grid PNG sheet, optionally compositing only selected non-group layers.", {
+    server.tool("export_sprite_sheet", "Exports a sprite sheet with only some layers, or all of them. For anything else, prefer export_animation.", {
         outputPath: z.string().describe("Target .png file path (relative or absolute)"),
         fromFrame: z.number().int().positive().optional(),
         toFrame: z.number().int().positive().optional(),
@@ -382,7 +382,7 @@ export function registerFileTools(server, dispatcher, stateTracker, workflowStat
             return bridgeToolError(error);
         }
     });
-    server.tool("find_reference_images", "Finds static reference images only inside an authorized directory or the configured project root. It never scans outside allowed roots.", {
+    server.tool("find_reference_images", "Finds reference pictures in the allowed folders. It never looks outside them.", {
         directory: z.string().optional().describe("Authorized directory, absolute or relative to ASEPRITE_PROJECT_ROOT"),
         fileName: z.string().optional().describe("Optional exact file name to match"),
         recursive: z.boolean().optional().default(true),
@@ -486,7 +486,7 @@ export function registerFileTools(server, dispatcher, stateTracker, workflowStat
             return bridgeToolError(error);
         }
     });
-    server.tool("load_reference_image", "Loads and analyzes a local reference image without switching or modifying the active Aseprite sprite.", {
+    server.tool("load_reference_image", "Shows a reference picture and its colors, without touching the sprite.", {
         filePath: z.string().optional().describe("Absolute path or path relative to ASEPRITE_PROJECT_ROOT"),
         directory: z.string().optional().describe("Directory used with fileName"),
         fileName: z.string().optional().describe("Plain file name used with directory or the project root"),
@@ -576,24 +576,24 @@ export function registerFileTools(server, dispatcher, stateTracker, workflowStat
             return bridgeToolError(error);
         }
     });
-    server.tool("export_animation", "Exports a selected animation as a GIF, sprite sheet, PNG sequence, or single PNG. APNG is reported as unsupported unless a future bridge implements it.", {
+    server.tool("export_animation", "Exports a tag, a range or a frame as a GIF, a sprite sheet, a sequence of PNGs or a PNG. The export to prefer for all of them.", {
         format: z.enum(["gif", "sprite_sheet", "png_sequence", "png", "apng"]),
-        outputPath: z.string().optional().describe("Target file for GIF, sprite_sheet, PNG, or APNG; relative to project root or absolute"),
-        outputDirectory: z.string().optional().describe("Existing target directory for png_sequence"),
-        baseName: z.string().min(1).max(120).optional().describe("PNG-sequence file stem without extension"),
+        outputPath: z.string().optional().describe("File to write"),
+        outputDirectory: z.string().optional().describe("Folder that exists, for png_sequence"),
+        baseName: z.string().min(1).max(120).optional().describe("Start of the names, for png_sequence"),
         tagName: z.string().min(1).max(128).optional(),
         fromFrame: z.number().int().positive().optional(),
         toFrame: z.number().int().positive().optional(),
         direction: z.enum(["forward", "reverse", "pingpong", "pingpong_reverse"]).optional(),
         scale: z.number().int().min(1).max(8).optional().default(1),
-        loop: z.boolean().optional().describe("GIF loop override; defaults to the selected tag repeat setting"),
+        loop: z.boolean().optional().describe("Default: as the tag repeats"),
         layout: z.enum(["horizontal", "vertical", "grid"]).optional().default("horizontal"),
         columns: z.number().int().min(1).max(64).optional(),
         spacing: z.number().int().min(0).max(64).optional().default(0),
         overwrite: z.boolean().optional().default(false),
-        final: z.boolean().optional().default(false).describe("Whether this export represents final delivery gated by animation workflow completion"),
-        strictWorkflowValidation: z.boolean().optional().default(false).describe("Whether strict workflow validation is enforced"),
-        humanApprovalId: z.string().uuid().optional().describe("Approved receipt returned by request_human_approval; required for final exports"),
+        final: z.boolean().optional().default(false).describe("This is the final delivery, checked by the workflow"),
+        strictWorkflowValidation: z.boolean().optional().default(false).describe("Refuse the final delivery without a finished workflow"),
+        humanApprovalId: z.string().uuid().optional().describe("From request_human_approval. Needed for the final one"),
     }, async (params) => {
         try {
             const tagName = params.tagName;

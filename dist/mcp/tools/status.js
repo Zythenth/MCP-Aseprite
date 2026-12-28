@@ -38,7 +38,7 @@ export function registerStatusTool(server, dispatcher, state) {
                 ? new BridgeError("Aseprite is still reconnecting. Ask again in some seconds, and do not repeat the change until this answers.", error.code) : error);
         }
     });
-    server.tool("aseprite_status", "Returns connection status with Aseprite, open document details, dimensions, color mode, layers, frames, active layer/frame, and revision. Without a connection, it says why and what to do.", {}, async () => {
+    server.tool("aseprite_status", "Says whether Aseprite is connected, which sprites are open and what is active in it. Without a connection, says why and what to do.", {}, async () => {
         if (!dispatcher.isConnected() && !state.isConnected()) {
             const issue = state.getConnectionIssue() ?? {
                 code: "ASEPRITE_NOT_CONNECTED",

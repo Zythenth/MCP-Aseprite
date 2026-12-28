@@ -68,13 +68,13 @@ export function applyLegacyRegionFallback(res, region) {
 }
 /** The bridge gives the shortest format that it has, and here it becomes shorter. */
 const asked = (format) => (format === "rows" ? "compact" : format);
-const FORMAT = "rows lists where each color is, and set_pixels accepts it back; transparent pixels are left out. When a letter for each pixel is shorter, it answers with a legend and a grid";
+const FORMAT = "rows: where each color is, as set_pixels takes it, without the transparent ones. A very mixed picture comes as a legend and a grid";
 const regionSchema = z.object({
     x: z.number().int().min(0), y: z.number().int().min(0), width: z.number().int().positive(), height: z.number().int().positive(),
 });
 export function registerVisualTools(server, dispatcher) {
     // 1. get_sprite_info
-    server.tool("get_sprite_info", "Returns complete structural information about the active sprite, including dimensions, color mode, layers hierarchy, animation frames, active layer/frame, and revision.", {}, async () => {
+    server.tool("get_sprite_info", "Returns the size, color mode, layers, frames and active layer and frame of the sprite.", {}, async () => {
         try {
             const result = await dispatcher.send("get_sprite_info", {});
             return {
@@ -91,9 +91,9 @@ export function registerVisualTools(server, dispatcher) {
         }
     });
     // 2. get_canvas
-    server.tool("get_canvas", "Renders the active sprite canvas/frame as a crisp PNG image using nearest-neighbor scaling. Returns official MCP image content.", {
-        frameNumber: z.number().int().positive().optional().describe("Frame number to render (1-indexed, defaults to active frame)"),
-        scale: z.number().int().min(1).max(32).optional().default(1).describe("Nearest-neighbor integer scale multiplier (e.g. 8 for 8x zoom)"),
+    server.tool("get_canvas", "Shows a frame of the sprite as a sharp PNG, whole or only a part.", {
+        frameNumber: z.number().int().positive().optional().describe("Default: the active frame"),
+        scale: z.number().int().min(1).max(32).optional().default(1).describe("Times larger"),
         checkerboard: z.boolean().optional().default(false).describe("Overlay checkerboard backdrop behind transparent pixels"),
         look: z.enum(["drawing", "neutral", "silhouette"]).optional().default("drawing").describe("neutral: over a color that the drawing does not have; silhouette: only the shape, black on white"),
         layerName: layerName().optional(),
@@ -177,7 +177,7 @@ export function registerVisualTools(server, dispatcher) {
         }
     });
     // 4. inspect_sprite (Primary Vision Tool)
-    server.tool("inspect_sprite", "PRIMARY VISION TOOL: Inspects the active sprite. In a single call returns: crisp PNG image content, sprite dimensions, active layer and frame, revision, and the pixels of the active layer.", {
+    server.tool("inspect_sprite", "The tool to begin with. Shows the sprite, and answers with its size, active layer and frame, and the pixels of that layer.", {
         frameNumber: z.number().int().positive().optional().describe("Frame number (1-indexed)"),
         scale: z.number().int().min(1).max(32).optional().default(4).describe("Nearest-neighbor scale multiplier for PNG preview (default 4x)"),
         format: z.enum(["rows", "compact", "hex", "rgba"]).optional().default("rows").describe(FORMAT),

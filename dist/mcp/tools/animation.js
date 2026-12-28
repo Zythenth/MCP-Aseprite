@@ -126,7 +126,7 @@ async function renderPlaybackGif(dispatcher, playback, scale, loop) {
     };
 }
 export function registerAnimationInspectionTools(server, dispatcher, state, workflowState) {
-    server.tool("inspect_animation", "Returns structured temporal metadata for the full sprite and a selected tag or frame range, including timing, playback order, loops, layers, and cel coverage.", animationSelectionSchema(), async (params) => {
+    server.tool("inspect_animation", "Returns timing, order of the frames, loops, layers and which cels exist, for the sprite and for a tag or range.", animationSelectionSchema(), async (params) => {
         try {
             const inspection = await fetchAnimationInspection(dispatcher, state);
             const playback = resolveAnimationPlayback(inspection, params);
@@ -153,7 +153,7 @@ export function registerAnimationInspectionTools(server, dispatcher, state, work
             return bridgeToolError(error);
         }
     });
-    server.tool("render_animation_preview", "Returns a PNG contact sheet of a tag or frame range in playback order, with its timing, for temporal and structural review. Set includeGif to also get a playable GIF. Preview scaling affects only the returned media and never the source canvas; do not call resize_canvas to match preview dimensions.", {
+    server.tool("render_animation_preview", "Returns the frames of a tag or range side by side, in the order they play, with their timing. includeGif adds a GIF. Its size is of the picture only: never resize the canvas to match it.", {
         ...animationSelectionSchema(),
         loop: z.boolean().optional().describe("Override continuous looping; defaults to the selected tag repeat setting"),
         includeGif: z.boolean().optional().default(false).describe("Also render a playable GIF. GIF timing is rounded to 10 ms steps of at least 20 ms, and the difference is reported"),
@@ -404,7 +404,7 @@ export function registerAnimationInspectionTools(server, dispatcher, state, work
             return bridgeToolError(error);
         }
     });
-    server.tool("get_filmstrip", "Renders a bounded frame range as a single filmstrip PNG for animation timing and consistency review.", {
+    server.tool("get_filmstrip", "Returns a range of frames in one row, as a PNG. render_animation_preview does this too, with the timing and the order of a tag.", {
         fromFrame: z.number().int().positive().optional().default(1),
         toFrame: z.number().int().positive().optional().describe("Last frame (defaults to the final frame)"),
         columns: z.number().int().min(1).max(16).optional().default(8),

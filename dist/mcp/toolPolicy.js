@@ -3,7 +3,7 @@ import { contractOf } from "../bridge/contracts/commands.js";
 import { paintingView } from "../image/paintingView.js";
 import { LIVE_PAINTING_STAGES } from "./livePaintingState.js";
 import { toolParameters } from "./parameters.js";
-import { isReadOnlyTool, toolClass, toolNeedsDocument } from "./toolClasses.js";
+import { isReadOnlyTool, toolClass, toolHints, toolNeedsDocument } from "./toolClasses.js";
 function failure(code, error, details) {
     return {
         content: [{ type: "text", text: JSON.stringify({ success: false, code, error: error instanceof Error ? error.message : String(error), details }) }],
@@ -54,18 +54,19 @@ function withinAnswer(result, changed) {
 }
 /** Every tool that changes a sprite takes them. Without them it is for the sprite of the last answer. */
 const DOCUMENT_PARAMETERS = {
-    documentId: z.string().max(64).optional().describe("Sprite this is for. Default: the one of the last answer"),
-    expectedRevision: z.number().int().positive().optional().describe("Revision this was decided on. Default: the last one read or left by your own change"),
+    documentId: z.string().max(64).optional().describe("Default: the sprite of the last answer"),
+    expectedRevision: z.number().int().positive().optional().describe("Default: the last revision you read or left"),
 };
 const intention = z.string().max(500).optional();
 /** Painting in steps is imposed by the bridge, and these are what it asks for. */
 const PERMIT_PARAMETERS = {
-    authorization: z.string().max(64).optional().describe("From the last observe_painting. Each one is for a single call"),
+    authorization: z.string().max(64).optional().describe("From the last observe_painting, for one call"),
     intention: intention.describe("What this is for, in the drawing"),
-    pass: z.enum(LIVE_PAINTING_STAGES).optional(),
 };
 const WHY_PARAMETERS = { intention: intention.describe("Why this changes the art that is there") };
 function permitParameters(name) {
+    if (name === "paint_intervention")
+        return { ...PERMIT_PARAMETERS, pass: z.enum(LIVE_PAINTING_STAGES).optional() };
     if (toolClass(name) === "paint" || toolClass(name) === "fill")
         return PERMIT_PARAMETERS;
     const { access, params } = contractOf(name) ?? {};
@@ -75,17 +76,20 @@ function permitParameters(name) {
     return params.authorization ? PERMIT_PARAMETERS : WHY_PARAMETERS;
 }
 /**
- * The single place where tools are registered. Every tool needs a class, and gets a strict
+ * The single place where tools are registered. Every tool needs a class, a description of itself
+ * and of each parameter, and gets hints for the client, a strict
  * schema, the former parameter names, the read-only filter, the live painting guard and the
  * sprite it is for.
  */
-export function createPolicyToolRegistrar(server, readOnly, work, documents) {
+export function createPolicyToolRegistrar(server, { readOnly, offers = () => true }, work, documents) {
     const register = (name, ...rest) => {
         const changesWork = !isReadOnlyTool(name);
-        if (readOnly && changesWork)
+        if ((readOnly && changesWork) || !offers(name))
             return undefined;
         const handler = rest.pop();
         const description = typeof rest[0] === "string" ? rest.shift() : undefined;
+        if (!description)
+            throw new Error(`Tool '${name}' has no description.`);
         const needsDocument = toolNeedsDocument(name);
         const ownDocument = rest[0]?.documentId?.isOptional() === true;
         const { schema, check } = toolParameters({ ...(rest[0] ?? {}), ...(needsDocument ? DOCUMENT_PARAMETERS : {}), ...permitParameters(name) });
@@ -139,7 +143,7 @@ export function createPolicyToolRegistrar(server, readOnly, work, documents) {
             }
             return withFields(result, document, warnings, active);
         };
-        return server.registerTool(name, { description, inputSchema: published }, (input, extra) => needsDocument ? documents.inTurn(() => answer(input, extra)) : answer(input, extra));
+        return server.registerTool(name, { description, inputSchema: published, annotations: toolHints(name) }, (input, extra) => needsDocument ? documents.inTurn(() => answer(input, extra)) : answer(input, extra));
     };
     return new Proxy(server, {
         get(target, property) {

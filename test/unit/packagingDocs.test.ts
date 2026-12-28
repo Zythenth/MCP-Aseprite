@@ -1,5 +1,5 @@
 // test/unit/packagingDocs.test.ts
-import { TOOL_NAMES } from "../../src/mcp/toolClasses.js";
+import { STANDARD_TOOLS, TOOL_NAMES } from "../../src/mcp/toolClasses.js";
 import { describe, it, expect } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
@@ -161,7 +161,7 @@ describe("Packaging, Documentation & Script Alignment Static Contract", () => {
   it("README documents the complete configurable surface", () => {
     const readmeContent = fs.readFileSync(path.resolve(rootDir, "README.md"), "utf-8");
     const counts = [...readmeContent.matchAll(/(\d+) ferramentas/g)].map((match) => Number(match[1]));
-    expect(new Set(counts)).toEqual(new Set([TOOL_NAMES.length]));
+    expect(new Set(counts)).toEqual(new Set([TOOL_NAMES.length, STANDARD_TOOLS.size]));
     expect(readmeContent).toContain("ASEPRITE_READ_ONLY");
     expect(readmeContent).toContain("ASEPRITE_TOOLSETS");
     expect(readmeContent).toContain("export_sprite_sheet");

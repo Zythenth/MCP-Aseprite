@@ -136,8 +136,9 @@ export function parseRemotePeers(value, remoteMode) {
     return [...new Set(peers)];
 }
 export const BRIDGE_TOKEN_REGEX = /^[A-Za-z0-9._~-]+$/;
+/** `standard` has the most used tools of the other ones. The others are complete. */
 export const TOOLSETS = [
-    "core", "visual", "editing", "files", "shapes", "layers", "frames", "palette",
+    "core", "standard", "visual", "editing", "files", "shapes", "layers", "frames", "palette",
     "cels", "slices", "selection", "tiles", "animation", "pixel-art", "review",
 ];
 export function parseBooleanEnv(name, value, defaultValue = false) {
@@ -151,9 +152,11 @@ export function parseBooleanEnv(name, value, defaultValue = false) {
     throw new Error(`Invalid ${name}: expected one of 1, 0, true, false, yes, no, on, or off.`);
 }
 export function parseToolsets(value) {
-    if (value === undefined || value.trim() === "" || value.trim().toLowerCase() === "all")
-        return [...TOOLSETS];
+    if (value === undefined || value.trim() === "")
+        return ["core", "standard"];
     const requested = value.split(",").map((entry) => entry.trim().toLowerCase()).filter(Boolean);
+    if (requested.includes("all"))
+        return [...TOOLSETS];
     const unknown = requested.filter((entry) => !TOOLSETS.includes(entry));
     if (unknown.length > 0)
         throw new Error(`Invalid ASEPRITE_TOOLSETS value(s): ${unknown.join(", ")}.`);

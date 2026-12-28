@@ -31,10 +31,12 @@ import { DocumentWork, workFolder } from "./documentWork.js";
 import { ApprovalState } from "./approvalState.js";
 import { registerPaintCycleTools } from "./tools/paintCycle.js";
 import { DocumentSession } from "./documentSession.js";
+import { isReadOnlyTool, STANDARD_TOOLS, TOOL_NAMES } from "./toolClasses.js";
+import { explainWhatIsOff, publishBriefly } from "./publishedTools.js";
 import { createPolicyToolRegistrar } from "./toolPolicy.js";
 import type { Toolset } from "../config.js";
 import { registerMcpResources } from "./resources/index.js";
-import { PIXEL_ART_WORKFLOW_INSTRUCTIONS } from "./instructions.js";
+import { workflowInstructions } from "./instructions.js";
 import { config } from "../config.js";
 import { logger } from "../logger.js";
 
@@ -53,50 +55,50 @@ export function createMcpServer(
   const readOnly = options.readOnly ?? config.readOnly;
   const enabledToolsets = new Set(options.toolsets ?? [...config.toolsets]);
 
-  const server = new McpServer(
-    {
-      name: config.serverName,
-      version: config.serverVersion,
+  // Each set is complete when it was asked for, and has only its standard tools when "standard" was.
+  const waiting: Array<[string, any, any]> = [];
+  const off = new Map<string, Toolset | null>(readOnly ? TOOL_NAMES.filter((name) => !isReadOnlyTool(name)).map((name) => [name, null]) : []);
+  const toolsOf = (toolset: Toolset): McpServer => createPolicyToolRegistrar({ registerTool: (...tool: [string, any, any]) => { waiting.push(tool); } } as unknown as McpServer, {
+    readOnly, offers: (name) => {
+      const offered = enabledToolsets.has(toolset) || (enabledToolsets.has("standard") && STANDARD_TOOLS.has(name));
+      if (!offered) off.set(name, toolset);
+      return offered;
     },
-    {
-      capabilities: {
-        tools: {},
-        resources: {},
-      },
-      instructions: PIXEL_ART_WORKFLOW_INSTRUCTIONS,
-    }
-  );
-  const toolRegistrar = createPolicyToolRegistrar(server, readOnly, work, documents);
+  }, work, documents);
 
-  // Register Core and Specialized Tools
-  registerStatusTool(toolRegistrar, activeDispatcher, activeStateTracker);
-  if (enabledToolsets.has("visual")) registerVisualTools(toolRegistrar, activeDispatcher);
-  if (enabledToolsets.has("editing")) {
-    registerPaintCycleTools(toolRegistrar, activeDispatcher);
-    registerEditingTools(toolRegistrar, activeDispatcher);
-    registerLivePaintingTools(toolRegistrar, activeDispatcher, activeStateTracker, livePaintingState, others);
-  }
-  if (enabledToolsets.has("files")) registerFileTools(toolRegistrar, activeDispatcher, activeStateTracker, workflowState, approvalState);
-  if (enabledToolsets.has("files")) registerEngineExportTools(toolRegistrar, activeDispatcher, activeStateTracker);
-  if (enabledToolsets.has("files")) registerBatchExportTools(toolRegistrar, activeDispatcher);
-  if (enabledToolsets.has("shapes")) registerShapeTools(toolRegistrar, activeDispatcher, activeStateTracker);
-  if (enabledToolsets.has("layers")) registerLayerTools(toolRegistrar, activeDispatcher);
-  if (enabledToolsets.has("frames")) registerFrameTools(toolRegistrar, activeDispatcher, activeStateTracker);
-  if (enabledToolsets.has("palette")) registerPaletteTools(toolRegistrar, activeDispatcher);
-  if (enabledToolsets.has("cels")) registerCelTools(toolRegistrar, activeDispatcher, activeStateTracker);
-  if (enabledToolsets.has("slices")) registerSliceTools(toolRegistrar, activeDispatcher);
-  if (enabledToolsets.has("selection")) registerSelectionTools(toolRegistrar, activeDispatcher);
-  if (enabledToolsets.has("tiles")) registerTileTools(toolRegistrar, activeDispatcher);
-  if (enabledToolsets.has("animation")) {
-    registerAnimationInspectionTools(toolRegistrar, activeDispatcher, activeStateTracker, workflowState);
-    registerBatchTools(toolRegistrar, activeDispatcher, activeStateTracker);
-    registerWorkflowTools(toolRegistrar, activeDispatcher, activeStateTracker, workflowState, others);
-    registerPixelMotionTools(toolRegistrar, activeDispatcher, activeStateTracker);
-    registerApprovalTools(toolRegistrar, activeDispatcher, activeStateTracker, approvalState);
-    registerDirectionalActionTools(toolRegistrar, activeDispatcher, activeStateTracker);
-  }
-  if (enabledToolsets.has("pixel-art")) registerPixelArtTools(toolRegistrar, activeDispatcher, reviewState);
-  if (enabledToolsets.has("review")) registerReviewTools(toolRegistrar, activeDispatcher, activeStateTracker, reviewState);
+  registerStatusTool(toolsOf("core"), activeDispatcher, activeStateTracker);
+  registerVisualTools(toolsOf("visual"), activeDispatcher);
+  registerPaintCycleTools(toolsOf("editing"), activeDispatcher);
+  registerEditingTools(toolsOf("editing"), activeDispatcher);
+  registerLivePaintingTools(toolsOf("editing"), activeDispatcher, activeStateTracker, livePaintingState, others);
+  registerFileTools(toolsOf("files"), activeDispatcher, activeStateTracker, workflowState, approvalState);
+  registerEngineExportTools(toolsOf("files"), activeDispatcher, activeStateTracker);
+  registerBatchExportTools(toolsOf("files"), activeDispatcher);
+  registerShapeTools(toolsOf("shapes"), activeDispatcher, activeStateTracker);
+  registerLayerTools(toolsOf("layers"), activeDispatcher);
+  registerFrameTools(toolsOf("frames"), activeDispatcher, activeStateTracker);
+  registerPaletteTools(toolsOf("palette"), activeDispatcher);
+  registerCelTools(toolsOf("cels"), activeDispatcher, activeStateTracker);
+  registerSliceTools(toolsOf("slices"), activeDispatcher);
+  registerSelectionTools(toolsOf("selection"), activeDispatcher);
+  registerTileTools(toolsOf("tiles"), activeDispatcher);
+  registerAnimationInspectionTools(toolsOf("animation"), activeDispatcher, activeStateTracker, workflowState);
+  registerBatchTools(toolsOf("animation"), activeDispatcher, activeStateTracker);
+  registerWorkflowTools(toolsOf("animation"), activeDispatcher, activeStateTracker, workflowState, others);
+  registerPixelMotionTools(toolsOf("animation"), activeDispatcher, activeStateTracker);
+  registerApprovalTools(toolsOf("animation"), activeDispatcher, activeStateTracker, approvalState);
+  registerDirectionalActionTools(toolsOf("animation"), activeDispatcher, activeStateTracker);
+  registerPixelArtTools(toolsOf("pixel-art"), activeDispatcher, reviewState);
+  registerReviewTools(toolsOf("review"), activeDispatcher, activeStateTracker, reviewState);
+
+  // The instructions go with the first answer, and depend on which tools there are.
+  const server = new McpServer(
+    { name: config.serverName, version: config.serverVersion },
+    { capabilities: { tools: {}, resources: {} }, instructions: workflowInstructions(off) }
+  );
+  for (const tool of waiting) server.registerTool(...tool);
+  publishBriefly(server, enabledToolsets.has("standard") && !enabledToolsets.has("editing"));
+  explainWhatIsOff(server, off);
 
   // Register MCP Resources
   registerMcpResources(server, activeDispatcher, activeStateTracker);

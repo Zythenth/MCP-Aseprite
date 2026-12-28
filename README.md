@@ -27,7 +27,7 @@ Observar -> analisar -> editar -> inspecionar novamente -> corrigir
 - **Qualidade de pixel art**: lint heurístico, CIEDE2000, análise de paleta, rampas com hue shift e dithering Bayer determinístico.
 - **Segurança de arquivos**: contenção estrita de caminhos (`ASEPRITE_ALLOWED_PATHS`), política no-clobber por padrão (`overwrite: true` explícito) e validação de arquivo esperado no salvamento.
 - **Bridge autenticado e versionado**: só conversam entre si os programas do mesmo usuário, com prova mútua de um token criado na instalação; compatibilidade de protocolo verificada.
-- **Superfície configurável**: modo somente leitura e seleção de toolsets para reduzir risco e custo de descoberta.
+- **Superfície configurável**: 50 ferramentas por padrão, conjuntos para o resto e modo somente leitura.
 - **Mock Bridge em memória**: possibilita testes de integração rápidos e headless sem necessidade de abrir a interface do Aseprite.
 - **Transporte padrão stdio**: mensagens de protocolo MCP isoladas em `stdout` e registros de diagnóstico em `stderr`.
 - **Conexão persistente compartilhada**: um daemon local invisível mantém o único socket do Aseprite, enquanto todas as instâncias stdio entram como pares autenticados e podem abrir ou encerrar sem derrubar a conexão do editor.
@@ -197,15 +197,33 @@ Se uma das partes ainda for antiga, a conexão é recusada, e `aseprite_status` 
 - `ASEPRITE_COMMAND_TIMEOUT` (padrão `8000`, em milissegundos) é o tempo de um comando pequeno. Os que preenchem, exportam ou alteram muitos pixels ganham mais tempo a partir dele.
 - `ASEPRITE_PAINTING_INTERVAL` (padrão `16`, em milissegundos) é o tempo entre um pixel e o seguinte quando o MCP pinta. `0` pinta tudo de uma vez. Veja [Pintura que aparece aos poucos](#pintura-que-aparece-aos-poucos).
 - `ASEPRITE_READ_ONLY=1` não registra ferramentas que alteram o sprite ou gravam arquivos. Inspeção, análise, abertura de documento e escolha de camada e frame permanecem disponíveis. O daemon também recusa os comandos que alteram ou gravam.
-- `ASEPRITE_TOOLSETS` recebe uma lista separada por vírgulas. Valores aceitos: `core`, `visual`, `editing`, `files`, `shapes`, `layers`, `frames`, `palette`, `cels`, `slices`, `selection`, `tiles`, `animation`, `pixel-art` e `review`.
+- `ASEPRITE_TOOLSETS` escolhe as ferramentas que o cliente recebe. Sem ela, vale `standard`. Veja [Conjuntos de ferramentas](#conjuntos-de-ferramentas).
 - `ASEPRITE_MCP_WORK_DIR` muda a pasta do trabalho em andamento, que é `~/.aseprite-mcp/work`. Vazia, nada é guardado em disco. A pasta tem imagens do sprite, só o seu usuário a lê, e o que fica 30 dias sem uso é apagado. Se algo não puder ser guardado, `get_live_painting_status` e `get_animation_workflow` dizem em `notKept`.
-- `core` (`aseprite_status`) é sempre incluído. O valor ausente, vazio ou `all` ativa todos os conjuntos.
 
 Exemplo enxuto para um agente revisor:
 
 ```powershell
 .\start.ps1 -ReadOnly -Toolsets visual,palette,animation,pixel-art,review
 ```
+
+#### Conjuntos de ferramentas
+
+A lista de ferramentas ocupa espaço em toda conversa, e alguns clientes têm um limite para ela. Por isso o padrão é um conjunto menor:
+
+| `ASEPRITE_TOOLSETS` | O que o cliente recebe | Tamanho |
+|---|---|---|
+| ausente ou `standard` | 50 ferramentas para desenhar, animar, conferir, salvar e exportar | menos de 40 mil caracteres |
+| `standard,tiles,slices` | as 50 e os conjuntos de tiles e slices completos | conforme a soma |
+| `standard,frames,cels,animation` | as 50 e tudo de animação, inclusive ações direcionais, intermediários e revisão | conforme a soma |
+| `standard,editing` | as 50 e a pintura ao vivo por etapas | conforme a soma |
+| `all` | as 144 | cerca de 155 mil caracteres |
+
+- Os conjuntos são `standard`, `visual`, `editing`, `files`, `shapes`, `layers`, `frames`, `palette`, `cels`, `slices`, `selection`, `tiles`, `animation`, `pixel-art` e `review`, em qualquer combinação. `aseprite_status` e `get_operation` vêm sempre.
+- Sem `standard`, só os conjuntos pedidos, completos.
+- A lista padrão mostra menos detalhes de cada parâmetro. As ferramentas são as mesmas, e o servidor confere tudo.
+- As instruções que o agente recebe só citam as ferramentas que ele tem. Se ele pedir uma desligada, a resposta diz qual conjunto ligar.
+
+**Quem vem de uma versão anterior:** o padrão era `all`. Nenhuma ferramenta foi retirada. Se você usa tiles, slices, pintura ao vivo por etapas, ações direcionais, `create_pixel_art_tween`, `create_smear_frame`, `get_onion_skin`, `move_layer`, `move_frame`, o workflow de revisão ou a exportação para engines, ponha `ASEPRITE_TOOLSETS=all` na configuração do cliente, ou some o conjunto a `standard`. De ferramentas parecidas, o conjunto padrão traz a preferida: `export_animation` no lugar de `export_sprite_sheet`, `set_frame_durations` no de `set_frame_duration`, `list_layer_tree` no de `list_layers`, `render_animation_preview` no de `get_filmstrip` e `save_sprite_as` no de `save_project`.
 
 ### 4. Agente em VM, WSL ou LAN privada
 
@@ -317,7 +335,7 @@ No Windows via PowerShell:
 
 ## Resumo das Ferramentas MCP
 
-O conjunto completo contém **144 ferramentas únicas**. Para reduzir o contexto enviado ao modelo, exponha somente os toolsets necessários.
+O conjunto completo contém **144 ferramentas únicas**. O cliente recebe 50 delas, a não ser que você peça mais em [`ASEPRITE_TOOLSETS`](#conjuntos-de-ferramentas).
 
 ### Convenções dos parâmetros
 
