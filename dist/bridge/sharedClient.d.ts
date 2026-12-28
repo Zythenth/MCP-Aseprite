@@ -4,6 +4,7 @@ import type { BridgeState } from "./state.js";
 export interface SharedBridgeClientOptions {
     host: string;
     port: number;
+    /** Replaces the token of the current user, for tests. */
     token?: string;
     handshakeTimeoutMs?: number;
 }
@@ -18,6 +19,8 @@ export declare class SharedBridgeClient extends EventEmitter {
     private readonly handshakeTimeoutMs;
     constructor(dispatcher: CommandDispatcher, state: BridgeState, options: SharedBridgeClientOptions);
     connect(): Promise<void>;
+    /** The other side is not trusted yet, so its own words are never repeated here. */
+    private explainRejection;
     private applyOwnerStatus;
     private deactivate;
     isConnected(): boolean;

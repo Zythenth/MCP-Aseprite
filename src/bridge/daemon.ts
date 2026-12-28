@@ -22,7 +22,6 @@ async function main(): Promise<void> {
   const server = new BridgeWebSocketServer(dispatcher, state, {
     host: config.host,
     port: config.port,
-    token: config.bridgeToken,
     allowRemote: config.remoteMode,
     allowedRemoteIps: config.remotePeers,
   });
@@ -52,7 +51,6 @@ async function main(): Promise<void> {
     await mockBridge.startMockBridge({
       host: config.host,
       port: config.port,
-      token: config.bridgeToken,
     });
     stopMockBridge = mockBridge.stopMockBridge;
     mockStarted = true;

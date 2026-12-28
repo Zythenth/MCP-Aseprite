@@ -4,15 +4,26 @@
  * Manages socket lifecycle, loopback IP security checks, and keepalive heartbeat.
  */
 import { WebSocketServer, WebSocket } from "ws";
-import { timingSafeEqual } from "node:crypto";
+import { createServer } from "node:http";
 import { logger } from "../logger.js";
 import { BRIDGE_PROTOCOL_VERSION, SHARED_BRIDGE_PROTOCOL_VERSION, DEFAULT_BRIDGE_HOST, DEFAULT_BRIDGE_PORT, isBridgeProtocolCompatible, isBridgeEventMessage, isBridgeRequestMessage, BridgeError, BridgeErrorCode, } from "./protocol.js";
 import { MAX_BRIDGE_PAYLOAD_BYTES, MAX_COMMAND_TIMEOUT_MS, MAX_PENDING_COMMANDS, MIN_COMMAND_TIMEOUT_MS, } from "../config.js";
+import { MAX_HANDSHAKE_MESSAGE_LENGTH, createNonce, createProof, isNonce, isProof } from "./handshake.js";
+import { ensureBridgeToken } from "./token.js";
+const TOKEN_UNAVAILABLE = {
+    code: "TOKEN_UNAVAILABLE",
+    closeCode: 1011,
+    reason: "The access token cannot be read",
+    advice: "The daemon cannot read the access token. Create a new one with: npm run setup:token -- --rotate. Then restart Aseprite.",
+};
 export class BridgeWebSocketServer {
     static MAX_PENDING_HANDSHAKES = MAX_PENDING_COMMANDS;
     static MAX_PEER_CONNECTIONS = MAX_PENDING_COMMANDS;
-    static BUSY_BRIDGE_REJECTION_GRACE_MS = 1000;
+    static REJECTION_GRACE_MS = 1000;
+    /** Room for every handshake and peer, and a few more that are leaving. */
+    static MAX_TCP_CONNECTIONS = MAX_PENDING_COMMANDS * 2 + 32;
     wss = null;
+    http = null;
     activeSocket = null;
     peerSockets = new Set();
     pendingHandshakes = new Set();
@@ -21,7 +32,7 @@ export class BridgeWebSocketServer {
     port;
     pingIntervalMs;
     maxPayload;
-    token;
+    resolveToken;
     handshakeTimeoutMs;
     allowRemote;
     allowedRemoteIps;
@@ -34,11 +45,12 @@ export class BridgeWebSocketServer {
         this.port = options.port !== undefined ? options.port : DEFAULT_BRIDGE_PORT;
         this.pingIntervalMs = options.pingIntervalMs || 15000;
         this.maxPayload = options.maxPayload !== undefined ? options.maxPayload : MAX_BRIDGE_PAYLOAD_BYTES;
-        this.token = options.token;
+        const { token } = options;
+        this.resolveToken = token !== undefined ? () => token : ensureBridgeToken;
         this.handshakeTimeoutMs = options.handshakeTimeoutMs ?? 5000;
         this.allowRemote = options.allowRemote === true;
         this.allowedRemoteIps = new Set(options.allowedRemoteIps ?? []);
-        if (this.allowRemote && (!this.token || this.token.length < 32)) {
+        if (this.allowRemote && this.resolveToken().length < 32) {
             throw new Error("Remote bridge mode requires a token of at least 32 characters.");
         }
         if (!this.allowRemote && !this.isLoopbackAddress(this.host)) {
@@ -52,19 +64,32 @@ export class BridgeWebSocketServer {
         return new Promise((resolve, reject) => {
             try {
                 let started = false;
+                this.resolveToken();
+                // Whoever connects and says nothing is dropped, and cannot take every connection of the process.
+                const http = createServer({ headersTimeout: this.handshakeTimeoutMs, requestTimeout: this.handshakeTimeoutMs, connectionsCheckingInterval: 1000 }, (_request, response) => {
+                    response.writeHead(426, { "Content-Type": "text/plain" }).end("Upgrade Required");
+                });
+                http.maxConnections = BridgeWebSocketServer.MAX_TCP_CONNECTIONS;
+                // The limits above start with the first byte. The WebSocket library clears this one when it takes over.
+                http.on("connection", (socket) => socket.setTimeout(this.handshakeTimeoutMs, () => socket.destroy()));
+                this.http = http;
                 this.wss = new WebSocketServer({
-                    host: this.host,
-                    port: this.port,
+                    server: http,
                     maxPayload: this.maxPayload,
+                    verifyClient: ({ req }, decide) => {
+                        if (this.isBrowserRequest(req)) {
+                            logger.warn(`Refused a browser connection to the bridge (origin ${JSON.stringify(req.headers.origin?.slice(0, 120))})`);
+                            decide(false, 403, "Browser connections are not allowed");
+                            return;
+                        }
+                        decide(true);
+                    },
                 });
                 this.wss.on("listening", () => {
                     started = true;
                     const addr = this.wss?.address();
                     const actualPort = typeof addr === "object" && addr !== null ? addr.port : this.port;
                     logger.info(`Bridge WebSocket server listening on ${this.host}:${actualPort}${this.allowRemote ? " (authenticated private remote mode)" : " (loopback)"}`);
-                    if (!this.token) {
-                        logger.warn("Bridge WebSocket authentication is disabled on loopback");
-                    }
                     this.startHeartbeat();
                     resolve();
                 });
@@ -75,17 +100,27 @@ export class BridgeWebSocketServer {
                     }
                     if (!started) {
                         this.wss = null;
+                        this.http = null;
                         reject(err);
                     }
                 });
                 this.wss.on("connection", (socket, req) => {
                     this.handleConnection(socket, req);
                 });
+                http.listen(this.port, this.host);
             }
             catch (err) {
                 reject(err);
             }
         });
+    }
+    /**
+     * Browsers always send the origin of the page, which is never a ws:// address. The WebSocket client of
+     * the editor sends the address of this server as its origin; other programs send none.
+     */
+    isBrowserRequest(req) {
+        const { origin, host } = req.headers;
+        return origin !== undefined && (host === undefined || origin !== `ws://${host}`);
     }
     isLoopbackAddress(ip) {
         if (!ip)
@@ -115,6 +150,8 @@ export class BridgeWebSocketServer {
         let promoted = false;
         let role = "candidate";
         let cleanedUp = false;
+        let rejected = false;
+        let transcript = null;
         const cleanupCandidate = () => {
             if (cleanedUp)
                 return;
@@ -122,46 +159,49 @@ export class BridgeWebSocketServer {
             clearTimeout(handshakeTimer);
             this.pendingHandshakes.delete(socket);
         };
-        const rejectCandidate = (code, reason) => {
-            cleanupCandidate();
-            logger.warn(`Rejected bridge connection from ${remoteIp}: ${reason}`);
-            socket.close(code, reason);
-        };
         // Aseprite's IXWebSocket reconnects immediately when a connection opens
-        // and the server closes it straight away. Tell a valid competing bridge
-        // why it was rejected first, giving current extensions one UI tick to
-        // stop their native socket; old extensions still receive a bounded close.
-        const rejectBusyBridge = () => {
-            const reason = "Another Aseprite bridge is already connected";
+        // and the server closes it straight away. Tell a rejected extension why
+        // first, giving it one UI tick to stop its native socket; programs that
+        // ignore the message still receive a bounded close.
+        const rejectCandidate = ({ code, closeCode, reason, advice }, isBridge) => {
+            rejected = true;
             cleanupCandidate();
             logger.warn(`Rejected bridge connection from ${remoteIp}: ${reason}`);
+            const retryAfterMs = isBridge ? BridgeWebSocketServer.REJECTION_GRACE_MS : 0;
             const rejection = {
                 event: "hello_rejected",
-                data: {
-                    code: "BRIDGE_BUSY",
-                    retryAfterMs: BridgeWebSocketServer.BUSY_BRIDGE_REJECTION_GRACE_MS,
-                },
+                data: { code, retryAfterMs },
             };
-            socket.send(JSON.stringify(rejection));
+            if (socket.readyState === WebSocket.OPEN)
+                socket.send(JSON.stringify(rejection));
+            if (isBridge && advice && !this.isConnected() && this.state.getConnectionIssue() !== advice) {
+                this.state.setConnectionIssue(advice);
+                this.broadcastPeerStatus();
+            }
+            if (!isBridge) {
+                socket.close(closeCode, reason);
+                return;
+            }
             const closeTimer = setTimeout(() => {
-                if (socket.readyState === WebSocket.OPEN || socket.readyState === WebSocket.CONNECTING) {
-                    socket.close(1008, reason);
-                }
-            }, BridgeWebSocketServer.BUSY_BRIDGE_REJECTION_GRACE_MS);
+                if (socket.readyState === WebSocket.OPEN)
+                    socket.close(closeCode, reason);
+            }, retryAfterMs);
             socket.once("close", () => clearTimeout(closeTimer));
             socket.once("error", () => clearTimeout(closeTimer));
         };
         const handshakeTimer = setTimeout(() => {
             if (!promoted)
-                rejectCandidate(1008, "Bridge hello timeout");
+                rejectCandidate({ code: "INVALID_HANDSHAKE", closeCode: 1008, reason: "Bridge hello timeout" }, false);
         }, this.handshakeTimeoutMs);
         socket.on("pong", () => {
             socket.isAlive = true;
         });
-        socket.on("message", (data, isBinary) => {
+        const receive = (data, isBinary) => {
+            if (rejected)
+                return;
             if (isBinary) {
                 if (!promoted) {
-                    rejectCandidate(1003, "Bridge hello must be text JSON");
+                    rejectCandidate({ code: "INVALID_HANDSHAKE", closeCode: 1003, reason: "Bridge hello must be text JSON" }, false);
                 }
                 else {
                     logger.warn("Received unexpected binary frame over bridge WebSocket; ignoring");
@@ -170,14 +210,37 @@ export class BridgeWebSocketServer {
             }
             const raw = data.toString("utf-8");
             if (!promoted) {
-                const handshake = this.parseHandshake(raw);
-                if (!handshake.ok) {
-                    rejectCandidate(handshake.code, handshake.reason);
+                if (!transcript) {
+                    const hello = this.parseHello(raw);
+                    if (!hello.ok) {
+                        rejectCandidate(hello, hello.isBridge);
+                        return;
+                    }
+                    const token = this.currentToken();
+                    if (!token) {
+                        rejectCandidate(TOKEN_UNAVAILABLE, hello.role === "bridge");
+                        return;
+                    }
+                    transcript = { role: hello.role, port: this.getPort(), connectionNonce: hello.nonce, daemonNonce: createNonce() };
+                    const challenge = {
+                        event: "challenge",
+                        data: {
+                            bridgeProtocolVersion: BRIDGE_PROTOCOL_VERSION,
+                            nonce: transcript.daemonNonce,
+                            proof: createProof(token, "daemon", transcript),
+                        },
+                    };
+                    socket.send(JSON.stringify(challenge));
                     return;
                 }
-                if (handshake.kind === "peer") {
+                const handshake = this.parseAuthentication(raw, transcript);
+                if (!handshake.ok) {
+                    rejectCandidate(handshake, transcript.role === "bridge");
+                    return;
+                }
+                if (handshake.role === "client") {
                     if (this.peerSockets.size >= BridgeWebSocketServer.MAX_PEER_CONNECTIONS) {
-                        rejectCandidate(1013, "Too many shared MCP bridge peers");
+                        rejectCandidate({ code: "BRIDGE_BUSY", closeCode: 1013, reason: "Too many shared MCP bridge peers" }, false);
                         return;
                     }
                     cleanupCandidate();
@@ -199,7 +262,7 @@ export class BridgeWebSocketServer {
                 if (this.activeSocket &&
                     (this.activeSocket.readyState === WebSocket.OPEN ||
                         this.activeSocket.readyState === WebSocket.CONNECTING)) {
-                    rejectBusyBridge();
+                    rejectCandidate({ code: "BRIDGE_BUSY", closeCode: 1008, reason: "Another Aseprite bridge is already connected" }, true);
                     return;
                 }
                 cleanupCandidate();
@@ -228,6 +291,17 @@ export class BridgeWebSocketServer {
             }
             this.dispatcher.handleIncomingMessage(raw);
             this.broadcastBridgeEvent(raw);
+        };
+        socket.on("message", (data, isBinary) => {
+            try {
+                receive(data, isBinary);
+            }
+            catch (error) {
+                // One connection must never end the process that serves the others.
+                logger.error(`Unexpected error in a bridge connection: ${error instanceof Error ? error.stack ?? error.message : String(error)}`);
+                if (role !== "bridge")
+                    socket.close(1011, "Unexpected error in the bridge daemon");
+            }
         });
         socket.on("close", (code, reason) => {
             cleanupCandidate();
@@ -257,53 +331,104 @@ export class BridgeWebSocketServer {
             }
         });
     }
-    parseHandshake(raw) {
-        let message;
+    /** Read for each connection. An unreadable file refuses that connection and leaves the others alone. */
+    currentToken() {
         try {
-            message = JSON.parse(raw);
+            return this.resolveToken();
         }
-        catch {
-            return { ok: false, code: 1002, reason: "First message must be valid JSON" };
+        catch (error) {
+            logger.error(`Refused a connection because the access token cannot be read: ${error instanceof Error ? error.message : String(error)}`);
+            return null;
         }
-        if (typeof message === "object" &&
-            message !== null &&
-            !Array.isArray(message) &&
-            message.event === "peer_hello") {
-            return this.parsePeerHello(message);
-        }
-        const bridgeHello = this.parseHello(raw);
-        return bridgeHello.ok
-            ? { ok: true, kind: "bridge", data: bridgeHello.data }
-            : bridgeHello;
     }
-    parsePeerHello(message) {
-        const envelope = message;
-        if (!envelope.data || typeof envelope.data !== "object" || Array.isArray(envelope.data)) {
-            return { ok: false, code: 1002, reason: "Invalid shared bridge hello" };
+    /** First message: who wants to connect. Nothing in it is trusted yet. */
+    parseHello(raw) {
+        const envelope = this.parseEnvelope(raw, "hello");
+        if (!envelope)
+            return { ok: false, isBridge: false, code: "INVALID_HANDSHAKE", closeCode: 1002, reason: "First message must be a valid bridge hello" };
+        const { bridgeProtocolVersion, role, nonce } = envelope;
+        const isBridge = role !== "client";
+        if (!isBridgeProtocolCompatible(bridgeProtocolVersion)) {
+            return {
+                ok: false,
+                isBridge,
+                code: "INCOMPATIBLE_PROTOCOL",
+                closeCode: 1002,
+                reason: `Incompatible bridge protocol; server requires ${BRIDGE_PROTOCOL_VERSION}`,
+                advice: "The Aseprite extension is from another version of aseprite-mcp. Install the extension of this version and restart Aseprite.",
+            };
         }
-        const data = envelope.data;
-        if (!isBridgeProtocolCompatible(data.bridgeProtocolVersion)) {
-            return { ok: false, code: 1002, reason: "Incompatible shared bridge protocol" };
+        if ((role !== "bridge" && role !== "client") || !isNonce(nonce)) {
+            return { ok: false, isBridge, code: "INVALID_HANDSHAKE", closeCode: 1002, reason: "Invalid role or nonce in bridge hello" };
         }
-        if (data.sharedBridgeProtocolVersion !== SHARED_BRIDGE_PROTOCOL_VERSION) {
-            return { ok: false, code: 1002, reason: "Incompatible shared bridge relay protocol" };
+        return { ok: true, role, nonce };
+    }
+    /** Second message: the proof of the token for the role announced in the hello, and who is connecting. */
+    parseAuthentication(raw, transcript) {
+        const data = this.parseEnvelope(raw, "authenticate");
+        const token = this.currentToken();
+        if (!token)
+            return { ok: false, ...TOKEN_UNAVAILABLE };
+        if (!data || !isProof(token, "connection", transcript, data.proof)) {
+            return {
+                ok: false,
+                code: "AUTHENTICATION_FAILED",
+                closeCode: 1008,
+                reason: "Invalid bridge authentication",
+                advice: "The Aseprite extension uses another access token. Restart Aseprite, and check that ASEPRITE_BRIDGE_TOKEN is the same everywhere or not set at all.",
+            };
         }
-        if (typeof data.clientId !== "string" || data.clientId.length < 8 || data.clientId.length > 160) {
-            return { ok: false, code: 1002, reason: "Invalid shared bridge client identifier" };
+        const invalid = (reason) => ({ ok: false, code: "INVALID_HANDSHAKE", closeCode: 1002, reason });
+        if (transcript.role === "client") {
+            if (data.sharedBridgeProtocolVersion !== SHARED_BRIDGE_PROTOCOL_VERSION)
+                return invalid("Incompatible shared bridge relay protocol");
+            if (typeof data.clientId !== "string" || data.clientId.length < 8 || data.clientId.length > 160) {
+                return invalid("Invalid shared bridge client identifier");
+            }
+            return { ok: true, role: "client", data: { sharedBridgeProtocolVersion: data.sharedBridgeProtocolVersion, clientId: data.clientId } };
         }
-        if (this.token && !this.tokensMatch(this.token, data.token)) {
-            return { ok: false, code: 1008, reason: "Invalid bridge authentication" };
+        if (typeof data.asepriteVersion !== "string" || data.asepriteVersion.length < 1 || data.asepriteVersion.length > 64) {
+            return invalid("Invalid Aseprite version in bridge hello");
+        }
+        if (!Number.isSafeInteger(data.apiVersion) || data.apiVersion < 0)
+            return invalid("Invalid API version in bridge hello");
+        if (typeof data.sessionId !== "string" || data.sessionId.length < 8 || data.sessionId.length > 128) {
+            return invalid("Invalid session identifier in bridge hello");
+        }
+        if (!Number.isSafeInteger(data.revision) || data.revision < 0)
+            return invalid("Invalid revision in bridge hello");
+        if (!data.capabilities || typeof data.capabilities !== "object" || Array.isArray(data.capabilities)) {
+            return invalid("Invalid capabilities in bridge hello");
+        }
+        const capabilities = Object.entries(data.capabilities);
+        if (capabilities.length > 64 ||
+            capabilities.some(([name, enabled]) => name.length < 1 || name.length > 64 || typeof enabled !== "boolean")) {
+            return invalid("Invalid capabilities in bridge hello");
         }
         return {
             ok: true,
-            kind: "peer",
+            role: "bridge",
             data: {
-                bridgeProtocolVersion: data.bridgeProtocolVersion,
-                sharedBridgeProtocolVersion: data.sharedBridgeProtocolVersion,
-                clientId: data.clientId,
-                token: typeof data.token === "string" ? data.token : undefined,
+                bridgeProtocolVersion: isBridgeProtocolCompatible(data.bridgeProtocolVersion) ? data.bridgeProtocolVersion : BRIDGE_PROTOCOL_VERSION,
+                asepriteVersion: data.asepriteVersion,
+                apiVersion: data.apiVersion,
+                sessionId: data.sessionId,
+                revision: data.revision,
+                capabilities: Object.fromEntries(capabilities),
             },
         };
+    }
+    parseEnvelope(raw, event) {
+        if (raw.length > MAX_HANDSHAKE_MESSAGE_LENGTH)
+            return null;
+        try {
+            const message = JSON.parse(raw);
+            const data = message?.event === event ? message.data : undefined;
+            return data && typeof data === "object" && !Array.isArray(data) ? data : null;
+        }
+        catch {
+            return null;
+        }
     }
     handlePeerRequest(socket, raw) {
         let message;
@@ -381,72 +506,6 @@ export class BridgeWebSocketServer {
                 peer.send(serialized);
         }
     }
-    parseHello(raw) {
-        let message;
-        try {
-            message = JSON.parse(raw);
-        }
-        catch {
-            return { ok: false, code: 1002, reason: "First message must be a valid bridge hello" };
-        }
-        if (!message || typeof message !== "object" || Array.isArray(message)) {
-            return { ok: false, code: 1002, reason: "First message must be a bridge hello object" };
-        }
-        const envelope = message;
-        if (envelope.event !== "hello" || !envelope.data || typeof envelope.data !== "object" || Array.isArray(envelope.data)) {
-            return { ok: false, code: 1002, reason: "First message must be bridge hello" };
-        }
-        const data = envelope.data;
-        if (!isBridgeProtocolCompatible(data.bridgeProtocolVersion)) {
-            return {
-                ok: false,
-                code: 1002,
-                reason: `Incompatible bridge protocol; server requires ${BRIDGE_PROTOCOL_VERSION}`,
-            };
-        }
-        if (typeof data.asepriteVersion !== "string" || data.asepriteVersion.length < 1 || data.asepriteVersion.length > 64) {
-            return { ok: false, code: 1002, reason: "Invalid Aseprite version in bridge hello" };
-        }
-        if (!Number.isSafeInteger(data.apiVersion) || data.apiVersion < 0) {
-            return { ok: false, code: 1002, reason: "Invalid API version in bridge hello" };
-        }
-        if (typeof data.sessionId !== "string" || data.sessionId.length < 8 || data.sessionId.length > 128) {
-            return { ok: false, code: 1002, reason: "Invalid session identifier in bridge hello" };
-        }
-        if (!Number.isSafeInteger(data.revision) || data.revision < 0) {
-            return { ok: false, code: 1002, reason: "Invalid revision in bridge hello" };
-        }
-        if (!data.capabilities || typeof data.capabilities !== "object" || Array.isArray(data.capabilities)) {
-            return { ok: false, code: 1002, reason: "Invalid capabilities in bridge hello" };
-        }
-        const capabilityEntries = Object.entries(data.capabilities);
-        if (capabilityEntries.length > 64 ||
-            capabilityEntries.some(([name, enabled]) => name.length < 1 || name.length > 64 || typeof enabled !== "boolean")) {
-            return { ok: false, code: 1002, reason: "Invalid capabilities in bridge hello" };
-        }
-        if (this.token && !this.tokensMatch(this.token, data.token)) {
-            return { ok: false, code: 1008, reason: "Invalid bridge authentication" };
-        }
-        return {
-            ok: true,
-            data: {
-                bridgeProtocolVersion: data.bridgeProtocolVersion,
-                asepriteVersion: data.asepriteVersion,
-                apiVersion: data.apiVersion,
-                sessionId: data.sessionId,
-                revision: data.revision,
-                token: typeof data.token === "string" ? data.token : undefined,
-                capabilities: Object.fromEntries(capabilityEntries),
-            },
-        };
-    }
-    tokensMatch(expected, provided) {
-        if (typeof provided !== "string")
-            return false;
-        const expectedBuffer = Buffer.from(expected, "utf-8");
-        const providedBuffer = Buffer.from(provided, "utf-8");
-        return expectedBuffer.length === providedBuffer.length && timingSafeEqual(expectedBuffer, providedBuffer);
-    }
     startHeartbeat() {
         if (this.heartbeatTimer)
             clearInterval(this.heartbeatTimer);
@@ -497,9 +556,13 @@ export class BridgeWebSocketServer {
         if (this.wss) {
             return new Promise((resolve) => {
                 this.wss.close(() => {
-                    logger.info("Bridge WebSocket server closed");
                     this.wss = null;
-                    resolve();
+                    this.http.closeAllConnections?.();
+                    this.http.close(() => {
+                        logger.info("Bridge WebSocket server closed");
+                        this.http = null;
+                        resolve();
+                    });
                 });
             });
         }

@@ -81,6 +81,14 @@ if ($serverProtocolMatch.Groups['version'].Value -ne $luaProtocolMatch.Groups['v
 }
 Write-Host "      Bridge protocol verified: v$($serverProtocolMatch.Groups['version'].Value)." -ForegroundColor Green
 
+# Create the access token that Aseprite and the server share. It is never printed.
+npm run --silent setup:token
+if ($LASTEXITCODE -ne 0) {
+    Write-Error "Could not create the access token."
+    exit $LASTEXITCODE
+}
+Write-Host "      Access token ready in your user folder (.aseprite-mcp)." -ForegroundColor Green
+
 # 5. Run Automated Tests
 if (-not $SkipTests) {
     Write-Host "[5/5] Running automated verification test suite..." -ForegroundColor Yellow
@@ -124,7 +132,7 @@ if (Test-Path -LiteralPath $luaSource) {
         Write-Host "  $targetLua" -ForegroundColor White
         Write-Host "  Protocol v$($serverProtocolMatch.Groups['version'].Value), SHA-256 verified." -ForegroundColor Green
         Write-Host "  In Aseprite, open: File -> Scripts -> aseprite-bridge" -ForegroundColor Yellow
-        Write-Host "  On the first file-export security prompt, verify this exact script path," -ForegroundColor Yellow
+        Write-Host "  On the first security prompt (reading the access token), verify this exact script path," -ForegroundColor Yellow
         Write-Host "  then select 'Give full trust to this script' to avoid per-file prompts." -ForegroundColor Yellow
     } else {
         Write-Host "Notice: Aseprite directory not found at $appData\Aseprite." -ForegroundColor Gray

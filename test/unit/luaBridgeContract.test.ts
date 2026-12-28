@@ -93,7 +93,7 @@ describe("Lua Bridge Contract Parity Tests (100% Parity)", () => {
 
       expect(luaContent).toContain("local RECONNECT_FALLBACK_DELAY_SECONDS = 6");
       expect(luaContent).toContain("local function scheduleReconnectFallback");
-      expect(luaContent).toMatch(/Timer\{[\s\S]*?interval\s*=\s*RECONNECT_FALLBACK_DELAY_SECONDS/);
+      expect(luaContent).toMatch(/Timer\{[\s\S]*?interval\s*=\s*delay or RECONNECT_FALLBACK_DELAY_SECONDS/);
       expect(luaContent).toContain("state.connectionGeneration ~= generation");
       expect(luaContent).toContain("stopReconnectFallback()");
       expect(luaContent).toContain("state.reconnectEnabled = false");
@@ -101,7 +101,7 @@ describe("Lua Bridge Contract Parity Tests (100% Parity)", () => {
 
     it("bounds native and fallback reconnects without closing a socket inside its callback", () => {
       const luaContent = fs.readFileSync(path.resolve(rootDir, "lua/aseprite-bridge.lua"), "utf-8");
-      const fallback = /local function scheduleReconnectFallback\(dlg, generation\)([\s\S]*?)end\r?\n\r?\ninitWebSocket/.exec(luaContent);
+      const fallback = /local function scheduleReconnectFallback\(dlg, generation, delay\)([\s\S]*?)end\r?\n\r?\ninitWebSocket/.exec(luaContent);
 
       expect(fallback).not.toBeNull();
       expect(fallback![1]).toContain("local staleWs = state.ws");
@@ -134,7 +134,7 @@ describe("Lua Bridge Contract Parity Tests (100% Parity)", () => {
     it("accepts the Windows CRLF checkout form for reconnect helper contracts", () => {
       const luaContent = fs.readFileSync(path.resolve(rootDir, "lua/aseprite-bridge.lua"), "utf-8").replace(/\r?\n/g, "\r\n");
 
-      expect(/local function scheduleReconnectFallback\(dlg, generation\)([\s\S]*?)end\r?\n\r?\ninitWebSocket/.exec(luaContent)).not.toBeNull();
+      expect(/local function scheduleReconnectFallback\(dlg, generation, delay\)([\s\S]*?)end\r?\n\r?\ninitWebSocket/.exec(luaContent)).not.toBeNull();
       expect(/local function startBridgeHealthCheck\(dlg\)([\s\S]*?)end\r?\n\r?\ninitWebSocket/.exec(luaContent)).not.toBeNull();
     });
 
@@ -475,19 +475,9 @@ describe("Lua Bridge Contract Parity Tests (100% Parity)", () => {
       expect(luaContent).toContain("[^A-Za-z0-9%._%~%-]");
       expect(luaContent).not.toMatch(/\[\^%w/);
 
-      // 3. Token is sent only in the authenticated hello payload, never in the URL
+      // 3. The token is never part of a message, of the URL or of the dialog: see test/real/connection.real.test.ts
       expect(luaContent).toMatch(/WS_URL\s*=\s*WS_BASE_URL/);
-      expect(luaContent).not.toMatch(/WS_URL\s*=.*[?&]token=/);
-      expect(luaContent).toMatch(/event\s*=\s*["']hello["']/);
-      expect(luaContent).toMatch(/token\s*=\s*BRIDGE_TOKEN/);
-
-      // 4. Token never leaked in UI labels or tips
-      expect(luaContent).not.toMatch(/app\.tip\([^)]*BRIDGE_TOKEN/);
-      expect(luaContent).not.toMatch(/dlg:modify\{[^}]*BRIDGE_TOKEN/);
-      expect(luaContent).not.toMatch(/dlg:label\{[^}]*BRIDGE_TOKEN/);
-      expect(luaContent).toContain("Auth: ");
-      expect(luaContent).toContain("enabled");
-      expect(luaContent).toContain("disabled");
+      expect(luaContent).not.toMatch(/token\s*=\s*token/);
 
       // 5. WebSocketMessageType.ERROR uses generic message without raw err to prevent token/URL leakage to UI
       const wsErrorMatch = /WebSocketMessageType\.ERROR\s+then([\s\S]*?)(?:elseif|end)/.exec(luaContent);

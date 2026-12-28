@@ -133,9 +133,8 @@ describe("Packaging, Documentation & Script Alignment Static Contract", () => {
     expect(readmeContent).not.toContain("-BridgeToken \"seu-token");
     expect(readmeContent).not.toMatch(/start\.ps1[^\n]*-BridgeToken/);
 
-    // Hardened JSON uses valid syntactic placeholder
-    expect(readmeContent).toContain('"ASEPRITE_BRIDGE_TOKEN": "SubstituaPeloSeuTokenAleatorio12345"');
-    expect(readmeContent).not.toContain("<seu-token-gerado-com-32-bytes>");
+    // No ready-made token to copy: it would be public
+    expect(readmeContent).not.toMatch(/"ASEPRITE_BRIDGE_TOKEN":/);
 
     // Documents save_sprite taking no user path and internal validation
     expect(readmeContent).toMatch(/save_sprite.*não recebe caminho do usuário/i);

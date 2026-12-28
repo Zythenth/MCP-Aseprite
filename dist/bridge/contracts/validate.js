@@ -1,6 +1,8 @@
 import { contractOf } from "./commands.js";
-/** The only color format of the bridge and of every tool. */
-/** Published in the tool schemas, where a regular expression has no flags. */
+/**
+ * The only color format of the bridge and of every tool. It is published in the tool
+ * schemas, where a regular expression has no flags.
+ */
 export const HEX_COLOR = /^#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/;
 const isObject = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
 const isInteger = (value) => Number.isSafeInteger(value);

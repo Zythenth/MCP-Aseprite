@@ -8,6 +8,8 @@ export default defineConfig({
       "test/integration/**/*.test.ts",
       "test/e2e/**/*.test.ts",
     ],
+    // Keeps the tests away from the access token of whoever runs them.
+    env: { ASEPRITE_BRIDGE_TOKEN: "only-for-automated-tests-0123456789" },
     testTimeout: 15000,
     hookTimeout: 10000,
   },

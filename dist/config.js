@@ -100,6 +100,9 @@ export function parseBridgeHost(value, remoteMode, token) {
     if (!value || value.trim() === "")
         return DEFAULT_HOST;
     const host = value.trim();
+    // "localhost" can be two addresses, and another program could hold the other one.
+    if (host === "localhost")
+        return DEFAULT_HOST;
     if (isLoopbackHost(host))
         return host;
     if (!remoteMode)
@@ -184,7 +187,6 @@ export const config = {
     host: HOST,
     commandTimeoutMs: COMMAND_TIMEOUT_MS,
     heavyCommandTimeoutMs: HEAVY_COMMAND_TIMEOUT_MS,
-    bridgeToken: BRIDGE_TOKEN,
     remoteMode: REMOTE_MODE,
     remotePeers: REMOTE_PEERS,
     readOnly: READ_ONLY,

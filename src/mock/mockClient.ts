@@ -4,10 +4,12 @@ import { MockAsepriteEngine } from "./mockEngine.js";
 import {
   BRIDGE_PROTOCOL_VERSION,
   type BridgeHelloAckMessage,
-  type BridgeHelloMessage,
+  type BridgeHelloData,
   type BridgeRequestMessage,
   type BridgeResponseMessage,
 } from "../bridge/protocol.js";
+import { ConnectionHandshake } from "../bridge/handshake.js";
+import { ensureBridgeToken } from "../bridge/token.js";
 import { logger } from "../logger.js";
 
 export interface MockClientOptions {
@@ -77,16 +79,18 @@ export class MockClient {
         return;
       }
 
-      this.ws.on("open", () => {
-        const hello: BridgeHelloMessage = {
-          event: "hello",
-          data: {
+      const handshake = new ConnectionHandshake("bridge", this.port, this.token ?? ensureBridgeToken());
+      let authenticating = false;
+      this.ws.on("open", () => this.ws?.send(JSON.stringify(handshake.hello())));
+
+      this.ws.on("message", (raw: WebSocket.RawData) => {
+        if (!this.isConnectedState && !authenticating) {
+          const identity: BridgeHelloData = {
             bridgeProtocolVersion: BRIDGE_PROTOCOL_VERSION,
             asepriteVersion: "mock",
             apiVersion: 0,
             sessionId: this.sessionId,
             revision: this.engine.revision,
-            token: this.token,
             capabilities: {
               mock: true,
               animationBatch: true,
@@ -96,12 +100,16 @@ export class MockClient {
               referenceImageDecode: true,
               timelineEditing: true,
             },
-          },
-        };
-        this.ws?.send(JSON.stringify(hello));
-      });
-
-      this.ws.on("message", (raw: WebSocket.RawData) => {
+          };
+          try {
+            this.ws?.send(JSON.stringify(handshake.answer(JSON.parse(raw.toString()), identity)));
+            authenticating = true;
+          } catch (error) {
+            rejectOnce(error as Error);
+            this.ws?.close(1008, "Untrusted daemon");
+          }
+          return;
+        }
         if (!this.isConnectedState) {
           try {
             const acknowledgement = JSON.parse(raw.toString()) as BridgeHelloAckMessage;

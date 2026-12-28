@@ -1,5 +1,7 @@
-/** The only color format of the bridge and of every tool. */
-/** Published in the tool schemas, where a regular expression has no flags. */
+/**
+ * The only color format of the bridge and of every tool. It is published in the tool
+ * schemas, where a regular expression has no flags.
+ */
 export declare const HEX_COLOR: RegExp;
 /** Closest known name, when the typed one is a likely slip. */
 export declare function closestName(name: string, known: readonly string[]): string | undefined;

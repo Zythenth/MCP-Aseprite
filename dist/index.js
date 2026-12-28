@@ -61,7 +61,6 @@ async function main() {
         const peer = new SharedBridgeClient(dispatcher, state, {
             host: config.host,
             port: config.port,
-            token: config.bridgeToken,
         });
         sharedBridge = peer;
         peer.once("disconnect", () => {
@@ -85,7 +84,6 @@ async function main() {
                 scheduleBridgeRetry();
                 return;
             }
-            state.setConnectionIssue(null);
             logger.info(`Joined persistent Aseprite bridge on ws://${config.host}:${config.port}.`);
         }
         catch (error) {
@@ -101,7 +99,8 @@ async function main() {
                 logger.info(`Persistent bridge daemon launch requested (pid ${daemon.pid ?? "pending"}).`);
             }
             else {
-                state.setConnectionIssue(`Could not join the persistent bridge on port ${config.port}; aseprite-mcp will keep retrying automatically.`);
+                state.setConnectionIssue(`Could not join the persistent bridge on port ${config.port}: ${error instanceof Error ? error.message : String(error)} ` +
+                    "aseprite-mcp will keep retrying automatically.");
                 logger.warn(`Persistent bridge join failed: ${error instanceof Error ? error.message : String(error)}`);
             }
             scheduleBridgeRetry();

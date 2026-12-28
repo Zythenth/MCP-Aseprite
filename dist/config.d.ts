@@ -80,7 +80,6 @@ export declare const config: {
     readonly host: string;
     readonly commandTimeoutMs: number;
     readonly heavyCommandTimeoutMs: 15000;
-    readonly bridgeToken: string | undefined;
     readonly remoteMode: boolean;
     readonly remotePeers: string[];
     readonly readOnly: boolean;
@@ -110,7 +109,7 @@ export declare const config: {
     readonly serverName: "aseprite-mcp";
     readonly serverVersion: "0.1.0";
     readonly protocolVersion: "2024-11-05";
-    readonly bridgeProtocolVersion: "1.2.0";
+    readonly bridgeProtocolVersion: "2.0.0";
 };
 export { getAllowedRoots, resolveProjectRoot };
 //# sourceMappingURL=config.d.ts.map

@@ -40,7 +40,7 @@ describe("Lua Bridge JSON Codec Security Validations (Static Analysis)", () => {
       expect(bundledLaunch![1]).toContain("isShellSafePath(extensionDirectory)");
       expect(bundledLaunch![1]).toContain("isShellSafePath(daemonPath)");
       expect(bundledLaunch![1]).toContain("isShellSafePath(nodeExecutable)");
-      expect(bundledLaunch![1]).toContain("pcall(os.execute, command)");
+      expect(bundledLaunch![1]).toContain("os.execute(command)");
       expect(luaContent).not.toContain("io.popen");
       expect(luaContent).not.toContain("package.loadlib");
     });

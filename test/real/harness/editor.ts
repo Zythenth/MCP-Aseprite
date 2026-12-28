@@ -60,6 +60,9 @@ export interface EditorOptions {
   bridgePath?: string;
   env?: Record<string, string>;
   withServer?: boolean;
+  /** Installs the packaged extension, with its own copy of the daemon, instead of the bridge script alone. */
+  packaged?: boolean;
+  port?: number;
   withDaemon?: boolean;
 }
 
@@ -123,6 +126,9 @@ export class RealEditor {
     const bridge = path.join(config, "extensions/bridge");
     const probe = path.join(config, "extensions/probe");
     for (const directory of [bridge, probe, this.probeDir, this.framebuffer]) fs.mkdirSync(directory, { recursive: true });
+    if (this.options.packaged) {
+      execFileSync("python3", ["-I", "-m", "zipfile", "-e", path.join(REPO, "dist/aseprite-mcp-bridge.aseprite-extension"), bridge]);
+    }
     const manifest = JSON.parse(fs.readFileSync(path.join(REPO, "extension/package.json"), "utf8"));
     const script = path.basename(manifest.contributes.scripts[0].path);
     fs.copyFileSync(this.options.bridgePath ?? process.env.MCP_TEST_BRIDGE ?? path.join(REPO, "lua/aseprite-bridge.lua"), path.join(bridge, script));
@@ -160,7 +166,7 @@ export class RealEditor {
   private async boot(): Promise<void> {
     this.installExtensions();
     const display = await this.startDisplay();
-    this.port = await freePort();
+    this.port = this.options.port ?? await freePort();
     const inherited = Object.fromEntries(
       Object.entries(process.env).filter(([name, value]) => value !== undefined && !/^(ASEPRITE_|https?_proxy$)/i.test(name))
     ) as Record<string, string>;
@@ -194,6 +200,11 @@ export class RealEditor {
       await sleep(50);
     }
     throw new Error(`Daemon did not open its port:\n${this.daemonLog()}`);
+  }
+
+  /** Access token that the programs of this test home share. */
+  public get token(): string {
+    return fs.readFileSync(path.join(this.home, ".aseprite-mcp/bridge-token"), "utf8").trim();
   }
 
   public startAseprite(): void {

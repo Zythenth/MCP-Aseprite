@@ -7,8 +7,8 @@
 export const DEFAULT_BRIDGE_PORT = 32123;
 export const DEFAULT_BRIDGE_HOST = "127.0.0.1";
 export const DEFAULT_COMMAND_TIMEOUT_MS = 8000;
-export const BRIDGE_PROTOCOL_VERSION = "1.2.0";
-export const SHARED_BRIDGE_PROTOCOL_VERSION = "1.0.0";
+export const BRIDGE_PROTOCOL_VERSION = "2.0.0";
+export const SHARED_BRIDGE_PROTOCOL_VERSION = "2.0.0";
 
 export function isBridgeProtocolCompatible(version: unknown): version is string {
   if (typeof version !== "string") return false;
@@ -74,19 +74,46 @@ export interface BridgeEventData {
   [key: string]: unknown;
 }
 
+/** "bridge" is the Aseprite extension, which runs commands; "client" is an MCP server, which sends them. */
+export type BridgeRole = "bridge" | "client";
+
+export interface BridgeHelloMessage {
+  event: "hello";
+  data: {
+    bridgeProtocolVersion: string;
+    role: BridgeRole;
+    nonce: string;
+  };
+}
+
+export interface BridgeChallengeMessage {
+  event: "challenge";
+  data: {
+    bridgeProtocolVersion: string;
+    nonce: string;
+    proof: string;
+  };
+}
+
+export interface BridgeAuthenticateMessage<T extends object> {
+  event: "authenticate";
+  data: T & { proof: string };
+}
+
+/** What an authenticated extension says about itself. */
 export interface BridgeHelloData {
   bridgeProtocolVersion: string;
   asepriteVersion: string;
   apiVersion: number;
   sessionId: string;
   revision: number;
-  token?: string;
   capabilities: Record<string, boolean>;
 }
 
-export interface BridgeHelloMessage {
-  event: "hello";
-  data: BridgeHelloData;
+/** What an authenticated MCP server says about itself. */
+export interface BridgePeerData {
+  sharedBridgeProtocolVersion: string;
+  clientId: string;
 }
 
 export interface BridgeHelloAckMessage {
@@ -101,18 +128,8 @@ export interface BridgeHelloAckMessage {
 export interface BridgeHelloRejectedMessage {
   event: "hello_rejected";
   data: {
-    code: "BRIDGE_BUSY";
+    code: "BRIDGE_BUSY" | "INCOMPATIBLE_PROTOCOL" | "AUTHENTICATION_FAILED" | "TOKEN_UNAVAILABLE" | "INVALID_HANDSHAKE";
     retryAfterMs: number;
-  };
-}
-
-export interface BridgePeerHelloMessage {
-  event: "peer_hello";
-  data: {
-    bridgeProtocolVersion: string;
-    sharedBridgeProtocolVersion: string;
-    clientId: string;
-    token?: string;
   };
 }
 
@@ -222,6 +239,8 @@ export interface BridgeStatusResult {
   previousSessionId?: string | null;
   compatible?: boolean;
   capabilities?: Record<string, boolean>;
+  /** Why the extension is not connected, when the daemon knows it. */
+  connectionIssue?: string | null;
   sync?: {
     revision: number;
     sessionId: string | null;

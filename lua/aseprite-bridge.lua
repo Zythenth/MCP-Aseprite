@@ -5,7 +5,7 @@
 -- ==============================================================================
 
 local DEFAULT_PORT = 32123
-local BRIDGE_PROTOCOL_VERSION = "1.2.0"
+local BRIDGE_PROTOCOL_VERSION = "2.0.0"
 
 local function parseEnvPort()
   local function getTrimmed(varName)
@@ -30,9 +30,14 @@ end
 
 local PORT, PORT_FALLBACK = parseEnvPort()
 
-local function parseEnvToken()
-  local raw = os.getenv("ASEPRITE_BRIDGE_TOKEN")
-  if not raw then return nil end
+-- ------------------------------------------------------------------------------
+-- Access token and handshake. The token never leaves this file: each side proves
+-- that it knows it with an HMAC over the role, the port and both nonces.
+-- src/bridge/token.ts and src/bridge/handshake.ts build the same path and proof.
+-- ------------------------------------------------------------------------------
+local access = { nonceCount = 0 }
+
+local function parseToken(raw)
   local trimmed = raw:match("^%s*(.-)%s*$")
   if not trimmed or #trimmed < 16 or #trimmed > 128 then
     return nil
@@ -43,8 +48,96 @@ local function parseEnvToken()
   return trimmed
 end
 
-local BRIDGE_TOKEN = parseEnvToken()
-local AUTH_ENABLED = (BRIDGE_TOKEN ~= nil and #BRIDGE_TOKEN > 0)
+-- Read again on every connection, so that a token created later is found without a restart.
+function access.readToken()
+  local configured = os.getenv("ASEPRITE_BRIDGE_TOKEN")
+  if configured and configured:match("%S") then
+    return parseToken(configured), "ASEPRITE_BRIDGE_TOKEN is not valid"
+  end
+  local separator = package.config:sub(1, 1)
+  local home = os.getenv(separator == "\\" and "USERPROFILE" or "HOME")
+  if not home or home == "" then return nil, "User folder not found" end
+  -- Called from a Lua function on purpose: the editor asks for permission in the name of the caller,
+  -- and pcall(io.open, ...) would ask again every time, even with full trust in this script.
+  local opened, file = pcall(function()
+    return io.open(home .. separator .. ".aseprite-mcp" .. separator .. "bridge-token", "rb")
+  end)
+  if not opened then return nil, "Allow this script to read the access token" end
+  if not file then return nil, "Access token not created yet (retrying...)" end
+  local content = file:read(256) or ""
+  file:close()
+  return parseToken(content), "The access token file is not valid"
+end
+
+local SHA256_CONSTANTS = {}
+local SHA256_INITIAL = {}
+do
+  -- First 32 bits of the fractional parts of the roots of the first primes.
+  local function fraction(value) return math.floor((value - math.floor(value)) * 4294967296) end
+  local candidate = 2
+  while #SHA256_CONSTANTS < 64 do
+    local prime = true
+    for divisor = 2, math.floor(math.sqrt(candidate)) do
+      if candidate % divisor == 0 then prime = false break end
+    end
+    if prime then
+      if #SHA256_INITIAL < 8 then SHA256_INITIAL[#SHA256_INITIAL + 1] = fraction(math.sqrt(candidate)) end
+      SHA256_CONSTANTS[#SHA256_CONSTANTS + 1] = fraction(candidate ^ (1 / 3))
+    end
+    candidate = candidate + 1
+  end
+end
+
+function access.sha256(message)
+  local function rotate(value, bits) return ((value >> bits) | (value << (32 - bits))) & 0xffffffff end
+  local hash = { table.unpack(SHA256_INITIAL) }
+  local padded = message .. "\128" .. string.rep("\0", (55 - #message) % 64) .. string.pack(">I8", #message * 8)
+  for block = 1, #padded, 64 do
+    local words = { string.unpack(">" .. string.rep("I4", 16), padded, block) }
+    for index = 17, 64 do
+      local near, far = words[index - 15], words[index - 2]
+      local s0 = rotate(near, 7) ~ rotate(near, 18) ~ (near >> 3)
+      local s1 = rotate(far, 17) ~ rotate(far, 19) ~ (far >> 10)
+      words[index] = (words[index - 16] + s0 + words[index - 7] + s1) & 0xffffffff
+    end
+    local a, b, c, d, e, f, g, h = table.unpack(hash)
+    for index = 1, 64 do
+      local s1 = rotate(e, 6) ~ rotate(e, 11) ~ rotate(e, 25)
+      local first = h + s1 + ((e & f) ~ (~e & g)) + SHA256_CONSTANTS[index] + words[index]
+      local s0 = rotate(a, 2) ~ rotate(a, 13) ~ rotate(a, 22)
+      local second = s0 + ((a & b) ~ (a & c) ~ (b & c))
+      h, g, f, e, d, c, b, a = g, f, e, (d + first) & 0xffffffff, c, b, a, (first + second) & 0xffffffff
+    end
+    for index, value in ipairs({ a, b, c, d, e, f, g, h }) do
+      hash[index] = (hash[index] + value) & 0xffffffff
+    end
+  end
+  return string.pack(">I4I4I4I4I4I4I4I4", table.unpack(hash))
+end
+
+function access.hmac(key, message)
+  if #key > 64 then key = access.sha256(key) end
+  key = key .. string.rep("\0", 64 - #key)
+  local function mask(byte) return (key:gsub(".", function(char) return string.char(char:byte() ~ byte) end)) end
+  local digest = access.sha256(mask(0x5c) .. access.sha256(mask(0x36) .. message))
+  return (digest:gsub(".", function(char) return string.format("%02x", char:byte()) end))
+end
+
+-- Lua has no secure random source. What the nonce needs is to be new and impossible to guess,
+-- and an HMAC of ever-changing values with the token as its key is both.
+function access.createNonce(token)
+  access.nonceCount = access.nonceCount + 1
+  return access.hmac(token, table.concat({
+    "nonce", os.time(), os.clock(), access.nonceCount, tostring({}), math.random()
+  }, "\n"))
+end
+
+function access.proof(token, sender, port, connectionNonce, daemonNonce)
+  return access.hmac(token, table.concat({
+    "aseprite-mcp handshake 2", sender, "bridge", port, connectionNonce, daemonNonce
+  }, "\n"))
+end
+
 local function isPrivateIpv4(value)
   local a, b, c, d = value:match("^(%d+)%.(%d+)%.(%d+)%.(%d+)$")
   if not a then return false end
@@ -57,10 +150,13 @@ local function parseBridgeHost()
   local raw = os.getenv("ASEPRITE_HOST")
   if not raw then return "127.0.0.1", false end
   local host = raw:match("^%s*(.-)%s*$")
-  if host == "127.0.0.1" or host == "localhost" or host == "::1" then return host, false end
+  -- "localhost" can be two addresses, and another program could hold the other one.
+  if host == "localhost" then return "127.0.0.1", false end
+  if host == "127.0.0.1" or host == "::1" then return host, false end
   local remoteMode = os.getenv("ASEPRITE_REMOTE_MODE")
   local enabled = remoteMode and (remoteMode:lower() == "1" or remoteMode:lower() == "true" or remoteMode:lower() == "yes" or remoteMode:lower() == "on")
-  if enabled and BRIDGE_TOKEN and #BRIDGE_TOKEN >= 32 and isPrivateIpv4(host) then return host, true end
+  local token = enabled and access.readToken()
+  if token and #token >= 32 and isPrivateIpv4(host) then return host, true end
   return "127.0.0.1", false
 end
 
@@ -4674,7 +4770,7 @@ handlers.show_human_approval = function(params)
   }
 end
 
-local function scheduleReconnectFallback(dlg, generation)
+local function scheduleReconnectFallback(dlg, generation, delay)
   if not state.reconnectEnabled or state.connectionGeneration ~= generation or state.authenticated then
     return
   end
@@ -4682,7 +4778,7 @@ local function scheduleReconnectFallback(dlg, generation)
   stopReconnectFallback()
   local timer
   timer = Timer{
-    interval = RECONNECT_FALLBACK_DELAY_SECONDS,
+    interval = delay or RECONNECT_FALLBACK_DELAY_SECONDS,
     ontick = function()
       pcall(function() timer:stop() end)
       if state.reconnectTimer == timer then
@@ -4799,6 +4895,22 @@ initWebSocket = function(dlg)
     pcall(function() previousWs:close() end)
   end
 
+  local token, problem = access.readToken()
+  if not token then
+    -- The daemon that this extension has just started may still be creating it.
+    dlg:modify{ id = "status_lbl", text = problem }
+    scheduleReconnectFallback(dlg, generation, 1)
+    return
+  end
+  local nonce
+  local daemonVerified = false
+  local function giveUp(status)
+    dlg:modify{ id = "status_lbl", text = status }
+    state.wsOpen = false
+    state.authenticated = false
+    deferSocketStopAndScheduleReconnect(dlg, generation)
+  end
+
   dlg:modify{ id = "status_lbl", text = "Connecting to " .. BRIDGE_HOST .. ":" .. PORT .. "..." }
 
   state.ws = WebSocket{
@@ -4812,39 +4924,18 @@ initWebSocket = function(dlg)
       if state.connectionGeneration ~= generation then
         return
       elseif msgType == WebSocketMessageType.OPEN then
-        local authStatus = AUTH_ENABLED and "enabled" or "disabled"
         state.wsOpen = true
         state.authenticated = false
+        daemonVerified = false
+        -- The socket reconnects on its own, so a new number is needed each time it opens.
+        nonce = access.createNonce(token)
         dlg:modify{ id = "status_lbl", text = "Authenticating (" .. PORT .. ")..." }
         local hello = {
           event = "hello",
-          data = {
-            bridgeProtocolVersion = BRIDGE_PROTOCOL_VERSION,
-            asepriteVersion = tostring(app.version or "unknown"),
-            apiVersion = tonumber(app.apiVersion) or 0,
-            sessionId = state.sessionId,
-            revision = state.revision,
-            token = BRIDGE_TOKEN,
-            capabilities = {
-              animationBatch = true,
-              changeJournal = true,
-              frameEvents = true,
-              layerEvents = true,
-              animationGif = true,
-              animationInspection = true,
-              humanApproval = true,
-              referenceImageDecode = true,
-              safeJson = true,
-              timelineEditing = true
-            }
-          }
+          data = { bridgeProtocolVersion = BRIDGE_PROTOCOL_VERSION, role = "bridge", nonce = nonce }
         }
         local sent = pcall(function() state.ws:sendText(bridgeJson.encode(hello)) end)
-        if not sent then
-          dlg:modify{ id = "status_lbl", text = "Handshake failed (check server logs)" }
-          state.wsOpen = false
-          deferSocketStopAndScheduleReconnect(dlg, generation)
-        end
+        if not sent then giveUp("Handshake failed (check server logs)") end
 
       elseif msgType == WebSocketMessageType.CLOSE then
         state.wsOpen = false
@@ -4864,24 +4955,56 @@ initWebSocket = function(dlg)
           return
         end
 
-        if req.event == "hello_ack" and req.data then
-          local serverVersion = tostring(req.data.bridgeProtocolVersion or "")
-          local serverMajor = serverVersion:match("^(%d+)%.")
-          local clientMajor = BRIDGE_PROTOCOL_VERSION:match("^(%d+)%.")
-          if serverMajor == clientMajor and req.data.sessionId == state.sessionId then
+        if not state.authenticated then
+          local details = type(req.data) == "table" and req.data or {}
+          if req.event == "challenge" and not daemonVerified then
+            local daemonNonce = tostring(details.nonce or "")
+            if not daemonNonce:match("^[0-9a-f]+$") or #daemonNonce ~= 64
+              or details.proof ~= access.proof(token, "daemon", PORT, nonce, daemonNonce) then
+              return giveUp("Refused: the program on port " .. PORT .. " does not know the access token")
+            end
+            daemonVerified = true
+            local authentication = {
+              event = "authenticate",
+              data = {
+                proof = access.proof(token, "connection", PORT, nonce, daemonNonce),
+                bridgeProtocolVersion = BRIDGE_PROTOCOL_VERSION,
+                asepriteVersion = tostring(app.version or "unknown"),
+                apiVersion = tonumber(app.apiVersion) or 0,
+                sessionId = state.sessionId,
+                revision = state.revision,
+                capabilities = {
+                  animationBatch = true,
+                  changeJournal = true,
+                  frameEvents = true,
+                  layerEvents = true,
+                  animationGif = true,
+                  animationInspection = true,
+                  humanApproval = true,
+                  referenceImageDecode = true,
+                  safeJson = true,
+                  timelineEditing = true
+                }
+              }
+            }
+            local sent = pcall(function() state.ws:sendText(bridgeJson.encode(authentication)) end)
+            if not sent then giveUp("Handshake failed (check server logs)") end
+          elseif req.event == "hello_ack" and daemonVerified and details.sessionId == state.sessionId then
             state.authenticated = true
-            local authStatus = AUTH_ENABLED and "enabled" or "disabled"
-            local syncStatus = req.data.resyncRequired and "resync required" or "in sync"
+            local syncStatus = details.resyncRequired and "resync required" or "in sync"
             dlg:modify{ id = "status_lbl", text = "Connected (" .. PORT .. ") [" .. syncStatus .. "]" }
-            app.tip("Connected to MCP Server (" .. BRIDGE_HOST .. ":" .. PORT .. ") [Auth: " .. authStatus .. "]", 3)
+            app.tip("Connected to MCP Server (" .. BRIDGE_HOST .. ":" .. PORT .. ")", 3)
+          elseif req.event == "hello_rejected" then
+            local reasons = {
+              BRIDGE_BUSY = "Another Aseprite window is already connected (retrying...)",
+              INCOMPATIBLE_PROTOCOL = "Extension and server versions differ; update both",
+              TOKEN_UNAVAILABLE = "The server cannot read the access token; see its log",
+              AUTHENTICATION_FAILED = "The server uses another access token; restart Aseprite"
+            }
+            giveUp(reasons[details.code] or "Connection refused by the server (retrying...)")
           else
-            dlg:modify{ id = "status_lbl", text = "Incompatible bridge protocol" }
-            state.wsOpen = false
-            deferSocketStopAndScheduleReconnect(dlg, generation)
+            giveUp("The program on port " .. PORT .. " is not a compatible server (retrying...)")
           end
-        elseif not state.authenticated then
-          state.wsOpen = false
-          deferSocketStopAndScheduleReconnect(dlg, generation)
         elseif req.id and req.command and handlers[req.command] and COMMAND_CONTRACT[req.command] then
           local success, resultOrErr = pcall(function()
             local params = req.params or {}
@@ -4960,7 +5083,8 @@ local function initBridge()
     else
       command = '"' .. nodeExecutable .. '" "' .. daemonPath .. '" >/dev/null 2>&1 &'
     end
-    local ok, result = pcall(os.execute, command)
+    -- Inside a function so that the permission given to this script counts.
+    local ok, result = pcall(function() return os.execute(command) end)
     return ok and result ~= nil and result ~= false
   end
 
@@ -4995,10 +5119,9 @@ local function initBridge()
     end
   }
 
-  local authStatus = AUTH_ENABLED and "enabled" or "disabled"
   local portNote = PORT_FALLBACK and " (fallback default)" or ""
   dlg:label{ id = "status_lbl", label = "Status:", text = launchedBundledDaemon and "Starting bundled MCP server..." or "Connecting..." }
-  dlg:label{ id = "port_lbl", label = "Target:", text = WS_BASE_URL .. portNote .. " [Auth: " .. authStatus .. "]" }
+  dlg:label{ id = "port_lbl", label = "Target:", text = WS_BASE_URL .. portNote }
   dlg:button{ id = "reconnect_btn", text = "Reconnect", onclick = function()
     state.connectionGeneration = state.connectionGeneration + 1
     state.wsOpen = false

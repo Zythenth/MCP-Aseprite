@@ -125,6 +125,8 @@ export function isPrivateIpv4(value: string): boolean {
 export function parseBridgeHost(value: string | undefined, remoteMode: boolean, token?: string): string {
   if (!value || value.trim() === "") return DEFAULT_HOST;
   const host = value.trim();
+  // "localhost" can be two addresses, and another program could hold the other one.
+  if (host === "localhost") return DEFAULT_HOST;
   if (isLoopbackHost(host)) return host;
   if (!remoteMode) throw new Error("Non-loopback ASEPRITE_HOST requires ASEPRITE_REMOTE_MODE=true.");
   if (!isPrivateIpv4(host)) throw new Error("Remote ASEPRITE_HOST must be a private IPv4 address; public, wildcard, and DNS binds are refused.");
@@ -214,7 +216,6 @@ export const config = {
   host: HOST,
   commandTimeoutMs: COMMAND_TIMEOUT_MS,
   heavyCommandTimeoutMs: HEAVY_COMMAND_TIMEOUT_MS,
-  bridgeToken: BRIDGE_TOKEN,
   remoteMode: REMOTE_MODE,
   remotePeers: REMOTE_PEERS,
   readOnly: READ_ONLY,
