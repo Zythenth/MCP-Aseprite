@@ -4838,11 +4838,14 @@ function documents.samePath(left, right)
   return plain(left) == plain(right)
 end
 
--- Tells every server when the active sprite, its revision, its frame or its layer is not the
--- one it knows. Nothing is sent when nothing changed.
+-- Tells every server when the active sprite, its revision, its frame, its layer or the list of
+-- open sprites is not the one it knows. Nothing is sent when nothing changed.
 function documents.report(fromUndo)
-  local open = {}
-  for _, spr in ipairs(app.sprites) do open[spr.id] = true end
+  local open, identifiers = {}, listOf()
+  for _, spr in ipairs(app.sprites) do
+    open[spr.id] = true
+    table.insert(identifiers, documents.of(spr).id)
+  end
   for id in pairs(documents.open) do
     if not open[id] then
       documents.open[id] = nil
@@ -4855,7 +4858,8 @@ function documents.report(fromUndo)
     documentId = document and document.id or JSON_NULL,
     revision = document and document.revision or 0,
     frame = documents.activeFrame(),
-    layer = activeLayerId()
+    layer = activeLayerId(),
+    others = (spr and spr.filename or "") .. table.concat(identifiers, " ")
   }
   local known = state.reported
   if not state.ws or not state.authenticated then return end
@@ -4864,6 +4868,7 @@ function documents.report(fromUndo)
   elseif known.revision ~= now.revision then event = "revision_changed"
   elseif known.frame ~= now.frame then event = "frame_changed"
   elseif known.layer ~= now.layer then event = "layer_changed"
+  elseif known.others ~= now.others then event = "documents_changed"
   else return end
   state.reported = now
   pcall(function()
@@ -4874,7 +4879,8 @@ function documents.report(fromUndo)
         revision = now.revision,
         sessionId = state.sessionId,
         fromUndo = fromUndo or false,
-        activeSprite = spr and documents.describe(spr) or JSON_NULL
+        activeSprite = spr and documents.describe(spr) or JSON_NULL,
+        openDocuments = identifiers
       }
     }))
   end)
@@ -4889,6 +4895,8 @@ function documents.watch(document)
     if state.runningCommands == 0 then documents.report(fromUndo) end
   end)
   state.spriteListeners[spr.id] = { spr = spr, code = code }
+  -- The user may save with another name and close the editor right after it.
+  pcall(function() spr.events:on('filenamechange', function() documents.report() end) end)
 end
 
 local function runCommand(command, params, access, wanted)
@@ -5072,6 +5080,8 @@ local function startBridgeHealthCheck(dlg)
       end
 
       state.healthCheckCount = state.healthCheckCount + 1
+      -- Closing or renaming a sprite sends no event of its own.
+      if state.runningCommands == 0 then documents.report() end
       if not state.authenticated then
         if not state.reconnectTimer and not state.socketStopTimer then
           scheduleReconnectFallback(dlg, state.connectionGeneration)

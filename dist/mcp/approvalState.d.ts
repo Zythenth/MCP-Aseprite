@@ -4,13 +4,13 @@ export interface HumanApproval {
     decision: ApprovalDecision;
     feedback: string;
     revision: number;
-    sessionId: string | null;
+    documentId: string | null;
     approvedAt: string;
 }
-/** In-memory approval receipts. A receipt is valid only for the reviewed document revision. */
+/** In-memory approval receipts. A receipt is valid only for the document and the revision that were reviewed. */
 export declare class ApprovalState {
     private readonly approvals;
     record(input: Omit<HumanApproval, "approvalId" | "approvedAt">): HumanApproval;
-    validate(approvalId: string | undefined, sessionId: string | null, revision: number): HumanApproval;
+    validate(approvalId: string | undefined, documentId: string | null, revision: number): HumanApproval;
 }
 //# sourceMappingURL=approvalState.d.ts.map

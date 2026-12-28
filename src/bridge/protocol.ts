@@ -97,6 +97,8 @@ export interface BridgeEventData {
   sessionId?: string;
   fromUndo?: boolean;
   activeSprite?: ActiveSpriteMetadata | null;
+  /** Identifiers of every open sprite. */
+  openDocuments?: string[];
   [key: string]: unknown;
 }
 
@@ -260,7 +262,7 @@ export interface BridgeStatusResult {
   connected: boolean;
   /** Of the active sprite. Null when none is active. */
   documentId: string | null;
-  openDocuments?: Array<{ documentId: string; filename: string; isModified: boolean; isActive: boolean }>;
+  openDocuments?: Array<{ documentId: string; isActive: boolean; filename?: string; isModified?: boolean }>;
   hasActiveSprite: boolean;
   filename: string;
   width: number;

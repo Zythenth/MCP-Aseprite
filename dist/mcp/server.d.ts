@@ -6,6 +6,7 @@ import type { Toolset } from "../config.js";
 export declare function createMcpServer(dispatcher?: CommandDispatcher, stateTracker?: BridgeState, options?: {
     readOnly?: boolean;
     toolsets?: Toolset[];
+    workFolder?: string | null;
 }): McpServer;
 export declare function startMcpServer(server: McpServer, transport?: Transport): Promise<void>;
 export declare function stopMcpServer(server: McpServer): Promise<void>;

@@ -101,8 +101,7 @@ describe("analyze_animation_temporal tool layer", () => {
       getRevision: () => revision,
     };
 
-    workflowState = new AnimationWorkflowState();
-    workflowState.setContext("sess-1", "test.aseprite", revision);
+    workflowState = new AnimationWorkflowState(state);
 
     registerAnimationInspectionTools(server, dispatcher, state, workflowState);
   });

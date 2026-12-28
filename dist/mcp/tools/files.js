@@ -544,7 +544,6 @@ export function registerFileTools(server, dispatcher, stateTracker, workflowStat
                     transparency,
                     observedPalette,
                     palette,
-                    sessionId,
                     recordedAt: new Date().toISOString(),
                 });
             }
@@ -673,7 +672,7 @@ export function registerFileTools(server, dispatcher, stateTracker, workflowStat
                 throw new Error("Final export approval gate is unavailable; restart the MCP server with the bundled tools.");
             }
             const humanApproval = isFinal
-                ? approvalState.validate(params.humanApprovalId, stateTracker.getSessionId(), stateTracker.getRevision())
+                ? approvalState.validate(params.humanApprovalId, stateTracker.getDocumentId(), stateTracker.getRevision())
                 : undefined;
             const capabilities = stateTracker.getCapabilities();
             if (!capabilities.animationInspection) {

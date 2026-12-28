@@ -1,9 +1,8 @@
 /**
  * src/mcp/animationWorkflowState.ts
- * In-memory typed and bounded animation workflow state tied to BridgeState
- * session, active sprite, and revision tracking.
+ * Animation workflow of one sprite: references, plan, key poses, reviews and the evidence that
+ * each of them rests on, which is only good for the revision it was taken from.
  */
-import type { BridgeState } from "../bridge/state.js";
 export declare const ANIMATION_WORKFLOW_22_CATEGORIES: readonly ["silhouette", "proportions", "volume", "palette", "lighting", "structural_stability", "arcs", "timing", "spacing", "anticipation", "impact", "recovery", "loop_continuity", "jitter", "flicker", "foot_sliding", "accessories", "outlines", "clusters", "banding", "pillow_shading", "first_last_frame_consistency"];
 export type AnimationWorkflowCategory = (typeof ANIMATION_WORKFLOW_22_CATEGORIES)[number];
 export type FindingSeverity = "critical" | "high" | "medium" | "low";
@@ -263,7 +262,6 @@ export interface LoadedReferenceEvidence {
     transparency: TransparencySummary;
     observedPalette: string[];
     palette?: Record<string, unknown>;
-    sessionId: string;
     recordedAt: string;
 }
 export declare function matchesTargetSelection(targetSelection: TargetSelection, playback: {
@@ -299,19 +297,23 @@ export declare const MAX_REGISTERED_PREVIEWS = 32;
 export declare const MAX_LOADED_REFERENCES = 32;
 export declare const MAX_REGISTERED_TEMPORAL_ANALYSES = 32;
 export declare class AnimationWorkflowState {
+    private readonly document;
+    private readonly elsewhere;
     private activeWorkflow;
-    private currentSessionId;
-    /** The sprite that everything here is about, whatever name its file gets. */
-    private currentDocumentId;
-    private currentRevision;
     private registeredPreviews;
     private loadedReferences;
     private registeredTemporalAnalyses;
-    constructor(stateTracker?: BridgeState);
-    attachToStateTracker(stateTracker: BridgeState): void;
-    setContext(sessionId: string | null, documentId: string | null, revision: number): void;
+    /** `elsewhere` tells about a workflow that waits in another sprite. */
+    constructor(document?: {
+        getRevision(): number;
+    }, elsewhere?: () => string);
+    private get currentRevision();
     getRevision(): number;
-    getSessionId(): string | null;
+    isEmpty(): boolean;
+    snapshot(): unknown;
+    restore(data: any): void;
+    /** The sprite was closed and opened again. Its revisions are others now, so the evidence taken from them is void. */
+    documentReopened(): void;
     clearWorkflow(_reason?: string): void;
     registerLoadedReference(ref: LoadedReferenceEvidence): void;
     getLoadedReference(identifierOrHash: string): LoadedReferenceEvidence | undefined;

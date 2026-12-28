@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-import type { BridgeState } from "../bridge/state.js";
 import type { ImageBuffer } from "../image/png.js";
 
 export const LIVE_PAINTING_STAGES = [
@@ -47,13 +46,14 @@ export interface LivePaintingStage {
   startedAt: string;
   completedAt?: string;
   mutationTool?: string;
+  /** False when the undo history of the editor no longer has this stage. */
+  canUndo?: boolean;
   snapshotId?: string;
 }
 
 export interface LivePaintingRun {
   id: string;
   title: string;
-  sessionId: string;
   spriteIdentifier: string;
   createdRevision: number;
   status: LivePaintingStatus;
@@ -63,6 +63,8 @@ export interface LivePaintingRun {
   stages: LivePaintingStage[];
   activeStage: LivePaintingStage | null;
   createdAt: string;
+  /** When the sprite was opened again, after being closed in the middle. */
+  reopenedAt?: string;
   cancelledAt?: string;
   completedAt?: string;
 }
@@ -79,7 +81,6 @@ export interface LivePaintingSummary {
   activeStage: LivePaintingStage | null;
   nextStage: LivePaintingStageName | null;
   snapshotCount: number;
-  sessionId: string;
   spriteIdentifier: string;
 }
 
@@ -95,27 +96,49 @@ export class LivePaintingState {
   private run: LivePaintingRun | null = null;
   private snapshots = new Map<string, LivePaintingSnapshot>();
 
-  constructor(state: BridgeState) {
-    state.on("connection_change", ({ connected }) => {
-      if (!connected) this.clear();
-    });
-    state.on("sprite_change", () => {
-      if (this.run) this.clear();
-    });
-    state.on("hello", () => {
-      if (this.run) this.clear();
-    });
-  }
+  /** `elsewhere` tells about a process that waits in another sprite. */
+  constructor(private readonly elsewhere: () => string = () => "") {}
 
   public clear(): void {
     this.run = null;
     this.snapshots.clear();
   }
 
+  public isEmpty(): boolean {
+    return this.run === null;
+  }
+
+  public snapshot(): unknown {
+    return { run: this.run, snapshots: this.snapshots };
+  }
+
+  public restore(data: any): void {
+    if (!(data?.snapshots instanceof Map) || (data.run !== null && !Array.isArray(data.run?.stages))) throw new Error("the live painting is damaged");
+    this.run = data.run;
+    this.snapshots = data.snapshots;
+  }
+
+  /** The sprite was closed and opened again: what was not saved and its undo history are gone. */
+  public documentReopened(): void {
+    if (!this.run || !["active", "paused"].includes(this.run.status)) return;
+    this.run.status = "paused";
+    this.run.activeStage = null;
+    this.run.reopenedAt = new Date().toISOString();
+    for (const stage of this.run.stages) stage.canUndo = false;
+  }
+
+  /** Title of the process, unless there is none or it ended. */
+  public unfinishedTitle(): string | undefined {
+    return this.run && ["active", "paused"].includes(this.run.status) ? this.run.title : undefined;
+  }
+
+  public lastSnapshot(): LivePaintingSnapshot | undefined {
+    return [...this.snapshots.values()].at(-1);
+  }
+
   public start(input: {
     title: string;
-    sessionId: string;
-    spriteIdentifier: string;
+      spriteIdentifier: string;
     revision: number;
     speed: LivePaintingSpeed;
     commentaryMode: boolean;
@@ -129,7 +152,6 @@ export class LivePaintingState {
     this.run = {
       id: randomUUID(),
       title: input.title,
-      sessionId: input.sessionId,
       spriteIdentifier: input.spriteIdentifier,
       createdRevision: input.revision,
       status: "active",
@@ -160,13 +182,12 @@ export class LivePaintingState {
       activeStage: run.activeStage ? cloneStage(run.activeStage) : null,
       nextStage: run.status === "active" && !run.activeStage ? run.stageOrder[run.stages.length] ?? null : null,
       snapshotCount: this.snapshots.size,
-      sessionId: run.sessionId,
       spriteIdentifier: run.spriteIdentifier,
     };
   }
 
   public getRunOrThrow(): LivePaintingRun {
-    if (!this.run) throw new Error("No live painting process is active. Start one before painting.");
+    if (!this.run) throw new Error(`No live painting process is active in this sprite. Start one before painting.${this.elsewhere()}`);
     return this.run;
   }
 
@@ -273,6 +294,7 @@ export class LivePaintingState {
     if (run.activeStage) throw new Error("Complete or cancel the current stage before undoing a completed stage.");
     const stage = run.stages.at(-1);
     if (!stage || !stage.mutationTool) throw new Error("There is no completed live painting stage to undo.");
+    if (stage.canUndo === false) throw new Error("This stage cannot be undone: the sprite was closed since then, and the editor keeps no history of it. Correct it with another stage.");
     return cloneStage(stage);
   }
 

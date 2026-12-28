@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-/** In-memory approval receipts. A receipt is valid only for the reviewed document revision. */
+/** In-memory approval receipts. A receipt is valid only for the document and the revision that were reviewed. */
 export class ApprovalState {
     approvals = new Map();
     record(input) {
@@ -11,7 +11,7 @@ export class ApprovalState {
         this.approvals.set(receipt.approvalId, receipt);
         return receipt;
     }
-    validate(approvalId, sessionId, revision) {
+    validate(approvalId, documentId, revision) {
         if (!approvalId)
             throw new Error("Final export requires humanApprovalId from request_human_approval.");
         const receipt = this.approvals.get(approvalId);
@@ -19,7 +19,7 @@ export class ApprovalState {
             throw new Error("humanApprovalId is unknown in this MCP session.");
         if (receipt.decision !== "approved")
             throw new Error(`Final export blocked by human decision: ${receipt.decision}.`);
-        if (receipt.sessionId !== sessionId || receipt.revision !== revision) {
+        if (receipt.documentId !== documentId || receipt.revision !== revision) {
             throw new Error("Human approval is stale because the Aseprite document or revision changed; request approval again.");
         }
         return receipt;

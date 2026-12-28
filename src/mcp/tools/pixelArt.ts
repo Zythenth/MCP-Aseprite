@@ -1,7 +1,6 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { CommandDispatcher } from "../../bridge/dispatcher.js";
-import { BridgeState } from "../../bridge/state.js";
 import { MAX_PIXELS_BATCH } from "../../config.js";
 import { decodeBridgeCanvas } from "../../image/bridgeCanvas.js";
 import {
@@ -31,7 +30,6 @@ async function fetchCanvas(
 export function registerPixelArtTools(
   server: McpServer,
   dispatcher: CommandDispatcher,
-  state: BridgeState,
   reviews?: ReviewState
 ): void {
   server.tool(
@@ -46,10 +44,8 @@ export function registerPixelArtTools(
       try {
         const canvas = await fetchCanvas(dispatcher, params);
         const report = lintPixelArt(canvas.image, params.maxFindings ?? 200);
-        const sessionId = state.getSessionId();
-        const waiverResult = reviews && sessionId
+        const waiverResult = reviews
           ? reviews.applyWaivers(report.findings, {
-              sessionId,
               frameNumber: canvas.frameNumber,
               layerName: params.layerName,
             })

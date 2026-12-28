@@ -6,6 +6,7 @@
 import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CommandDispatcher } from "../../bridge/dispatcher.js";
+import type { SuspendedWork } from "../documentWork.js";
 import type { BridgeState } from "../../bridge/state.js";
 import {
   AnimationWorkflowState,
@@ -77,16 +78,9 @@ export function registerWorkflowTools(
   server: McpServer,
   _dispatcher: CommandDispatcher,
   stateTracker: BridgeState,
-  workflowState: AnimationWorkflowState
+  workflowState: AnimationWorkflowState,
+  others: () => { suspended: SuspendedWork[]; notKept?: string } = () => ({ suspended: [] })
 ): void {
-  const syncState = () => {
-    workflowState.setContext(
-      stateTracker.getSessionId(),
-      stateTracker.getDocumentId(),
-      stateTracker.getRevision()
-    );
-  };
-
   // 1. create_animation_workflow
   server.tool(
     "create_animation_workflow",
@@ -99,7 +93,6 @@ export function registerWorkflowTools(
     },
     async (args) => {
       try {
-        syncState();
         if (!stateTracker.isConnected()) {
           return bridgeToolError("A connected Aseprite bridge session is required to create an animation workflow.");
         }
@@ -153,14 +146,13 @@ export function registerWorkflowTools(
     {},
     async () => {
       try {
-        syncState();
         const wf = workflowState.getWorkflow();
         if (!wf) {
           return {
             content: [
               {
                 type: "text",
-                text: JSON.stringify({ active: false, message: "No active animation workflow." }),
+                text: JSON.stringify({ active: false, message: "No active animation workflow.", ...others() }),
               },
             ],
           };
@@ -173,6 +165,7 @@ export function registerWorkflowTools(
               type: "text",
               text: JSON.stringify({
                 active: true,
+                notKept: others().notKept,
                 workflowId: wf.workflowId,
                 name: wf.name,
                 authorId: wf.authorId,
@@ -232,7 +225,6 @@ export function registerWorkflowTools(
     },
     async (args) => {
       try {
-        syncState();
         const res = workflowState.recordReferenceAnalysis(args);
         return {
           content: [
@@ -299,7 +291,6 @@ export function registerWorkflowTools(
     },
     async (args) => {
       try {
-        syncState();
         const plan = workflowState.recordPlan(args);
         return {
           content: [
@@ -334,7 +325,6 @@ export function registerWorkflowTools(
     },
     async (args) => {
       try {
-        syncState();
         const activeSprite = stateTracker.getActiveSprite();
         const currentFramesCount = activeSprite?.framesCount || 10000;
         const mark = workflowState.markKeyPose({
@@ -377,7 +367,6 @@ export function registerWorkflowTools(
     },
     async (args) => {
       try {
-        syncState();
         const review = workflowState.reviewKeyPoses({
           previewId: args.previewId,
           revision: args.revision,
@@ -428,7 +417,6 @@ export function registerWorkflowTools(
     },
     async (args) => {
       try {
-        syncState();
         const review = workflowState.recordSelfReview({
           previewId: args.previewId,
           revision: args.revision,
@@ -475,7 +463,6 @@ export function registerWorkflowTools(
     },
     async (args) => {
       try {
-        syncState();
         const qa = workflowState.submitQa({
           reviewerId: args.reviewerId,
           authorId: args.authorId,
@@ -519,7 +506,6 @@ export function registerWorkflowTools(
     },
     async (args) => {
       try {
-        syncState();
         const finding = workflowState.resolveFinding(args.findingId, {
           status: args.status,
           reason: args.reason,
@@ -552,7 +538,6 @@ export function registerWorkflowTools(
     {},
     async () => {
       try {
-        syncState();
         const completion = workflowState.validateCompletion();
         return {
           content: [
@@ -580,7 +565,6 @@ export function registerWorkflowTools(
         return confirmationError("reset_animation_workflow");
       }
       try {
-        syncState();
         workflowState.clearWorkflow("Manual reset");
         return {
           content: [

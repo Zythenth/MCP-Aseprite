@@ -81,6 +81,8 @@ export interface BridgeEventData {
     sessionId?: string;
     fromUndo?: boolean;
     activeSprite?: ActiveSpriteMetadata | null;
+    /** Identifiers of every open sprite. */
+    openDocuments?: string[];
     [key: string]: unknown;
 }
 /** "bridge" is the Aseprite extension, which runs commands; "client" is an MCP server, which sends them. */
@@ -184,9 +186,9 @@ export interface BridgeStatusResult {
     documentId: string | null;
     openDocuments?: Array<{
         documentId: string;
-        filename: string;
-        isModified: boolean;
         isActive: boolean;
+        filename?: string;
+        isModified?: boolean;
     }>;
     hasActiveSprite: boolean;
     filename: string;

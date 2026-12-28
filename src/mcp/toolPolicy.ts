@@ -3,7 +3,7 @@ import { z } from "zod";
 import type { BridgeDocumentRef } from "../bridge/protocol.js";
 import type { Toolset } from "../config.js";
 import type { DocumentSession } from "./documentSession.js";
-import type { LivePaintingState } from "./livePaintingState.js";
+import type { DocumentWork } from "./documentWork.js";
 import { toolParameters } from "./parameters.js";
 import { isReadOnlyTool, toolClass, toolNeedsDocument } from "./toolClasses.js";
 
@@ -49,7 +49,7 @@ const DOCUMENT_PARAMETERS = {
  * schema, the former parameter names, the read-only filter, the live painting guard and the
  * sprite it is for.
  */
-export function createPolicyToolRegistrar(server: McpServer, readOnly: boolean, livePainting: LivePaintingState, documents: DocumentSession): McpServer {
+export function createPolicyToolRegistrar(server: McpServer, readOnly: boolean, work: DocumentWork, documents: DocumentSession): McpServer {
   const register = (name: string, ...rest: any[]): unknown => {
     const changesWork = !isReadOnlyTool(name);
     if (readOnly && changesWork) return undefined;
@@ -58,7 +58,8 @@ export function createPolicyToolRegistrar(server: McpServer, readOnly: boolean, 
     const needsDocument = toolNeedsDocument(name);
     const ownDocument = rest[0]?.documentId?.isOptional() === true;
     const { schema, check } = toolParameters({ ...(rest[0] ?? {}), ...(needsDocument ? DOCUMENT_PARAMETERS : {}) });
-    const guarded = changesWork && toolClass(name) !== "control" ? livePainting : undefined;
+    // Going to another sprite leaves the process of this one waiting.
+    const guarded = changesWork && !["control", "document"].includes(toolClass(name)) ? work.livePainting : undefined;
     // The SDK gets the schema to publish it, and leaves the arguments to the check below.
     const published = schema.strict();
     Object.defineProperty(published, "safeParseAsync", { value: async (input: unknown) => ({ success: true, data: input }) });
@@ -81,8 +82,9 @@ export function createPolicyToolRegistrar(server: McpServer, readOnly: boolean, 
       if (ownDocument && args.documentId === undefined) args = { ...args, documentId: documents.lastDocumentId ?? undefined };
       const previous = documents.lastDocumentId;
       const { result, document } = await documents.run(target, () => handler(args, extra));
+      if (!result?.isError) guarded?.recordSpriteMutation(name);
+      work.save();
       if (result?.isError) return withFields(result, null, warnings);
-      guarded?.recordSpriteMutation(name);
       if (document && previous !== null && document.id !== previous && toolClass(name) === "read") {
         warnings.push("Another sprite is active now, not the one of your last answer. The next changes will be for this one.");
       }

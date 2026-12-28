@@ -195,7 +195,7 @@ export class MockClient {
       : known.frame !== now.frame ? "frame_changed" : known.layer !== now.layer ? "layer_changed" : null;
     if (!event || !this.isConnected()) return;
     this.reported = now;
-    this.ws!.send(JSON.stringify({ event, data: { documentId, revision, sessionId: this.sessionId, activeSprite: hasActiveSprite ? sprite : null } }));
+    this.ws!.send(JSON.stringify({ event, data: { documentId, revision, sessionId: this.sessionId, activeSprite: hasActiveSprite ? sprite : null, openDocuments: documentId === null ? [] : [documentId] } }));
   }
 
   private handleRawMessage(raw: WebSocket.RawData): void {

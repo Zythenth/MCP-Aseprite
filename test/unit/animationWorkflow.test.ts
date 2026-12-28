@@ -120,7 +120,7 @@ describe("Animation Workflow State and Tools - Full Contract Verification", () =
       activeFrame: 1,
     });
     workflowState = new AnimationWorkflowState(stateTracker);
-    workflowState.registerLoadedReference({ ...validReferenceEvidence, sessionId: "session_abc" });
+    workflowState.registerLoadedReference(validReferenceEvidence);
   });
 
   describe("Lifecycle, Connection & Sprite Change Resets", () => {
@@ -136,75 +136,8 @@ describe("Animation Workflow State and Tools - Full Contract Verification", () =
       });
 
       expect(wf.name).toBe("Walk Cycle");
-      expect(wf.sessionId).toBe("session_abc");
       expect(wf.spriteIdentifier).toBe("C:/sprites/hero.aseprite");
       expect(wf.initialFramesCount).toBe(4);
-    });
-
-    it("clears workflow state on disconnect", () => {
-      workflowState.createWorkflow({
-        name: "Walk Cycle",
-        authorId: "animator_1",
-        targetSelection: { frameRange: { from: 1, to: 4 } },
-        strictCompletionRequired: true,
-        sessionId: "session_abc",
-        spriteIdentifier: "C:/sprites/hero.aseprite",
-        framesCount: 4,
-      });
-      expect(workflowState.getWorkflow()).not.toBeNull();
-
-      stateTracker.setConnected(false);
-      expect(workflowState.getWorkflow()).toBeNull();
-    });
-
-    it("clears workflow state on session change via hello event", () => {
-      workflowState.createWorkflow({
-        name: "Walk Cycle",
-        authorId: "animator_1",
-        targetSelection: { frameRange: { from: 1, to: 4 } },
-        strictCompletionRequired: true,
-        sessionId: "session_abc",
-        spriteIdentifier: "C:/sprites/hero.aseprite",
-        framesCount: 4,
-      });
-
-      stateTracker.handleHello({
-        bridgeProtocolVersion: BRIDGE_PROTOCOL_VERSION,
-        asepriteVersion: "mock",
-        apiVersion: 0,
-        sessionId: "session_new",
-        revision: 1,
-        capabilities: {},
-      });
-
-      expect(workflowState.getWorkflow()).toBeNull();
-    });
-
-    it("clears workflow state on sprite_change even if filename matches", () => {
-      workflowState.createWorkflow({
-        name: "Walk Cycle",
-        authorId: "animator_1",
-        targetSelection: { frameRange: { from: 1, to: 4 } },
-        strictCompletionRequired: true,
-        sessionId: "session_abc",
-        spriteIdentifier: "C:/sprites/hero.aseprite",
-        framesCount: 4,
-      });
-      expect(workflowState.getWorkflow()).not.toBeNull();
-
-      // Trigger sprite_change event with same filename
-      stateTracker.setDocument("document-2", 1, {
-        filename: "C:/sprites/hero.aseprite",
-        width: 32,
-        height: 48,
-        colorMode: "rgb",
-        layersCount: 3,
-        framesCount: 4,
-        activeLayer: "Hero",
-        activeFrame: 1,
-      });
-
-      expect(workflowState.getWorkflow()).toBeNull();
     });
   });
 
@@ -671,7 +604,7 @@ describe("Animation Workflow State and Tools - Full Contract Verification", () =
 
       try {
         const approvalState = new ApprovalState();
-        const approval = approvalState.record({ decision: "approved", feedback: "QA accepted", revision: 1, sessionId: stateTracker.getSessionId() });
+        const approval = approvalState.record({ decision: "approved", feedback: "QA accepted", revision: 1, documentId: stateTracker.getDocumentId() });
         registerFileTools(fakeServer, fakeDispatcher, stateTracker, workflowState, approvalState);
         const exportAnimation = registeredTools.get("export_animation");
         const success = await exportAnimation({
@@ -876,46 +809,6 @@ describe("Animation Workflow State and Tools - Full Contract Verification", () =
       expect(workflowState.getLoadedReference("non_existent")).toBeUndefined();
     });
 
-    it("clears reference registry on bridge disconnect, session change, and sprite change", () => {
-      // 1. Clear on disconnect
-      workflowState.clearLoadedReferences();
-      workflowState.registerLoadedReference(validReferenceEvidence);
-      expect(workflowState.getLoadedReferences().length).toBe(1);
-
-      stateTracker.setConnected(false);
-      expect(workflowState.getLoadedReferences().length).toBe(0);
-
-      // 2. Clear on session change via hello event
-      stateTracker.setConnected(true, "127.0.0.1");
-      workflowState.registerLoadedReference(validReferenceEvidence);
-      expect(workflowState.getLoadedReferences().length).toBe(1);
-
-      stateTracker.handleHello({
-        bridgeProtocolVersion: BRIDGE_PROTOCOL_VERSION,
-        asepriteVersion: "mock",
-        apiVersion: 0,
-        sessionId: "session_changed_xyz",
-        revision: 1,
-        capabilities: {},
-      });
-      expect(workflowState.getLoadedReferences().length).toBe(0);
-
-      // 3. Clear on sprite change
-      workflowState.registerLoadedReference(validReferenceEvidence);
-      expect(workflowState.getLoadedReferences().length).toBe(1);
-
-      stateTracker.setDocument("document-3", 1, {
-        filename: "C:/sprites/different_hero.aseprite",
-        width: 32,
-        height: 48,
-        colorMode: "rgb",
-        layersCount: 3,
-        framesCount: 4,
-        activeLayer: "Hero",
-        activeFrame: 1,
-      });
-      expect(workflowState.getLoadedReferences().length).toBe(0);
-    });
   });
 
   describe("load_reference_image integration with active session & workflowState", () => {
@@ -968,7 +861,6 @@ describe("Animation Workflow State and Tools - Full Contract Verification", () =
         translucentPixels: 0,
       });
       expect(registered!.observedPalette).toEqual(["#FF0000FF"]);
-      expect(registered!.sessionId).toBe("session_abc");
     });
 
     it("allows standalone generic loading when disconnected without throwing or registering in workflow", async () => {

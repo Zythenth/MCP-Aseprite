@@ -168,7 +168,7 @@ export class MockClient {
         if (!event || !this.isConnected())
             return;
         this.reported = now;
-        this.ws.send(JSON.stringify({ event, data: { documentId, revision, sessionId: this.sessionId, activeSprite: hasActiveSprite ? sprite : null } }));
+        this.ws.send(JSON.stringify({ event, data: { documentId, revision, sessionId: this.sessionId, activeSprite: hasActiveSprite ? sprite : null, openDocuments: documentId === null ? [] : [documentId] } }));
     }
     handleRawMessage(raw) {
         let msg;

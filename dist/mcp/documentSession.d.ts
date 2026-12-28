@@ -17,6 +17,8 @@ export declare class DocumentSession {
     constructor(dispatcher: CommandDispatcher);
     /** The document that a tool is for, or null when nothing was read yet. */
     target(documentId?: string, expectedRevision?: number): BridgeDocumentRef | null;
+    /** The sprite that the running tool is about, once it read or changed something. */
+    get documentOfCall(): string | null;
     get lastDocumentId(): string | null;
     /** Runs a tool. `document` is null for tools that only read: they are about the active sprite. */
     run<T>(document: BridgeDocumentRef | null, action: () => Promise<T>): Promise<{

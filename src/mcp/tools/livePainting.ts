@@ -2,7 +2,8 @@ import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CommandDispatcher } from "../../bridge/dispatcher.js";
 import type { BridgeState } from "../../bridge/state.js";
-import { composeFilmstrip } from "../../image/animation.js";
+import type { SuspendedWork } from "../documentWork.js";
+import { compareFrames, composeFilmstrip } from "../../image/animation.js";
 import { decodeBridgeCanvas } from "../../image/bridgeCanvas.js";
 import { encodeRgbaToPngBase64 } from "../../image/png.js";
 import {
@@ -16,12 +17,11 @@ import { bridgeToolError, confirmationError } from "./common.js";
 const stageSchema = z.enum(LIVE_PAINTING_STAGES);
 const speedSchema = z.enum(["slow", "normal", "fast"]);
 
-function requireConnectedSprite(state: BridgeState): { sessionId: string; spriteIdentifier: string } {
+function requireConnectedSprite(state: BridgeState): { spriteIdentifier: string } {
   if (!state.isConnected()) throw new Error("A connected Aseprite bridge session is required for live painting.");
-  const sessionId = state.getSessionId();
   const sprite = state.getActiveSprite();
-  if (!sessionId || !sprite?.filename) throw new Error("An active Aseprite sprite is required for live painting.");
-  return { sessionId, spriteIdentifier: sprite.filename };
+  if (!sprite?.filename) throw new Error("An active Aseprite sprite is required for live painting.");
+  return { spriteIdentifier: sprite.filename };
 }
 
 async function refreshStatus(dispatcher: CommandDispatcher, state: BridgeState): Promise<void> {
@@ -47,7 +47,8 @@ export function registerLivePaintingTools(
   server: McpServer,
   dispatcher: CommandDispatcher,
   state: BridgeState,
-  livePainting: LivePaintingState
+  livePainting: LivePaintingState,
+  others: () => { suspended: SuspendedWork[]; notKept?: string } = () => ({ suspended: [] })
 ): void {
   server.tool(
     "start_live_painting",
@@ -91,7 +92,7 @@ export function registerLivePaintingTools(
     "get_live_painting_status",
     "Returns live painting controls, current stage, next stage, and the recommended delay for the selected speed.",
     {},
-    async () => textResult({ active: Boolean(livePainting.getSummary()), livePainting: livePainting.getSummary() })
+    async () => textResult({ active: Boolean(livePainting.getSummary()), livePainting: livePainting.getSummary(), ...others() })
   );
 
   server.tool(
@@ -149,11 +150,19 @@ export function registerLivePaintingTools(
 
   server.tool(
     "continue_live_painting",
-    "Continues a paused live painting process.",
+    "Continues a paused live painting process, and says whether the sprite is still as in the last snapshot.",
     {},
     async () => {
-      try { return textResult({ success: true, livePainting: livePainting.continue() }); }
-      catch (error) { return bridgeToolError(error); }
+      try {
+        const last = livePainting.lastSnapshot();
+        const summary = livePainting.continue();
+        const now = last && await captureCanvas(dispatcher, state, last.frameNumber, last.layerName);
+        const matchesLastSnapshot = !last || !now || (now.image.width === last.image.width && now.image.height === last.image.height && compareFrames(last.image, now.image, 0).changedPixels === 0);
+        return textResult({
+          success: true, livePainting: summary, matchesLastSnapshot,
+          ...(matchesLastSnapshot ? {} : { warnings: ["The sprite is not as in the last snapshot: it was changed, or closed without saving. Look at it before the next stage."] }),
+        });
+      } catch (error) { return bridgeToolError(error); }
     }
   );
 

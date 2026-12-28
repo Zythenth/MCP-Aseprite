@@ -12,6 +12,7 @@ export class BridgeState extends EventEmitter {
     _connectedAt = null;
     _documentId = null;
     _revision = 0;
+    _openDocuments = [];
     _activeSprite = null;
     _bridgeProtocolVersion = null;
     _asepriteVersion = null;
@@ -34,6 +35,10 @@ export class BridgeState extends EventEmitter {
     /** Identifier of the active sprite, or null when none is active. */
     getDocumentId() {
         return this._documentId;
+    }
+    /** Identifiers of every open sprite. */
+    getOpenDocuments() {
+        return this._openDocuments;
     }
     /** Revision of the active sprite. */
     getRevision() {
@@ -97,18 +102,21 @@ export class BridgeState extends EventEmitter {
             this._connectedAt = null;
             this._activeSprite = null;
             this._documentId = null;
+            this._openDocuments = [];
             this._resyncRequired = this._sessionId !== null;
             logger.info("BridgeState: Disconnected from client");
         }
         this.emit("connection_change", { connected, clientAddress: this._clientAddress });
     }
     /** The active sprite and its revision, as the bridge tells them. */
-    setDocument(documentId, revision, sprite = this._activeSprite) {
+    setDocument(documentId, revision, sprite = this._activeSprite, open) {
         const switched = documentId !== this._documentId;
         const moved = switched || revision !== this._revision;
         this._documentId = documentId;
         this._revision = revision;
         this._activeSprite = documentId === null ? null : sprite;
+        this._openDocuments = open ?? (documentId === null || this._openDocuments.includes(documentId) ? this._openDocuments : [...this._openDocuments, documentId]);
+        this.emit("document");
         if (switched)
             this.emit("sprite_change", this._activeSprite);
         if (moved)
@@ -159,12 +167,12 @@ export class BridgeState extends EventEmitter {
             });
         }
         const { filename, width, height, colorMode, layersCount, framesCount, activeLayer, activeFrame } = status;
-        this.setDocument(status.hasActiveSprite ? status.documentId : null, status.revision, status.hasActiveSprite ? { filename, width, height, colorMode, layersCount, framesCount, activeLayer, activeFrame } : null);
+        this.setDocument(status.hasActiveSprite ? status.documentId : null, status.revision, status.hasActiveSprite ? { filename, width, height, colorMode, layersCount, framesCount, activeLayer, activeFrame } : null, status.openDocuments?.map((document) => document.documentId));
     }
     handleBridgeEvent(eventName, data) {
         if (data?.documentId === undefined || typeof data.revision !== "number")
             return;
-        this.setDocument(data.documentId, data.revision, data.activeSprite ?? null);
+        this.setDocument(data.documentId, data.revision, data.activeSprite ?? null, data.openDocuments);
         if (eventName === "frame_changed" || eventName === "layer_changed")
             this.emit("selection_change", this._activeSprite);
     }
@@ -172,6 +180,7 @@ export class BridgeState extends EventEmitter {
         return {
             connected: this._connected,
             documentId: this._documentId,
+            openDocuments: this._openDocuments.map((documentId) => ({ documentId, isActive: documentId === this._documentId })),
             hasActiveSprite: this._activeSprite !== null,
             filename: this._activeSprite?.filename || "",
             width: this._activeSprite?.width || 0,

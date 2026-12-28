@@ -11,7 +11,7 @@ async function fetchCanvas(dispatcher, params) {
     }, 10_000);
     return { image: decodeBridgeCanvas(result), revision: result.revision, frameNumber: result.frameNumber };
 }
-export function registerPixelArtTools(server, dispatcher, state, reviews) {
+export function registerPixelArtTools(server, dispatcher, reviews) {
     server.tool("lint_pixel_art", "Runs deterministic pixel-art checks for orphan pixels, one-pixel gaps, banding, possible pillow shading, symmetry drift, and tile seams. Heuristic findings include confidence and are never applied automatically.", {
         frameNumber: z.number().int().positive().optional(),
         layerName: z.string().optional(),
@@ -20,10 +20,8 @@ export function registerPixelArtTools(server, dispatcher, state, reviews) {
         try {
             const canvas = await fetchCanvas(dispatcher, params);
             const report = lintPixelArt(canvas.image, params.maxFindings ?? 200);
-            const sessionId = state.getSessionId();
-            const waiverResult = reviews && sessionId
+            const waiverResult = reviews
                 ? reviews.applyWaivers(report.findings, {
-                    sessionId,
                     frameNumber: canvas.frameNumber,
                     layerName: params.layerName,
                 })

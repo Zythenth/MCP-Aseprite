@@ -10,7 +10,6 @@ export interface ReviewCheckpoint {
   id: string;
   label: string;
   createdAt: string;
-  sessionId: string;
   revision: number;
   frameNumber: number;
   layerName?: string;
@@ -22,7 +21,6 @@ export interface LintWaiver {
   rule: PixelArtFinding["rule"];
   reason: string;
   createdAt: string;
-  sessionId: string;
   frameNumber?: number;
   layerName?: string;
   x?: number;
@@ -30,8 +28,22 @@ export interface LintWaiver {
 }
 
 export class ReviewState {
-  private readonly checkpoints = new Map<string, ReviewCheckpoint>();
-  private readonly waivers = new Map<string, LintWaiver>();
+  private checkpoints = new Map<string, ReviewCheckpoint>();
+  private waivers = new Map<string, LintWaiver>();
+
+  public isEmpty(): boolean {
+    return this.checkpoints.size === 0 && this.waivers.size === 0;
+  }
+
+  public snapshot(): unknown {
+    return { checkpoints: this.checkpoints, waivers: this.waivers };
+  }
+
+  public restore(data: any): void {
+    if (!(data?.checkpoints instanceof Map) || !(data.waivers instanceof Map)) throw new Error("the review checkpoints are damaged");
+    this.checkpoints = data.checkpoints;
+    this.waivers = data.waivers;
+  }
 
   public addCheckpoint(checkpoint: Omit<ReviewCheckpoint, "id" | "createdAt">): ReviewCheckpoint {
     if (this.checkpoints.size >= MAX_CHECKPOINTS) {
@@ -39,7 +51,7 @@ export class ReviewState {
     }
     const usedBytes = [...this.checkpoints.values()].reduce((total, item) => total + item.image.data.byteLength, 0);
     if (usedBytes + checkpoint.image.data.byteLength > MAX_CHECKPOINT_BYTES) {
-      throw new Error(`Review checkpoint images are limited to ${MAX_CHECKPOINT_BYTES} bytes per server process.`);
+      throw new Error(`Review checkpoint images are limited to ${MAX_CHECKPOINT_BYTES} bytes per sprite.`);
     }
     const stored: ReviewCheckpoint = {
       ...checkpoint,
@@ -55,9 +67,8 @@ export class ReviewState {
     return this.checkpoints.get(id);
   }
 
-  public listCheckpoints(sessionId?: string): Array<Omit<ReviewCheckpoint, "image"> & { width: number; height: number }> {
+  public listCheckpoints(): Array<Omit<ReviewCheckpoint, "image"> & { width: number; height: number }> {
     return [...this.checkpoints.values()]
-      .filter((checkpoint) => !sessionId || checkpoint.sessionId === sessionId)
       .map(({ image, ...checkpoint }) => ({ ...checkpoint, width: image.width, height: image.height }));
   }
 
@@ -72,8 +83,8 @@ export class ReviewState {
     return stored;
   }
 
-  public listWaivers(sessionId?: string): LintWaiver[] {
-    return [...this.waivers.values()].filter((waiver) => !sessionId || waiver.sessionId === sessionId);
+  public listWaivers(): LintWaiver[] {
+    return [...this.waivers.values()];
   }
 
   public deleteWaiver(id: string): boolean {
@@ -82,9 +93,9 @@ export class ReviewState {
 
   public applyWaivers(
     findings: PixelArtFinding[],
-    context: { sessionId: string; frameNumber?: number; layerName?: string }
+    context: { frameNumber?: number; layerName?: string }
   ): { findings: PixelArtFinding[]; suppressed: Array<{ finding: PixelArtFinding; waiverId: string }> } {
-    const waivers = this.listWaivers(context.sessionId);
+    const waivers = this.listWaivers();
     const kept: PixelArtFinding[] = [];
     const suppressed: Array<{ finding: PixelArtFinding; waiverId: string }> = [];
     for (const finding of findings) {

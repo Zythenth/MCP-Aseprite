@@ -59,10 +59,7 @@ const targetSelectionSchema = z
     frameNumbers: z.array(z.number().int().positive()).max(256).optional(),
 })
     .strict();
-export function registerWorkflowTools(server, _dispatcher, stateTracker, workflowState) {
-    const syncState = () => {
-        workflowState.setContext(stateTracker.getSessionId(), stateTracker.getDocumentId(), stateTracker.getRevision());
-    };
+export function registerWorkflowTools(server, _dispatcher, stateTracker, workflowState, others = () => ({ suspended: [] })) {
     // 1. create_animation_workflow
     server.tool("create_animation_workflow", "Initializes a new animation workflow session requiring a connected bridge and active sprite.", {
         name: z.string().min(1).max(128).describe("Name or title of this animation task"),
@@ -71,7 +68,6 @@ export function registerWorkflowTools(server, _dispatcher, stateTracker, workflo
         strictCompletionRequired: z.boolean().default(true).describe("Enforce full completion gate before completion"),
     }, async (args) => {
         try {
-            syncState();
             if (!stateTracker.isConnected()) {
                 return bridgeToolError("A connected Aseprite bridge session is required to create an animation workflow.");
             }
@@ -118,14 +114,13 @@ export function registerWorkflowTools(server, _dispatcher, stateTracker, workflo
     // 2. get_animation_workflow
     server.tool("get_animation_workflow", "Returns the current compact summary and status of the active animation workflow.", {}, async () => {
         try {
-            syncState();
             const wf = workflowState.getWorkflow();
             if (!wf) {
                 return {
                     content: [
                         {
                             type: "text",
-                            text: JSON.stringify({ active: false, message: "No active animation workflow." }),
+                            text: JSON.stringify({ active: false, message: "No active animation workflow.", ...others() }),
                         },
                     ],
                 };
@@ -137,6 +132,7 @@ export function registerWorkflowTools(server, _dispatcher, stateTracker, workflo
                         type: "text",
                         text: JSON.stringify({
                             active: true,
+                            notKept: others().notKept,
                             workflowId: wf.workflowId,
                             name: wf.name,
                             authorId: wf.authorId,
@@ -191,7 +187,6 @@ export function registerWorkflowTools(server, _dispatcher, stateTracker, workflo
         newColorsJustification: z.string().max(2048).optional(),
     }, async (args) => {
         try {
-            syncState();
             const res = workflowState.recordReferenceAnalysis(args);
             return {
                 content: [
@@ -253,7 +248,6 @@ export function registerWorkflowTools(server, _dispatcher, stateTracker, workflo
         authorId: z.string().min(1).max(64).optional(),
     }, async (args) => {
         try {
-            syncState();
             const plan = workflowState.recordPlan(args);
             return {
                 content: [
@@ -283,7 +277,6 @@ export function registerWorkflowTools(server, _dispatcher, stateTracker, workflo
         description: z.string().max(1024).optional().describe("Optional note on this realization"),
     }, async (args) => {
         try {
-            syncState();
             const activeSprite = stateTracker.getActiveSprite();
             const currentFramesCount = activeSprite?.framesCount || 10000;
             const mark = workflowState.markKeyPose({
@@ -320,7 +313,6 @@ export function registerWorkflowTools(server, _dispatcher, stateTracker, workflo
         findings: z.array(findingInputSchema).max(MAX_FINDINGS).optional().describe("Optional structured findings to log"),
     }, async (args) => {
         try {
-            syncState();
             const review = workflowState.reviewKeyPoses({
                 previewId: args.previewId,
                 revision: args.revision,
@@ -364,7 +356,6 @@ export function registerWorkflowTools(server, _dispatcher, stateTracker, workflo
         findings: z.array(findingInputSchema).max(MAX_FINDINGS).optional().describe("Optional structured findings to log"),
     }, async (args) => {
         try {
-            syncState();
             const review = workflowState.recordSelfReview({
                 previewId: args.previewId,
                 revision: args.revision,
@@ -405,7 +396,6 @@ export function registerWorkflowTools(server, _dispatcher, stateTracker, workflo
         findings: z.array(findingInputSchema).max(MAX_FINDINGS).optional().describe("Optional structured findings to log"),
     }, async (args) => {
         try {
-            syncState();
             const qa = workflowState.submitQa({
                 reviewerId: args.reviewerId,
                 authorId: args.authorId,
@@ -443,7 +433,6 @@ export function registerWorkflowTools(server, _dispatcher, stateTracker, workflo
         reason: z.string().min(1).max(2048).describe("Non-empty justification reason"),
     }, async (args) => {
         try {
-            syncState();
             const finding = workflowState.resolveFinding(args.findingId, {
                 status: args.status,
                 reason: args.reason,
@@ -470,7 +459,6 @@ export function registerWorkflowTools(server, _dispatcher, stateTracker, workflo
     // 10. validate_animation_completion
     server.tool("validate_animation_completion", "Audits all animation workflow completion gates without mutating editor or blocking generic operations.", {}, async () => {
         try {
-            syncState();
             const completion = workflowState.validateCompletion();
             return {
                 content: [
@@ -493,7 +481,6 @@ export function registerWorkflowTools(server, _dispatcher, stateTracker, workflo
             return confirmationError("reset_animation_workflow");
         }
         try {
-            syncState();
             workflowState.clearWorkflow("Manual reset");
             return {
                 content: [

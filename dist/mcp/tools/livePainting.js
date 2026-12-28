@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { composeFilmstrip } from "../../image/animation.js";
+import { compareFrames, composeFilmstrip } from "../../image/animation.js";
 import { decodeBridgeCanvas } from "../../image/bridgeCanvas.js";
 import { encodeRgbaToPngBase64 } from "../../image/png.js";
 import { LIVE_PAINTING_STAGES, } from "../livePaintingState.js";
@@ -9,11 +9,10 @@ const speedSchema = z.enum(["slow", "normal", "fast"]);
 function requireConnectedSprite(state) {
     if (!state.isConnected())
         throw new Error("A connected Aseprite bridge session is required for live painting.");
-    const sessionId = state.getSessionId();
     const sprite = state.getActiveSprite();
-    if (!sessionId || !sprite?.filename)
+    if (!sprite?.filename)
         throw new Error("An active Aseprite sprite is required for live painting.");
-    return { sessionId, spriteIdentifier: sprite.filename };
+    return { spriteIdentifier: sprite.filename };
 }
 async function refreshStatus(dispatcher, state) {
     const status = await dispatcher.send("aseprite_status", {}, 5_000);
@@ -31,7 +30,7 @@ async function captureCanvas(dispatcher, state, frameNumber, layerName) {
         image: decodeBridgeCanvas(result),
     };
 }
-export function registerLivePaintingTools(server, dispatcher, state, livePainting) {
+export function registerLivePaintingTools(server, dispatcher, state, livePainting, others = () => ({ suspended: [] })) {
     server.tool("start_live_painting", "Starts an observable live pixel-art process. It captures the initial canvas, then only one atomic Aseprite mutation is allowed per declared stage so each completed stage can be safely undone and reviewed.", {
         title: z.string().min(1).max(120),
         speed: speedSchema.optional().default("normal").describe("Display pacing hint: slow (900ms), normal (350ms), or fast (100ms) between completed stages"),
@@ -65,7 +64,7 @@ export function registerLivePaintingTools(server, dispatcher, state, livePaintin
             return bridgeToolError(error);
         }
     });
-    server.tool("get_live_painting_status", "Returns live painting controls, current stage, next stage, and the recommended delay for the selected speed.", {}, async () => textResult({ active: Boolean(livePainting.getSummary()), livePainting: livePainting.getSummary() }));
+    server.tool("get_live_painting_status", "Returns live painting controls, current stage, next stage, and the recommended delay for the selected speed.", {}, async () => textResult({ active: Boolean(livePainting.getSummary()), livePainting: livePainting.getSummary(), ...others() }));
     server.tool("begin_live_painting_stage", "Opens the next planned live painting stage. Paint exactly one atomic Aseprite operation, inspect it in the editor, then complete the stage to capture its PNG snapshot.", {
         stage: stageSchema,
         description: z.string().min(1).max(1000),
@@ -108,9 +107,16 @@ export function registerLivePaintingTools(server, dispatcher, state, livePaintin
             return bridgeToolError(error);
         }
     });
-    server.tool("continue_live_painting", "Continues a paused live painting process.", {}, async () => {
+    server.tool("continue_live_painting", "Continues a paused live painting process, and says whether the sprite is still as in the last snapshot.", {}, async () => {
         try {
-            return textResult({ success: true, livePainting: livePainting.continue() });
+            const last = livePainting.lastSnapshot();
+            const summary = livePainting.continue();
+            const now = last && await captureCanvas(dispatcher, state, last.frameNumber, last.layerName);
+            const matchesLastSnapshot = !last || !now || (now.image.width === last.image.width && now.image.height === last.image.height && compareFrames(last.image, now.image, 0).changedPixels === 0);
+            return textResult({
+                success: true, livePainting: summary, matchesLastSnapshot,
+                ...(matchesLastSnapshot ? {} : { warnings: ["The sprite is not as in the last snapshot: it was changed, or closed without saving. Look at it before the next stage."] }),
+            });
         }
         catch (error) {
             return bridgeToolError(error);
