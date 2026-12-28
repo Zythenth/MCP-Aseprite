@@ -485,9 +485,10 @@ Ferramentas destrutivas exigem `confirm: true`; gravações em caminho existente
 
 - Testes unitários, de contrato, integração e E2E executados pelo Vitest; a configuração falha se uma seleção de testes não encontrar casos.
 - O editor simulado só existe nos testes e não entra no pacote compilado. Ele cobre o protocolo, recuperação incremental e as estruturas expostas pelas ferramentas.
-- `test/real/aseprite-api-smoke.lua` valida contratos críticos dentro de um processo Aseprite real, incluindo as APIs usadas por cópia/movimentação de cels, reordenação e duração de frames, atualização/exclusão de tags e Undo/Redo atômico.
-- O workflow de CI executa Node.js 18/20/22 e os sistemas Linux, Windows e macOS; um job separado compila a versão do Aseprite fixada no workflow e roda o smoke test real.
-- O smoke local real depende de um executável Aseprite disponível; os testes headless do Node não substituem essa validação da API Lua.
+- `test/real/` executa as ferramentas num Aseprite aberto, com o servidor, o daemon e a ponte de verdade: pintura, histórico, camadas, animação, arquivos, várias conversas ao mesmo tempo, sprites grandes e uma sessão de 2 mil operações, que falha se a memória continuar crescendo ou se as respostas ficarem mais lentas. Rode com `ASEPRITE_BIN=/caminho/do/aseprite npm run test:real`; no Linux sem tela, instale o Xvfb.
+- `test/real/aseprite-api-smoke.lua` confere à parte as funções da API Lua que a ponte usa.
+- O workflow de CI executa Node.js 18/20/22 em Linux, Windows e macOS. Outro job compila, em cada sistema, a versão do Aseprite fixada no workflow e roda nela os testes de `test/real/`.
+- O job **Known vulnerabilities** falha quando um pacote que o usuário instala tem uma vulnerabilidade conhecida que ninguém avaliou. As avaliadas ficam em `scripts/check-audit.mjs`, com o motivo. Uma falha nova pode aparecer sem mudança no código, quando o aviso é publicado: atualize o pacote ou registre a avaliação. Para conferir antes, `npm run check:audit`.
 
 ---
 
