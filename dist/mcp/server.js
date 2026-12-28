@@ -26,6 +26,7 @@ import { registerEngineExportTools } from "./tools/engineExport.js";
 import { registerBatchExportTools } from "./tools/batchExport.js";
 import { registerLivePaintingTools } from "./tools/livePainting.js";
 import { registerDirectionalActionTools } from "./tools/directionalActions.js";
+import { registerLibraryTools } from "./tools/library.js";
 import { ReviewState } from "./reviewState.js";
 import { AnimationWorkflowState } from "./animationWorkflowState.js";
 import { ApprovalState } from "./approvalState.js";
@@ -97,6 +98,8 @@ export function createMcpServer(dispatcher, stateTracker, options = {}) {
     }
     if (enabledToolsets.has("pixel-art"))
         registerPixelArtTools(toolRegistrar, activeDispatcher, activeStateTracker, reviewState);
+    if (enabledToolsets.has("library"))
+        registerLibraryTools(toolRegistrar);
     if (enabledToolsets.has("review"))
         registerReviewTools(toolRegistrar, activeDispatcher, activeStateTracker, reviewState);
     // Register MCP Resources

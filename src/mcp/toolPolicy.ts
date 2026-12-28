@@ -5,7 +5,7 @@ import type { Toolset } from "../config.js";
 import type { DocumentSession } from "./documentSession.js";
 import type { LivePaintingState } from "./livePaintingState.js";
 import { toolParameters } from "./parameters.js";
-import { isReadOnlyTool, toolClass, toolNeedsDocument } from "./toolClasses.js";
+import { isAboutNoSprite, isReadOnlyTool, toolClass, toolNeedsDocument } from "./toolClasses.js";
 
 export interface ToolRegistrationPolicy {
   readOnly: boolean;
@@ -58,7 +58,7 @@ export function createPolicyToolRegistrar(server: McpServer, readOnly: boolean, 
     const needsDocument = toolNeedsDocument(name);
     const ownDocument = rest[0]?.documentId?.isOptional() === true;
     const { schema, check } = toolParameters({ ...(rest[0] ?? {}), ...(needsDocument ? DOCUMENT_PARAMETERS : {}) });
-    const guarded = changesWork && toolClass(name) !== "control" ? livePainting : undefined;
+    const guarded = changesWork && toolClass(name) !== "control" && !isAboutNoSprite(name) ? livePainting : undefined;
     // The SDK gets the schema to publish it, and leaves the arguments to the check below.
     const published = schema.strict();
     Object.defineProperty(published, "safeParseAsync", { value: async (input: unknown) => ({ success: true, data: input }) });

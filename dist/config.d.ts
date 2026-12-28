@@ -59,7 +59,7 @@ export declare function isPrivateIpv4(value: string): boolean;
 export declare function parseBridgeHost(value: string | undefined, remoteMode: boolean, token?: string): string;
 export declare function parseRemotePeers(value: string | undefined, remoteMode: boolean): string[];
 export declare const BRIDGE_TOKEN_REGEX: RegExp;
-export declare const TOOLSETS: readonly ["core", "visual", "editing", "files", "shapes", "layers", "frames", "palette", "cels", "slices", "selection", "tiles", "animation", "pixel-art", "review"];
+export declare const TOOLSETS: readonly ["core", "visual", "editing", "files", "shapes", "layers", "frames", "palette", "cels", "slices", "selection", "tiles", "animation", "pixel-art", "review", "library"];
 export type Toolset = typeof TOOLSETS[number];
 export declare function parseBooleanEnv(name: string, value: string | undefined, defaultValue?: boolean): boolean;
 export declare function parseToolsets(value: string | undefined): Toolset[];
@@ -75,7 +75,7 @@ export declare const ALLOWED_PATHS: string[];
 /** Empty while no folder is allowed: the server starts, and the file tools explain what to set. */
 export declare const PROJECT_ROOT: string;
 export declare const READ_ONLY: boolean;
-export declare const ENABLED_TOOLSETS: ("core" | "visual" | "editing" | "files" | "shapes" | "layers" | "frames" | "palette" | "cels" | "slices" | "selection" | "tiles" | "animation" | "pixel-art" | "review")[];
+export declare const ENABLED_TOOLSETS: ("core" | "visual" | "editing" | "files" | "shapes" | "layers" | "frames" | "palette" | "cels" | "slices" | "selection" | "tiles" | "animation" | "pixel-art" | "review" | "library")[];
 export declare const config: {
     readonly port: number;
     readonly host: string;
@@ -84,7 +84,7 @@ export declare const config: {
     readonly remoteMode: boolean;
     readonly remotePeers: string[];
     readonly readOnly: boolean;
-    readonly toolsets: ("core" | "visual" | "editing" | "files" | "shapes" | "layers" | "frames" | "palette" | "cels" | "slices" | "selection" | "tiles" | "animation" | "pixel-art" | "review")[];
+    readonly toolsets: ("core" | "visual" | "editing" | "files" | "shapes" | "layers" | "frames" | "palette" | "cels" | "slices" | "selection" | "tiles" | "animation" | "pixel-art" | "review" | "library")[];
     readonly wsHeartbeatIntervalMs: 15000;
     readonly wsHeartbeatTimeoutMs: 30000;
     readonly defaultScale: 8;

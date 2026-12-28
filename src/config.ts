@@ -145,7 +145,7 @@ export function parseRemotePeers(value: string | undefined, remoteMode: boolean)
 export const BRIDGE_TOKEN_REGEX = /^[A-Za-z0-9._~-]+$/;
 export const TOOLSETS = [
   "core", "visual", "editing", "files", "shapes", "layers", "frames", "palette",
-  "cels", "slices", "selection", "tiles", "animation", "pixel-art", "review",
+  "cels", "slices", "selection", "tiles", "animation", "pixel-art", "review", "library",
 ] as const;
 export type Toolset = typeof TOOLSETS[number];
 

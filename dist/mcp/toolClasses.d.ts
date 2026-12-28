@@ -7,6 +7,8 @@ export type ToolClass = "read" | "context" | "paint" | "fill" | "composite" | "s
 export declare const TOOL_NAMES: readonly string[];
 export declare function toolClass(name: string): ToolClass;
 export declare function isReadOnlyTool(name: string): boolean;
+/** Whether a tool leaves the open sprite alone, although it writes something. */
+export declare const isAboutNoSprite: (name: string) => boolean;
 /** Whether a tool changes or saves the sprite that the client has been working on. */
 export declare function toolNeedsDocument(name: string): boolean;
 //# sourceMappingURL=toolClasses.d.ts.map

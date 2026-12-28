@@ -9,6 +9,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { parseBooleanEnv } from "../config.js";
 import { logger } from "../logger.js";
+import { belongsToLibrary, OWNED_BY_LIBRARY } from "../library/ownership.js";
 import { getAllowedRoots, isPathWithinRoots, resolveAllowedRoots } from "../security/fileAccess.js";
 import { contractOf, isReadOnlyCommand } from "./contracts/commands.js";
 import { BridgeError, BridgeErrorCode } from "./protocol.js";
@@ -106,6 +107,7 @@ function describePathProblem(value: string, writes: boolean, folders: string[]):
   }
   if (!isPathWithinRoots(real, folders)) return "it is outside the allowed folders.";
   if (!writes) return null;
+  if (belongsToLibrary(real)) return OWNED_BY_LIBRARY;
   try {
     const existing = fs.lstatSync(real, { throwIfNoEntry: false });
     return existing && !existing.isFile() ? "something that is not a regular file is in its place." : null;

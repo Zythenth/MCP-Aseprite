@@ -3,6 +3,8 @@ export interface WriteTarget {
     /** Final path, already validated against the allowed folders. */
     path: string;
     overwrite: boolean;
+    /** Only the art library writes over what it keeps. */
+    byLibrary?: boolean;
 }
 export type ExpectedContent = {
     width?: number;

@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { toolParameters } from "./parameters.js";
-import { isReadOnlyTool, toolClass, toolNeedsDocument } from "./toolClasses.js";
+import { isAboutNoSprite, isReadOnlyTool, toolClass, toolNeedsDocument } from "./toolClasses.js";
 function failure(code, error, details) {
     return {
         content: [{ type: "text", text: JSON.stringify({ success: false, code, error: error instanceof Error ? error.message : String(error), details }, null, 2) }],
@@ -48,7 +48,7 @@ export function createPolicyToolRegistrar(server, readOnly, livePainting, docume
         const needsDocument = toolNeedsDocument(name);
         const ownDocument = rest[0]?.documentId?.isOptional() === true;
         const { schema, check } = toolParameters({ ...(rest[0] ?? {}), ...(needsDocument ? DOCUMENT_PARAMETERS : {}) });
-        const guarded = changesWork && toolClass(name) !== "control" ? livePainting : undefined;
+        const guarded = changesWork && toolClass(name) !== "control" && !isAboutNoSprite(name) ? livePainting : undefined;
         // The SDK gets the schema to publish it, and leaves the arguments to the check below.
         const published = schema.strict();
         Object.defineProperty(published, "safeParseAsync", { value: async (input) => ({ success: true, data: input }) });

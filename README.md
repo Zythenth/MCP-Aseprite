@@ -20,7 +20,7 @@ Observar -> analisar -> editar -> inspecionar novamente -> corrigir
 - **Inspeção visual rica**: previews em PNG com escala nearest-neighbor, réguas de coordenadas e grades customizáveis.
 - **Leitura precisa de pixels**: formatos hexadecimal (`#RRGGBBAA`), RGBA, indexado e compacto otimizado para economia de tokens.
 - **Edição em lote e Undo atômico**: operações em lote agrupadas em uma única entrada de histórico de Undo.
-- **139 ferramentas MCP tipadas**: pixels, formas, referências locais, arquivos, camadas/grupos, frames/tags, cels, slices, seleções, tilesets/tilemaps, preview animado, revisão visual, análise de pixel art, tween, smear, aprovação humana, pintura ao vivo, ações direcionais e exportação para engines.
+- **141 ferramentas MCP tipadas**: pixels, formas, referências locais, arquivos, camadas/grupos, frames/tags, cels, slices, seleções, tilesets/tilemaps, preview animado, revisão visual, análise de pixel art, tween, smear, aprovação humana, pintura ao vivo, ações direcionais e exportação para engines.
 - **Estrutura nativa do Aseprite**: cels vinculados, grupos aninhados, pivôs/nine-patch, blend modes, merge/flatten e exportação avançada por tag, intervalo e camada.
 - **Cada mudança no sprite certo**: toda resposta diz de qual sprite aberto ela fala (`documentId`) e em qual versão (`revision`). Se você troca de aba, fecha o arquivo ou pinta algo no meio do caminho, a ferramenta seguinte é recusada sem alterar nada, até o agente olhar de novo. Clicar em outra camada ou em outro frame não atrapalha: a pintura continua onde o agente viu, e a resposta diz a camada e o frame.
 - **Ciclo visual incremental**: preview opcional após mutações, filmstrip, onion skin, comparação exata entre frames, checkpoints e histórico de alterações por revisão.
@@ -195,7 +195,7 @@ Se uma das partes ainda for antiga, a conexão é recusada, e `aseprite_status` 
 ### 3. Modo somente leitura e toolsets
 
 - `ASEPRITE_READ_ONLY=1` não registra ferramentas que alteram o sprite ou gravam arquivos. Inspeção, análise, abertura de documento e escolha de camada e frame permanecem disponíveis. O daemon também recusa os comandos que alteram ou gravam.
-- `ASEPRITE_TOOLSETS` recebe uma lista separada por vírgulas. Valores aceitos: `core`, `visual`, `editing`, `files`, `shapes`, `layers`, `frames`, `palette`, `cels`, `slices`, `selection`, `tiles`, `animation`, `pixel-art` e `review`.
+- `ASEPRITE_TOOLSETS` recebe uma lista separada por vírgulas. Valores aceitos: `core`, `visual`, `editing`, `files`, `shapes`, `layers`, `frames`, `palette`, `cels`, `slices`, `selection`, `tiles`, `animation`, `pixel-art`, `review` e `library`.
 - `core` (`aseprite_status`) é sempre incluído. O valor ausente, vazio ou `all` ativa todos os conjuntos.
 
 Exemplo enxuto para um agente revisor:
@@ -220,6 +220,20 @@ Não configure encaminhamento de porta no roteador. Para redes fora da LAN, use 
 ### 4. Limites operacionais
 
 O servidor limita payloads do bridge, comandos pendentes, dimensões de canvas, pixels por lote, frames de filmstrip/spritesheet, tamanho do checkpoint e cardinalidade da análise de paleta. Esses limites são proteções contra consumo acidental de memória/CPU; não constituem uma sandbox para processos locais já comprometidos.
+
+### 5. Biblioteca de arte (`ASEPRITE_LIBRARY_ROOT`)
+
+Guarda a arte do projeto por versão, com a decisão de uma pessoa sobre cada uma. Sem a variável, as ferramentas da biblioteca não aparecem.
+
+1. Escolha uma pasta, copie `examples/library.json` para dentro dela com o nome `library.json` e ajuste o projeto, as facções e as pastas.
+2. Defina `ASEPRITE_LIBRARY_ROOT` com o caminho absoluto e inclua a mesma pasta em `ASEPRITE_ALLOWED_PATHS`.
+
+- **Só a variável escolhe a pasta.** Nenhuma ferramenta recebe outro caminho, e links que saem dela são recusados.
+- **Uma versão nunca muda.** Ela nasce inteira ou não nasce, com hash de cada arquivo e da arte. Correção é versão nova.
+- **Só a biblioteca grava no que é dela.** Salvar ou exportar por cima de versão, cópia oficial, referência ou regra é recusado por qualquer ferramenta. Abrir e pintar a arte aprovada é livre: salve em outro lugar e envie com `library_submit`. As outras pastas do projeto continuam livres.
+- **O estado é calculado, não escrito.** Não existe campo "aprovado" para editar. Se a arte ou a ficha mudar depois da decisão, a aprovação deixa de valer.
+- **Peças de teste** (`trial`) ficam em outra pasta e nunca vão para o lugar oficial.
+- **Limite:** quem tem acesso à pasta pode escrever os arquivos à mão. Os hashes mostram alteração e engano, mas não provam quem decidiu.
 
 ---
 
@@ -317,7 +331,7 @@ No Windows via PowerShell:
 
 ## Resumo das Ferramentas MCP
 
-O conjunto completo contém **139 ferramentas únicas**. Para reduzir o contexto enviado ao modelo, exponha somente os toolsets necessários.
+O conjunto completo contém **141 ferramentas únicas**. Para reduzir o contexto enviado ao modelo, exponha somente os toolsets necessários.
 
 ### Convenções dos parâmetros
 
@@ -375,6 +389,12 @@ O conjunto completo contém **139 ferramentas únicas**. Para reduzir o contexto
 - `analyze_palette`, `find_perceptual_palette_color`, `generate_palette_ramp`, `apply_ordered_dither`.
 - `create_review_checkpoint`, `list_review_checkpoints`, `compare_review_checkpoint`, `delete_review_checkpoint`.
 - `add_lint_waiver`, `list_lint_waivers`, `delete_lint_waiver`. Checkpoints e waivers são vinculados à sessão atual e mantidos apenas em memória.
+
+### Biblioteca de arte
+
+Só com [`ASEPRITE_LIBRARY_ROOT`](#5-biblioteca-de-arte-aseprite_library_root).
+
+- `library_verify` compara cada arquivo com a ficha e não muda nada. `library_repair` refaz o índice e as cópias oficiais que faltam, e nunca escreve por cima de cópia editada por alguém.
 
 ### Workflow de animação e edição atômica
 

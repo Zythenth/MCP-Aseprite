@@ -1,0 +1,19 @@
+{
+  "format": 1,
+  "project": "reef",
+  "paths": {
+    "references": "library/references",
+    "standards": "library/standards",
+    "trials": "library/trials",
+    "index": "library/index.json",
+    "items": "art/{faction}/{type}/{entity}/{assetId}"
+  },
+  "vocabulary": {
+    "faction": ["coral", "moss"],
+    "type": ["unit", "structure", "effect", "other"]
+  },
+  "basePose": "base",
+  "ancestors": { "king_crab": "crab" },
+  "models": [],
+  "rejectionReasons": ["silhouette", "proportion", "palette", "outline", "weight", "facing", "detail", "motion", "other"]
+}
