@@ -204,11 +204,14 @@ export declare class MockAsepriteEngine {
     resolveTargetLayer(params: Record<string, any>, forWriting?: boolean): MockLayer;
     resolveTargetFrame(rawFrame: any): MockFrame;
     resolveAnyLayer(params: Record<string, any>, nameKey?: string, indexKey?: string): MockLayer;
+    private refusal;
     private recordChange;
     private finishMutation;
     private selectionBounds;
     getStatus(): AsepriteStatusResult;
     executeCommand(command: string, params: Record<string, any>): any;
+    /** Paints the points of a shape that fall inside the canvas, however large the shape is. */
+    private paintShape;
     private runCommand;
 }
 //# sourceMappingURL=mockEngine.d.ts.map

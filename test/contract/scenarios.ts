@@ -56,6 +56,18 @@ export const SCENARIOS: Scenario[] = [
     ],
   },
   {
+    name: "shapes that leave the canvas",
+    steps: [
+      canvas(16, 16), s("draw_line", { x1: -5, y1: 3, x2: 40, y2: 20, color: RED }), s("draw_line", { x1: 18, y1: 900000, x2: 3, y2: -900000, color: GREEN, thickness: 3 }),
+      s("draw_line", { x1: 12, y1: 1, x2: 2, y2: 14, color: BLUE }), s("draw_line", { x1: 7, y1: 7, x2: 7, y2: 7, color: "#112233" }), s("draw_line", { x1: 20, y1: 20, x2: 30, y2: 30, color: RED }), grid(),
+      s("draw_rectangle", { x: -3, y: 2, width: 1000, height: 5, color: RED }), s("draw_rectangle", { x: 14, y: 14, width: 999999, height: 999999, color: BLUE, filled: true }), grid(),
+      s("draw_ellipse", { x: -400, y: -6, width: 420, height: 30, color: GREEN }), s("draw_ellipse", { x: -20, y: -20, width: 30, height: 30, color: BLUE, filled: true }), grid(),
+      s("draw_line", { x1: 0, y1: 0, x2: 5000000, y2: 0, color: RED }), s("draw_rectangle", { x: 0, y: 0, width: 2000000, height: 1, color: RED }), s("aseprite_status", {}, ["filename"]),
+      canvas(400, 400), s("draw_rectangle", { x: 0, y: 0, width: 400, height: 400, color: RED, filled: true }), s("draw_rectangle", { x: 0, y: 0, width: 400, height: 400, color: RED }),
+      s("draw_ellipse", { x: 3, y: 1, width: 397, height: 301, color: GREEN }), grid(),
+    ],
+  },
+  {
     name: "undo and redo",
     steps: [
       canvas(), s("set_pixel", { x: 1, y: 1, color: RED }), s("set_pixel", { x: 2, y: 2, color: RED }), s("undo"), grid(), s("redo"), grid(),
@@ -92,6 +104,13 @@ export const SCENARIOS: Scenario[] = [
       s("move_layer", { name: "Lines", targetIndex: 0 }), s("move_layer_to_group", { name: "Lines", parentGroup: "Body" }),
       s("move_layer_to_group", { name: "Lines", parentGroup: "Body" }), s("list_layer_tree"), s("inspect_animation"), s("ungroup_layer", { name: "Arms" }), s("list_layers"),
       s("delete_layer", { name: "Hand" }), s("aseprite_status", {}, ["filename"]), s("delete_layer", { name: "missing" }), s("list_layers"),
+    ],
+  },
+  {
+    name: "a sprite always keeps an image layer",
+    steps: [
+      canvas(), s("delete_layer", { name: "missing" }), s("delete_layer", { name: "Layer 1" }), s("create_group", { name: "All" }), s("delete_layer", { name: "Layer 1" }),
+      s("move_layer_to_group", { name: "Layer 1", parentGroup: "All" }), s("delete_layer", { name: "All" }), s("create_layer", { name: "Free" }), s("delete_layer", { name: "All" }), s("list_layers"),
     ],
   },
   {

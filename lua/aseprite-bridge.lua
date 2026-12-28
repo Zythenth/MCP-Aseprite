@@ -69,6 +69,7 @@ local WS_BASE_URL = "ws://" .. BRIDGE_HOST .. ":" .. PORT
 local WS_URL = WS_BASE_URL
 
 local MAX_PIXELS_BATCH = 100000
+local MAX_SHAPE_COORDINATE = 1000000
 local MAX_TILESET_PIXELS = 16777216
 local MAX_CHANGE_JOURNAL_ENTRIES = 128
 local RECONNECT_FALLBACK_DELAY_SECONDS = 6
@@ -1056,6 +1057,37 @@ local function collectLayersRecursive(container, collected)
   end
 end
 
+-- app.layer may still name a layer that left the sprite, and touching that one crashes the editor.
+local function activeLayerOf(spr)
+  if not spr or #spr.layers == 0 then return nil end
+  local layer = app.layer
+  if layer and layer.sprite == spr then return layer end
+  return nil
+end
+
+local function activeLayerId()
+  local layer = activeLayerOf(app.sprite)
+  return layer and tostring(layer.id or layer.name or layer) or ""
+end
+
+local function activeLayerName(spr)
+  local layer = activeLayerOf(spr)
+  return layer and layer.name or ""
+end
+
+-- The editor cannot work on a sprite without image layers: the next stroke would crash it.
+local function requireImageLayerWithout(spr, removed)
+  local function hasImageLayer(container)
+    for _, layer in ipairs(container.layers) do
+      if layer ~= removed and (not layer.isGroup or hasImageLayer(layer)) then return true end
+    end
+    return false
+  end
+  if not hasImageLayer(spr) then
+    fail("CANNOT_DELETE_LAST_LAYER", "Cannot delete '" .. removed.name .. "': the sprite would be left without any image layer.")
+  end
+end
+
 local function resolveAnyLayer(spr, params, nameKey, indexKey)
   nameKey = nameKey or "layerName"
   indexKey = indexKey or "layerIndex"
@@ -1085,7 +1117,7 @@ local function resolveAnyLayer(spr, params, nameKey, indexKey)
   if byName and byIndex and byName ~= byIndex then
     error("Conflicting layer selectors.")
   end
-  return byName or byIndex or app.layer or spr.layers[1]
+  return byName or byIndex or activeLayerOf(spr) or spr.layers[1]
 end
 
 local function resolveTargetLayer(spr, params, forWriting)
@@ -1093,7 +1125,7 @@ local function resolveTargetLayer(spr, params, forWriting)
   local targetLayer = resolveAnyLayer(spr, params)
 
   if not targetLayer then
-    error("No target layer available.")
+    fail("NO_LAYER", "The sprite has no layer to work on. Create one with create_layer.")
   end
 
   if targetLayer.isGroup then
@@ -1301,7 +1333,7 @@ handlers.aseprite_status = function(params)
     colorMode = spr and getColorModeString(spr.colorMode) or "",
     layersCount = spr and #spr.layers or 0,
     framesCount = spr and #spr.frames or 0,
-    activeLayer = (spr and app.layer) and app.layer.name or "",
+    activeLayer = activeLayerName(spr),
     activeFrame = (spr and app.frame) and app.frame.frameNumber or 1,
     bridgeTarget = WS_BASE_URL,
     remoteMode = REMOTE_MODE,
@@ -1342,7 +1374,7 @@ handlers.get_sprite_info = function(params)
     colorMode = getColorModeString(spr.colorMode),
     layers = layers,
     frames = frames,
-    activeLayer = app.layer and app.layer.name or "",
+    activeLayer = activeLayerName(app.sprite),
     activeFrame = app.frame and app.frame.frameNumber or 1,
     revision = state.revision
   }
@@ -1476,7 +1508,7 @@ handlers.inspect_sprite = function(params)
     width = canvasRes.width,
     height = canvasRes.height,
     rgbaBase64 = canvasRes.rgbaBase64,
-    activeLayer = app.layer and app.layer.name or "",
+    activeLayer = activeLayerName(app.sprite),
     activeFrame = app.frame and app.frame.frameNumber or 1,
     pixelGrid = gridRes,
     revision = state.revision
@@ -2052,77 +2084,94 @@ handlers.redo = function(params)
 end
 
 -- Shape tools
-handlers.draw_line = function(params)
-  local x1, y1, x2, y2 = params.x1, params.y1, params.x2, params.y2
-  local color = params.color
-  local thickness = params.thickness or 1
-  local pixels = {}
-  local dx = math.abs(x2 - x1)
-  local dy = math.abs(y2 - y1)
-  local sx = x1 < x2 and 1 or -1
-  local sy = y1 < y2 and 1 or -1
-  local err = dx - dy
-  local x, y = x1, y1
-
-  while true do
-    for tx = 0, thickness - 1 do
-      for ty = 0, thickness - 1 do
-        table.insert(pixels, { x = x + tx, y = y + ty, color = color })
-      end
+-- Shapes only build the points that fall inside the canvas, however large they are.
+local function shapePoints(params, names)
+  local spr = app.sprite
+  if not spr then error("No active sprite open in Aseprite.") end
+  for _, name in ipairs(names) do
+    if math.abs(params[name]) > MAX_SHAPE_COORDINATE then
+      fail("INVALID_PARAMS", "'" .. name .. "' must be between -" .. MAX_SHAPE_COORDINATE .. " and " .. MAX_SHAPE_COORDINATE .. ".")
     end
-    if x == x2 and y == y2 then break end
-    local e2 = 2 * err
-    if e2 > -dy then err = err - dy; x = x + sx end
-    if e2 < dx then err = err + dx; y = y + sy end
   end
+  local width, height, seen = spr.width, spr.height, {}
+  local pixels = {}
+  local function add(x, y)
+    if x < 0 or y < 0 or x >= width or y >= height or seen[y * width + x] then return end
+    seen[y * width + x] = true
+    pixels[#pixels + 1] = { x = x, y = y, color = params.color }
+    if #pixels > MAX_PIXELS_BATCH then
+      error("The shape paints more than MAX_PIXELS_BATCH (" .. tostring(MAX_PIXELS_BATCH) .. ") pixels.")
+    end
+  end
+  return add, width, height, pixels
+end
 
+local function paintShape(params, pixels)
+  -- A shape entirely outside the canvas is a valid edit that changes nothing.
+  if #pixels == 0 then pixels[1] = { x = -1, y = -1, color = params.color } end
   params.pixels = pixels
   return handlers.set_pixels(params)
+end
+
+handlers.draw_line = function(params)
+  local add, width, height, pixels = shapePoints(params, { "x1", "y1", "x2", "y2" })
+  local thickness = params.thickness or 1
+  local steep = math.abs(params.y2 - params.y1) > math.abs(params.x2 - params.x1)
+  local from, to, base, target, limit = params.x1, params.x2, params.y1, params.y2, width
+  if steep then from, to, base, target, limit = params.y1, params.y2, params.x1, params.x2, height end
+  local length, rise = math.abs(to - from), math.abs(target - base)
+  local step, climb = from < to and 1 or -1, base < target and 1 or -1
+
+  -- Only the steps whose main coordinate, plus the thickness, touches the canvas.
+  local first, last = -(thickness - 1) - from, limit - 1 - from
+  if step < 0 then first, last = -last, -first end
+  for offset = math.max(0, first), math.min(length, last) do
+    local main = from + step * offset
+    local cross = base
+    if length > 0 then cross = base + climb * ((2 * offset * rise + length - 1) // (2 * length)) end
+    for tx = 0, thickness - 1 do
+      for ty = 0, thickness - 1 do
+        if steep then add(cross + tx, main + ty) else add(main + tx, cross + ty) end
+      end
+    end
+  end
+  return paintShape(params, pixels)
 end
 
 handlers.draw_rectangle = function(params)
-  local x, y, w, h = params.x, params.y, params.width, params.height
-  local color = params.color
-  local filled = params.filled or false
-  local pixels = {}
-
-  for cy = y, y + h - 1 do
-    for cx = x, x + w - 1 do
-      if filled or cy == y or cy == y + h - 1 or cx == x or cx == x + w - 1 then
-        table.insert(pixels, { x = cx, y = cy, color = color })
-      end
+  local add, width, height, pixels = shapePoints(params, { "x", "y", "width", "height" })
+  local left, top = params.x, params.y
+  local right, bottom = left + params.width - 1, top + params.height - 1
+  for y = math.max(0, top), math.min(height - 1, bottom) do
+    if params.filled or y == top or y == bottom then
+      for x = math.max(0, left), math.min(width - 1, right) do add(x, y) end
+    else
+      add(left, y)
+      add(right, y)
     end
   end
-
-  params.pixels = pixels
-  return handlers.set_pixels(params)
+  return paintShape(params, pixels)
 end
 
 handlers.draw_ellipse = function(params)
-  local x, y, w, h = params.x, params.y, params.width, params.height
-  local color = params.color
-  local filled = params.filled or false
-  local rx = w / 2
-  local ry = h / 2
-  local cx = x + rx
-  local cy = y + ry
-  local pixels = {}
-
-  for py = y, y + h - 1 do
-    for px = x, x + w - 1 do
-      local dx = (px + 0.5 - cx) / rx
-      local dy = (py + 0.5 - cy) / ry
-      local dist = dx * dx + dy * dy
-      if filled then
-        if dist <= 1.0 then table.insert(pixels, { x = px, y = py, color = color }) end
-      else
-        if dist <= 1.0 and dist >= 0.6 then table.insert(pixels, { x = px, y = py, color = color }) end
-      end
+  local add, width, height, pixels = shapePoints(params, { "x", "y", "width", "height" })
+  local rx, ry = params.width / 2, params.height / 2
+  local cx, cy = params.x + rx, params.y + ry
+  for y = math.max(0, params.y), math.min(height - 1, params.y + params.height - 1) do
+    local dy = (y + 0.5 - cy) / ry
+    -- Inside this span every point is closer to the center than the outline.
+    local hollow = params.filled and 0 or math.floor(rx * math.sqrt(math.max(0, 0.6 - dy * dy))) - 1
+    local hollowStart, hollowEnd = math.ceil(cx - hollow), math.floor(cx + hollow) - 1
+    local x = math.max(0, params.x)
+    while x <= math.min(width - 1, params.x + params.width - 1) do
+      if hollow > 0 and x >= hollowStart and x < hollowEnd then x = hollowEnd end
+      local dx = (x + 0.5 - cx) / rx
+      local distance = dx * dx + dy * dy
+      if distance <= 1.0 and (params.filled or distance >= 0.6) then add(x, y) end
+      x = x + 1
     end
   end
-
-  params.pixels = pixels
-  return handlers.set_pixels(params)
+  return paintShape(params, pixels)
 end
 
 handlers.flood_fill = function(params)
@@ -2529,12 +2578,8 @@ end
 handlers.delete_layer = function(params)
   local spr = app.sprite
   if not spr then error("No active sprite.") end
-  local allLayers = {}
-  collectLayersRecursive(spr, allLayers)
-  if #allLayers <= 1 then
-    fail("CANNOT_DELETE_LAST_LAYER", "Cannot delete the only remaining layer in the sprite.")
-  end
   local layer = resolveAnyLayer(spr, { layerName = params.name })
+  requireImageLayerWithout(spr, layer)
   executeMcpMutation(function() spr:deleteLayer(layer); app.refresh() end)
   return finishMutation(params, { deleted = params.name }, "layers", rectToTable(spr.bounds), nil, true)
 end
@@ -3006,6 +3051,7 @@ handlers.ungroup_layer = function(params)
   if not spr then error("No active sprite.") end
   local group = resolveAnyLayer(spr, { layerName = params.name }, "layerName", "layerIndex")
   if not group.isGroup then error("Layer is not a group: " .. tostring(params.name)) end
+  if #group.layers == 0 then requireImageLayerWithout(spr, group) end
   local parent = group.parent or spr
   local groupIndex = group.stackIndex
   local children = listOf()
@@ -4898,7 +4944,7 @@ state.sitechangeListenerId = app.events:on('sitechange', function()
     hookSpriteEvents(app.sprite)
     local spriteId = tostring(app.sprite.id or app.sprite.filename or app.sprite)
     local frameNumber = app.frame and app.frame.frameNumber or 1
-    local layerId = app.layer and tostring(app.layer.id or app.layer.name or app.layer) or ""
+    local layerId = activeLayerId()
 
     if state.ws and state.authenticated then
       if state.lastSpriteId ~= spriteId then
@@ -4915,7 +4961,7 @@ state.sitechangeListenerId = app.events:on('sitechange', function()
                 colorMode = tostring(app.sprite.colorMode),
                 layerCount = #app.sprite.layers,
                 frameCount = #app.sprite.frames,
-                activeLayer = app.layer and app.layer.name or "",
+                activeLayer = activeLayerName(app.sprite),
                 activeFrame = frameNumber
               }
             }
@@ -4941,7 +4987,7 @@ state.sitechangeListenerId = app.events:on('sitechange', function()
               data = {
                 revision = state.revision,
                 sessionId = state.sessionId,
-                activeLayer = app.layer and app.layer.name or ""
+                activeLayer = activeLayerName(app.sprite)
               }
             }))
           end)
@@ -4959,7 +5005,7 @@ if app.sprite then
   hookSpriteEvents(app.sprite)
   state.lastSpriteId = tostring(app.sprite.id or app.sprite.filename or app.sprite)
   state.lastFrameNumber = app.frame and app.frame.frameNumber or 1
-  state.lastLayerId = app.layer and tostring(app.layer.id or app.layer.name or app.layer) or ""
+  state.lastLayerId = activeLayerId()
 end
 
 -- Launch bridge

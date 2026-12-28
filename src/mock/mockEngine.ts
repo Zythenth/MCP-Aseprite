@@ -683,6 +683,10 @@ export class MockAsepriteEngine {
     return layer;
   }
 
+  private refusal(code: string, message: string): Error {
+    return Object.assign(new Error(message), { code });
+  }
+
   private recordChange(entry: PixelJournalEntry): void {
     this.changeJournal.push(entry);
     if (this.changeJournal.length > MAX_CHANGE_JOURNAL_ENTRIES) this.changeJournal.shift();
@@ -762,6 +766,22 @@ export class MockAsepriteEngine {
     } finally {
       this.commandDepth--;
     }
+  }
+
+  /** Paints the points of a shape that fall inside the canvas, however large the shape is. */
+  private paintShape(params: Record<string, any>, names: string[], draw: (add: (x: number, y: number) => void) => void): any {
+    if (!this.hasActiveSprite) throw new Error("No active sprite open in Aseprite.");
+    for (const name of names) {
+      if (Math.abs(params[name]) > 1_000_000) throw this.refusal("INVALID_PARAMS", `'${name}' must be between -1000000 and 1000000.`);
+    }
+    const pixels = new Map<number, { x: number; y: number; color: string }>();
+    draw((x, y) => {
+      if (x < 0 || y < 0 || x >= this.width || y >= this.height) return;
+      pixels.set(y * this.width + x, { x, y, color: params.color });
+      if (pixels.size > MAX_PIXELS_BATCH) throw new Error(`The shape paints more than MAX_PIXELS_BATCH (${MAX_PIXELS_BATCH}) pixels.`);
+    });
+    const { layerName, layerIndex, frameNumber, returnPreview, color } = params;
+    return this.executeCommand("set_pixels", { layerName, layerIndex, frameNumber, returnPreview, pixels: pixels.size > 0 ? [...pixels.values()] : [{ x: -1, y: -1, color }] });
   }
 
   private runCommand(command: string, params: Record<string, any>): any {
@@ -1544,66 +1564,44 @@ export class MockAsepriteEngine {
       }
 
       case "draw_line": {
-        const { x1, y1, x2, y2, color, thickness = 1 } = params;
-        const pixels: Array<{ x: number; y: number; color: string }> = [];
-        let x = x1, y = y1;
-        const dx = Math.abs(x2 - x1);
-        const dy = Math.abs(y2 - y1);
-        const sx = x1 < x2 ? 1 : -1;
-        const sy = y1 < y2 ? 1 : -1;
-        let err = dx - dy;
-
-        while (true) {
-          for (let tx = 0; tx < thickness; tx++) {
-            for (let ty = 0; ty < thickness; ty++) {
-              pixels.push({ x: x + tx, y: y + ty, color });
+        const { x1, y1, x2, y2, thickness = 1 } = params;
+        const steep = Math.abs(y2 - y1) > Math.abs(x2 - x1);
+        const [from, to, base, target, limit] = steep ? [y1, y2, x1, x2, this.height] : [x1, x2, y1, y2, this.width];
+        const [length, rise] = [Math.abs(to - from), Math.abs(target - base)];
+        return this.paintShape(params, ["x1", "y1", "x2", "y2"], (add) => {
+          for (let offset = 0; offset <= length; offset++) {
+            const main = from + Math.sign(to - from) * offset;
+            if (main < 1 - thickness || main >= limit) continue;
+            const cross = length === 0 ? base : base + Math.sign(target - base) * Math.floor((2 * offset * rise + length - 1) / (2 * length));
+            for (let tx = 0; tx < thickness; tx++) {
+              for (let ty = 0; ty < thickness; ty++) add((steep ? cross : main) + tx, (steep ? main : cross) + ty);
             }
           }
-          if (x === x2 && y === y2) break;
-          const e2 = 2 * err;
-          if (e2 > -dy) { err -= dy; x += sx; }
-          if (e2 < dx) { err += dx; y += sy; }
-        }
-        return this.executeCommand("set_pixels", { ...params, pixels });
+        });
       }
 
       case "draw_rectangle": {
-        const { x, y, width, height, color, filled = false } = params;
-        const pixels: Array<{ x: number; y: number; color: string }> = [];
-        for (let cy = y; cy < y + height; cy++) {
-          for (let cx = x; cx < x + width; cx++) {
-            if (filled || cy === y || cy === y + height - 1 || cx === x || cx === x + width - 1) {
-              pixels.push({ x: cx, y: cy, color });
+        const { x, y, width, height, filled = false } = params;
+        return this.paintShape(params, ["x", "y", "width", "height"], (add) => {
+          for (let py = Math.max(0, y); py < Math.min(this.height, y + height); py++) {
+            for (let px = Math.max(0, x); px < Math.min(this.width, x + width); px++) {
+              if (filled || py === y || py === y + height - 1 || px === x || px === x + width - 1) add(px, py);
             }
           }
-        }
-        return this.executeCommand("set_pixels", { ...params, pixels });
+        });
       }
 
       case "draw_ellipse": {
-        const { x, y, width, height, color, filled = false } = params;
-        const pixels: Array<{ x: number; y: number; color: string }> = [];
-        const rx = width / 2;
-        const ry = height / 2;
-        const cx = x + rx;
-        const cy = y + ry;
-
-        for (let py = y; py < y + height; py++) {
-          for (let px = x; px < x + width; px++) {
-            const dx = (px + 0.5 - cx) / rx;
-            const dy = (py + 0.5 - cy) / ry;
-            const dist = dx * dx + dy * dy;
-
-            if (filled) {
-              if (dist <= 1.0) pixels.push({ x: px, y: py, color });
-            } else {
-              if (dist <= 1.0 && dist >= 0.6) {
-                pixels.push({ x: px, y: py, color });
-              }
+        const { x, y, width, height, filled = false } = params;
+        const [rx, ry] = [width / 2, height / 2];
+        return this.paintShape(params, ["x", "y", "width", "height"], (add) => {
+          for (let py = Math.max(0, y); py < Math.min(this.height, y + height); py++) {
+            for (let px = Math.max(0, x); px < Math.min(this.width, x + width); px++) {
+              const distance = ((px + 0.5 - x - rx) / rx) ** 2 + ((py + 0.5 - y - ry) / ry) ** 2;
+              if (distance <= 1 && (filled || distance >= 0.6)) add(px, py);
             }
           }
-        }
-        return this.executeCommand("set_pixels", { ...params, pixels });
+        });
       }
 
       case "flood_fill": {
@@ -1936,13 +1934,11 @@ export class MockAsepriteEngine {
       }
 
       case "delete_layer": {
-        if (this.layers.length <= 1) {
-          const err: any = new Error("Cannot delete the only remaining layer in the sprite.");
-          err.code = "CANNOT_DELETE_LAST_LAYER";
-          throw err;
-        }
         const removed = this.resolveAnyLayer({ layerName: params.name });
         const isInside = (layer: MockLayer | undefined): boolean => layer !== undefined && (layer === removed || isInside(this.parentOf(layer)));
+        if (!this.layers.some((layer) => !layer.isGroup && !isInside(layer))) {
+          throw this.refusal("CANNOT_DELETE_LAST_LAYER", `Cannot delete '${removed.name}': the sprite would be left without any image layer.`);
+        }
         const active = this.layers.find((layer) => layer.index === this.activeLayerIndex);
         this.layers = this.layers.filter((layer) => !isInside(layer));
         this.reindexLayers(active);
@@ -2278,6 +2274,9 @@ export class MockAsepriteEngine {
         const group = this.resolveAnyLayer({ layerName: params.name });
         if (!group.isGroup) throw new Error(`Layer is not a group: ${params.name}`);
         const children = this.layers.filter((layer) => layer.parentIndex === group.index);
+        if (!this.layers.some((layer) => !layer.isGroup)) {
+          throw this.refusal("CANNOT_DELETE_LAST_LAYER", `Cannot delete '${group.name}': the sprite would be left without any image layer.`);
+        }
         const active = this.layers.find((layer) => layer.index === this.activeLayerIndex);
         for (const child of children) child.parentIndex = group.parentIndex;
         this.layers.splice(this.layers.indexOf(group), 1);
@@ -2774,9 +2773,7 @@ export class MockAsepriteEngine {
 
       case "delete_frame": {
         if (this.frames.length <= 1) {
-          const err: any = new Error("Cannot delete the only remaining frame in the sprite.");
-          err.code = "CANNOT_DELETE_LAST_FRAME";
-          throw err;
+          throw this.refusal("CANNOT_DELETE_LAST_FRAME", "Cannot delete the only remaining frame in the sprite.");
         }
         const idx = this.frames.findIndex((fr) => fr.frameNumber === params.frameNumber);
         if (idx === -1) throw new Error(`Frame ${params.frameNumber} not found.`);

@@ -86,6 +86,19 @@ describe.skipIf(!hasRealEditor)("artwork integrity in the real editor", () => {
     expect(active, "another document became active").toBe(name);
   });
 
+  it("a huge shape is clipped to the canvas without holding the editor", async () => {
+    const calls: Array<[string, Record<string, unknown>]> = [
+      ["draw_line", { x1: 0, y1: 0, x2: 1_000_000, y2: 5 }], ["draw_rectangle", { x: 0, y: 0, width: 4000, height: 4000, filled: true }],
+      ["draw_ellipse", { x: 0, y: 0, width: 6000, height: 6000 }], ["draw_ellipse", { x: -10, y: -10, width: 1_000_000, height: 1_000_000, filled: true }],
+    ];
+    for (const [name, shape] of calls) {
+      const result = await editor.call(name, { ...shape, color: RED });
+      expect(result.isError, `${name}: ${result.text}`).toBe(false);
+      expect(result.ms, name).toBeLessThan(500);
+    }
+    expect((await editor.call("draw_line", { x1: 0, y1: 0, x2: 9_000_000_000_000_000, y2: 0, color: RED })).isError).toBe(true);
+  });
+
   knownDefect.skipIf(!canMount)("saving to a read-only folder is an error and the sprite stays unsaved", "a failed save was reported as done", async () => {
     const folder = path.join(editor.workspace, "read-only");
     const unmount = mountSmallDisk(folder, 256);
@@ -117,27 +130,49 @@ describe.skipIf(!hasRealEditor)("artwork integrity in the real editor", () => {
 });
 
 describe.skipIf(!hasRealEditor)("editor survival", () => {
-  const deleteEverything = async (name: string, prepare: (editor: RealEditor) => Promise<void>) => {
+  const LINE = { x1: 0, y1: 0, x2: 5, y2: 5, color: RED };
+  const cases: Array<[string, string, (editor: RealEditor) => Promise<void>]> = [
+    ["the only layer", "Layer 1", async () => undefined],
+    ["the group that holds every layer", "All", async (editor) => {
+      await editor.ok("create_group", { name: "All" });
+      await editor.ok("move_layer_to_group", { name: "Layer 1", parentGroup: "All" });
+      await editor.ok("select_layer", { name: "Layer 1" });
+    }],
+    ["the outer group of nested groups", "Outer", async (editor) => {
+      await editor.ok("create_group", { name: "Outer" });
+      await editor.ok("create_group", { name: "Inner", parentGroup: "Outer" });
+      await editor.ok("move_layer_to_group", { name: "Layer 1", parentGroup: "Inner" });
+      await editor.ok("create_group", { name: "Empty" });
+      await editor.ok("select_layer", { name: "Layer 1" });
+    }],
+  ];
+  it.each(cases)("refuses to delete %s and keeps painting", async (_, name, prepare) => {
     const editor = await RealEditor.start();
     try {
       await editor.ok("new_sprite", { width: 8, height: 8 });
       await prepare(editor);
+      const layers = (await editor.sprite()).layers.map((layer) => layer.path);
       const removed = await editor.call("delete_layer", { name, confirm: true });
       await sleep(300);
-      // With the editor gone the call never answers, so it must not hold the test.
-      const line = editor.call("draw_line", { x1: 0, y1: 0, x2: 5, y2: 5, color: RED }).catch(() => undefined);
-      await Promise.race([line, sleep(2000)]);
-      await sleep(500);
-      expect(editor.isAlive, "the editor crashed").toBe(true);
-      expect(removed.isError).toBe(true);
+      expect(removed.json.code).toBe("CANNOT_DELETE_LAST_LAYER");
+      expect((await editor.sprite()).layers.map((layer) => layer.path)).toEqual(layers);
+      await editor.ok("draw_line", LINE);
+      expect(editor.isAlive).toBe(true);
     } finally { await editor.stop(); }
-  };
+  });
 
-  it("survives an attempt to delete the only layer", () => deleteEverything("Layer 1", async () => undefined));
-
-  knownDefect("survives an attempt to delete the group that holds every layer", "the editor crashed", () => deleteEverything("All", async (editor) => {
-    await editor.ok("create_group", { name: "All" });
-    await editor.ok("move_layer_to_group", { name: "Layer 1", parentGroup: "All" });
-    await editor.ok("select_layer", { name: "Layer 1" });
-  }));
+  it("answers with an error on a sprite that lost every layer by other means", async () => {
+    const editor = await RealEditor.start();
+    try {
+      await editor.ok("new_sprite", { width: 8, height: 8 });
+      await editor.lua("app.sprite:deleteLayer(app.sprite.layers[1])");
+      expect((await editor.ok("aseprite_status")).activeLayer).toBe("");
+      for (const [tool, args] of [["draw_line", LINE], ["set_pixel", { x: 1, y: 1, color: RED }], ["get_pixel_grid", {}]] as const) {
+        const refused = await editor.call(tool, args);
+        expect(refused.isError, tool).toBe(true);
+        expect(refused.json.code).toBe("NO_LAYER");
+      }
+      expect(editor.isAlive).toBe(true);
+    } finally { await editor.stop(); }
+  });
 });
