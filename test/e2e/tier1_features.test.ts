@@ -439,7 +439,7 @@ describe("Tier 1: Feature Coverage", () => {
       const res = await harness.callTool("list_layers");
       assertToolSuccess(res);
       const data = extractTextContent<any>(res);
-      expect(data.layers).toEqual([expect.objectContaining({ name: "Layer 1", flatIndex: 0, stackIndex: 1, parent: null })]);
+      expect(data.layers).toEqual([expect.objectContaining({ name: "Layer 1", layerIndex: 1, stackIndex: 1, parent: null })]);
     });
 
     it("Case 2: create_layer creates new layer and updates active index", async () => {
@@ -623,7 +623,7 @@ describe("Tier 1: Feature Coverage", () => {
       expect(statusAfter.activeLayer).toBe("Overlay"); // active layer unchanged!
 
       const resIndex = await harness.callTool("set_pixel", {
-        layerIndex: 0,
+        layerIndex: 1,
         x: 3,
         y: 3,
         color: "#654321FF",
@@ -637,7 +637,7 @@ describe("Tier 1: Feature Coverage", () => {
       assertPixelInGrid(baseGrid, 3, 3, "#654321FF");
 
       const overlayGrid = extractTextContent<PixelGridResult>(
-        await harness.callTool("get_pixel_grid", { layerIndex: 1 })
+        await harness.callTool("get_pixel_grid", { layerIndex: 2 })
       );
       assertPixelInGrid(overlayGrid, 2, 2, "#00000000");
     });
@@ -672,7 +672,7 @@ describe("Tier 1: Feature Coverage", () => {
     it("fails when conflicting layer selectors are provided", async () => {
       await harness.callTool("create_layer", { name: "SecondLayer" });
       const res = await harness.callTool("set_pixel", {
-        layerIndex: 0,
+        layerIndex: 1,
         layerName: "SecondLayer",
         x: 0,
         y: 0,

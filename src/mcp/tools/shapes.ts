@@ -4,7 +4,7 @@ import { z } from "zod";
 import { CommandDispatcher } from "../../bridge/dispatcher.js";
 import { BridgeState } from "../../bridge/state.js";
 import { bridgeToolError, bridgeToolResult } from "./common.js";
-import { hexColor } from "../parameters.js";
+import { hexColor, layerName, layerIndex } from "../parameters.js";
 
 export function registerShapeTools(
   server: McpServer,
@@ -22,8 +22,8 @@ export function registerShapeTools(
       y2: z.number().int().describe("End Y coordinate"),
       color: hexColor().describe("Hex color string e.g. #FF0000FF"),
       thickness: z.number().int().min(1).max(32).optional().default(1).describe("Line thickness in pixels"),
-      layerName: z.string().optional(),
-      layerIndex: z.number().int().min(0).optional(),
+      layerName: layerName().optional(),
+      layerIndex: layerIndex().optional(),
       frameNumber: z.number().int().positive().optional(),
       returnPreview: z.boolean().optional().default(false),
     },
@@ -48,8 +48,8 @@ export function registerShapeTools(
       height: z.number().int().positive().describe("Height in pixels"),
       color: hexColor().describe("Hex color"),
       filled: z.boolean().optional().default(false).describe("Whether to fill interior"),
-      layerName: z.string().optional(),
-      layerIndex: z.number().int().min(0).optional(),
+      layerName: layerName().optional(),
+      layerIndex: layerIndex().optional(),
       frameNumber: z.number().int().positive().optional(),
       returnPreview: z.boolean().optional().default(false),
     },
@@ -74,8 +74,8 @@ export function registerShapeTools(
       height: z.number().int().positive().describe("Bounding box height"),
       color: hexColor().describe("Hex color"),
       filled: z.boolean().optional().default(false).describe("Whether to fill interior"),
-      layerName: z.string().optional(),
-      layerIndex: z.number().int().min(0).optional(),
+      layerName: layerName().optional(),
+      layerIndex: layerIndex().optional(),
       frameNumber: z.number().int().positive().optional(),
       returnPreview: z.boolean().optional().default(false),
     },
@@ -98,8 +98,8 @@ export function registerShapeTools(
       y: z.number().int().describe("Seed point Y"),
       color: hexColor().describe("New fill color (hex)"),
       tolerance: z.number().int().min(0).max(255).optional().default(0).describe("Color tolerance (0-255)"),
-      layerName: z.string().optional(),
-      layerIndex: z.number().int().min(0).optional(),
+      layerName: layerName().optional(),
+      layerIndex: layerIndex().optional(),
       frameNumber: z.number().int().positive().optional(),
       returnPreview: z.boolean().optional().default(false),
     },
@@ -121,7 +121,7 @@ export function registerShapeTools(
       fromColor: hexColor().describe("Source color to replace (hex)"),
       toColor: hexColor().describe("Replacement color (hex)"),
       tolerance: z.number().int().min(0).max(255).optional().default(0),
-      layerName: z.string().optional(),
+      layerName: layerName().optional(),
       frameNumber: z.number().int().positive().optional(),
       returnPreview: z.boolean().optional().default(false),
     },

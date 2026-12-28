@@ -31,7 +31,10 @@ export interface MockCel {
     data?: string;
 }
 export interface MockLayer {
+    /** Position from the bottom, from 0. Commands count from 1. */
     index: number;
+    /** Given as soon as the layer is in the sprite. */
+    uuid?: string;
     name: string;
     isVisible: boolean;
     isEditable: boolean;
@@ -198,6 +201,17 @@ export declare class MockAsepriteEngine {
     private requirePixelLayer;
     private resolvePixelLayer;
     resolveTargetFrame(rawFrame: any): MockFrame;
+    /** By name, or by the identifier that every reading gives. */
+    private findLayer;
+    private findGroup;
+    private idOf;
+    private sharesName;
+    private describeNewLayer;
+    /** The cel and the ones linked to it. */
+    private linkedCels;
+    /** Frames that show the same linked cel, so that they changed too. */
+    private linkedFrames;
+    private wroteTo;
     resolveAnyLayer(params: Record<string, any>, nameKey?: string, indexKey?: string): MockLayer;
     private refusal;
     private recordChange;

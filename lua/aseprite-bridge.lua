@@ -1273,24 +1273,88 @@ end
 -- ------------------------------------------------------------------------------
 -- Helpers: Target Layer and Frame Resolution & Color Difference
 -- ------------------------------------------------------------------------------
-local function findLayersByNameRecursive(container, name, matched)
-  if not container or not container.layers then return end
-  for _, l in ipairs(container.layers) do
-    if l.name == name then
-      table.insert(matched, l)
-    end
-    if l.isGroup then
-      findLayersByNameRecursive(l, name, matched)
-    end
-  end
-end
-
 local function collectLayersRecursive(container, collected)
   if not container or not container.layers then return end
   for _, layer in ipairs(container.layers) do
     table.insert(collected, layer)
     if layer.isGroup then collectLayersRecursive(layer, collected) end
   end
+end
+
+-- Two layers may have the same name, but never the same identifier, which also survives undo.
+local function layerId(layer)
+  return tostring(layer.uuid)
+end
+
+-- Position from the bottom, groups included, from 1.
+local function layerIndexOf(spr, wanted)
+  local layers = {}
+  collectLayersRecursive(spr, layers)
+  for index, layer in ipairs(layers) do
+    if layer == wanted then return index end
+  end
+end
+
+local function layersNamed(spr, name)
+  local layers, named = {}, {}
+  collectLayersRecursive(spr, layers)
+  for index, layer in ipairs(layers) do
+    if layer.name == name then table.insert(named, { layer = layer, index = index }) end
+  end
+  return named, layers
+end
+
+-- By name, or by the identifier that every reading gives.
+local function findLayer(spr, reference)
+  local named, layers = layersNamed(spr, reference)
+  for _, layer in ipairs(layers) do
+    if layerId(layer) == reference then return layer end
+  end
+  if #named == 0 then error("Layer '" .. tostring(reference) .. "' not found.") end
+  if #named > 1 then
+    local choices = {}
+    for _, item in ipairs(named) do table.insert(choices, layerId(item.layer) .. " (layerIndex " .. item.index .. ")") end
+    fail("AMBIGUOUS_LAYER", "Ambiguous layer name '" .. tostring(reference) .. "'. Use the layerId of one of them in its place: " .. table.concat(choices, ", ") .. ".")
+  end
+  return named[1].layer
+end
+
+local function findGroup(spr, reference)
+  local group = findLayer(spr, reference)
+  if not group.isGroup then error("Layer '" .. group.name .. "' is not a group.") end
+  return group
+end
+
+-- What the answer of a command says about the layer that it made or renamed.
+local function describeNewLayer(spr, layer, result)
+  result.layerId = layerId(layer)
+  if #layersNamed(spr, layer.name) > 1 then
+    result.warnings = listOf()
+    table.insert(result.warnings, "Another layer is also named '" .. layer.name .. "'. Refer to each one by its layerId.")
+  end
+  return result
+end
+
+-- Frames that show the same linked cel, so that they changed too.
+local function alsoChangedFrames(layer, frame)
+  local cel = layer:cel(frame)
+  local frames = listOf()
+  if cel and cel.image then
+    for _, other in ipairs(layer.cels) do
+      if other.frameNumber ~= cel.frameNumber and other.image and other.image.id == cel.image.id then table.insert(frames, other.frameNumber) end
+    end
+    table.sort(frames)
+  end
+  return #frames > 0 and frames or nil
+end
+
+-- Where a command wrote. The name of the layer is enough, unless another one has it too.
+local function wroteTo(spr, layer, frame, result)
+  result.layer = layer.name
+  result.frameNumber = frame.frameNumber
+  if #layersNamed(spr, layer.name) > 1 then result.layerId = layerId(layer) end
+  if result.changed ~= false and result.pixelsChanged ~= 0 then result.alsoChangedFrames = alsoChangedFrames(layer, frame) end
+  return result
 end
 
 -- app.layer may still name a layer that left the sprite, and touching that one crashes the editor.
@@ -1303,7 +1367,7 @@ end
 
 local function activeLayerId()
   local layer = activeLayerOf(app.sprite)
-  return layer and tostring(layer.id or layer.name or layer) or ""
+  return layer and layerId(layer) or ""
 end
 
 local function activeLayerName(spr)
@@ -1332,7 +1396,7 @@ function documents.impliedLayer(spr)
     local layers = {}
     collectLayersRecursive(spr, layers)
     for _, layer in ipairs(layers) do
-      if tostring(layer.id or layer.name) == wanted.layer then return layer end
+      if layerId(layer) == wanted.layer then return layer end
     end
   end
   return activeLayerOf(spr) or spr.layers[1]
@@ -1360,22 +1424,15 @@ local function resolveAnyLayer(spr, params, nameKey, indexKey)
   local byName = nil
   local byIndex = nil
 
-  if name ~= nil then
-    local matched = {}
-    findLayersByNameRecursive(spr, name, matched)
-    if #matched == 0 then error("Layer '" .. tostring(name) .. "' not found.") end
-    if #matched > 1 then error("Ambiguous layer name '" .. tostring(name) .. "'.") end
-    byName = matched[1]
-  end
+  if name ~= nil then byName = findLayer(spr, name) end
 
   if index ~= nil then
-    if type(index) ~= "number" or math.floor(index) ~= index or index < 0 then
-      error("Invalid " .. indexKey .. ": " .. tostring(index))
-    end
     local flattened = {}
     collectLayersRecursive(spr, flattened)
-    byIndex = flattened[index + 1]
-    if not byIndex then error("Invalid " .. indexKey .. ": " .. tostring(index)) end
+    byIndex = flattened[index]
+    if not byIndex then
+      error("Invalid " .. indexKey .. ": " .. tostring(index) .. ". The sprite has layers 1 to " .. #flattened .. ", from the bottom.")
+    end
   end
 
   if byName and byIndex and byName ~= byIndex then
@@ -1695,10 +1752,13 @@ handlers.get_sprite_info = function(params)
   local spr = app.sprite
   if not spr then error("No active sprite open in Aseprite.") end
 
-  local layers = {}
-  for i, l in ipairs(spr.layers) do
+  local layers, allLayers, positions = {}, {}, {}
+  collectLayersRecursive(spr, allLayers)
+  for index, layer in ipairs(allLayers) do positions[layerId(layer)] = index end
+  for _, l in ipairs(spr.layers) do
     table.insert(layers, {
-      index = i,
+      layerId = layerId(l),
+      layerIndex = positions[layerId(l)],
       name = l.name,
       isVisible = l.isVisible,
       isEditable = l.isEditable,
@@ -1724,6 +1784,7 @@ handlers.get_sprite_info = function(params)
     layers = layers,
     frames = frames,
     activeLayer = activeLayerName(app.sprite),
+    activeLayerId = activeLayerId(),
     activeFrame = app.frame and app.frame.frameNumber or 1,
   }
 end
@@ -1736,14 +1797,7 @@ handlers.get_canvas = function(params)
 
   local targetLayer = nil
   if params.layerName ~= nil then
-    local matched = {}
-    findLayersByNameRecursive(spr, params.layerName, matched)
-    if #matched == 0 then
-      error("Layer '" .. tostring(params.layerName) .. "' not found.")
-    elseif #matched > 1 then
-      error("Ambiguous layerName '" .. tostring(params.layerName) .. "': found multiple matching layers.")
-    end
-    targetLayer = matched[1]
+    targetLayer = findLayer(spr, params.layerName)
     if targetLayer.isGroup then
       error("Cannot render group layer.")
     end
@@ -1755,6 +1809,7 @@ handlers.get_canvas = function(params)
     height = spr.height,
     frameNumber = frameNum,
     rgbaBase64 = imageRgbaBase64(composed, spr),
+    layer = targetLayer and { layerId = layerId(targetLayer), name = targetLayer.name, layerIndex = layerIndexOf(spr, targetLayer) } or nil,
   }
 end
 
@@ -1882,9 +1937,8 @@ handlers.set_pixels = function(params)
     pixelsModified = modifiedCount,
     pixelsChanged = modifiedCount,
     bounds = bounds,
-    layer = targetLayer.name,
-    frameNumber = targetFrame.frameNumber,
   }
+  wroteTo(spr, targetLayer, targetFrame, res)
   if params.returnPreview then
     attachFramePreview(res, spr, targetFrame.frameNumber)
   end
@@ -2316,8 +2370,22 @@ handlers.batch_animation_edits = function(params)
     end)
   end)
 
+  local linkedFrames, others = {}, listOf()
+  for _, entry in ipairs(celCacheList) do
+    if entry.imageChanged or entry.positionChanged or entry.opacityChanged then
+      for _, frameNumber in ipairs(alsoChangedFrames(entry.layer, entry.frame) or {}) do
+        if not framesTouchedSet[frameNumber] and not linkedFrames[frameNumber] then
+          linkedFrames[frameNumber] = true
+          table.insert(others, frameNumber)
+        end
+      end
+    end
+  end
+  table.sort(others)
+
   local primaryFrame = resolvedFramesList[1] or documents.impliedFrame(spr)
   return finishMutation(params, {
+    alsoChangedFrames = #others > 0 and others or nil,
     changed = true,
     operationsApplied = opCount,
     framesTouched = framesTouchedCount,
@@ -2455,13 +2523,11 @@ handlers.flood_fill = function(params)
   local seedNative = getPixelNative(x, y)
   local targetNative = encodeColorToPixel(spr, params.color)
   if seedNative == targetNative and tolerance == 0 then
-    return {
+    return wroteTo(spr, targetLayer, targetFrame, {
       pixelsModified = 0,
       pixelsChanged = 0,
       bounds = { x = 0, y = 0, width = 0, height = 0 },
-      layer = targetLayer.name,
-      frameNumber = targetFrame.frameNumber,
-    }
+    })
   end
 
   local seedRgba = decodePixelToRgba(spr, seedNative)
@@ -2555,13 +2621,11 @@ handlers.replace_color = function(params)
   end
 
   if #pixels == 0 then
-    return {
+    return wroteTo(spr, targetLayer, targetFrame, {
       pixelsModified = 0,
       pixelsChanged = 0,
       bounds = { x = 0, y = 0, width = 0, height = 0 },
-      layer = targetLayer.name,
-      frameNumber = targetFrame.frameNumber,
-    }
+    })
   end
 
   params.pixels = pixels
@@ -2756,8 +2820,8 @@ handlers.list_layers = function(params)
   collectLayersRecursive(spr, allLayers)
   for i, l in ipairs(allLayers) do
     table.insert(layers, {
-      index = i,
-      flatIndex = i - 1,
+      layerId = layerId(l),
+      layerIndex = i,
       name = l.name,
       isVisible = l.isVisible,
       isEditable = l.isEditable,
@@ -2775,20 +2839,7 @@ handlers.create_layer = function(params)
   local spr = app.sprite
   if not spr then error("No active sprite.") end
 
-  local targetGroup = nil
-  if params.parentGroup ~= nil then
-    local matched = {}
-    findLayersByNameRecursive(spr, params.parentGroup, matched)
-    if #matched == 0 then
-      error("Parent group '" .. tostring(params.parentGroup) .. "' not found.")
-    elseif #matched > 1 then
-      error("Ambiguous parentGroup '" .. tostring(params.parentGroup) .. "': found multiple matching layers.")
-    elseif not matched[1].isGroup then
-      error("Layer '" .. tostring(params.parentGroup) .. "' is not a group.")
-    end
-    targetGroup = matched[1]
-  end
-
+  local targetGroup = params.parentGroup ~= nil and findGroup(spr, params.parentGroup) or nil
   local layer = executeMcpMutation(function()
     local l = spr:newLayer()
     if params.name then l.name = params.name end
@@ -2797,7 +2848,7 @@ handlers.create_layer = function(params)
     return l
   end)
 
-  return finishMutation(params, { name = layer.name, parentGroup = targetGroup and targetGroup.name or JSON_NULL }, "layers", rectToTable(spr.bounds), nil, true)
+  return finishMutation(params, describeNewLayer(spr, layer, { name = layer.name, parentGroup = targetGroup and targetGroup.name or JSON_NULL }), "layers", rectToTable(spr.bounds), nil, true)
 end
 
 handlers.load_reference_image = function(params)
@@ -2821,8 +2872,9 @@ handlers.rename_layer = function(params)
   local spr = app.sprite
   if not spr then error("No active sprite.") end
   local layer = resolveAnyLayer(spr, { layerName = params.oldName })
+  local oldName = layer.name
   executeMcpMutation(function() layer.name = params.newName; app.refresh() end)
-  return finishMutation(params, { oldName = params.oldName, newName = params.newName }, "layers", rectToTable(spr.bounds), nil, true)
+  return finishMutation(params, describeNewLayer(spr, layer, { oldName = oldName, newName = layer.name }), "layers", rectToTable(spr.bounds), nil, true)
 end
 
 handlers.delete_layer = function(params)
@@ -2832,8 +2884,9 @@ handlers.delete_layer = function(params)
   requireUnlocked(spr, layer)
   if layer.isGroup then requireNothingLocked(layer) end
   requireImageLayerWithout(spr, layer)
+  local deleted = layer.name
   executeMcpMutation(function() spr:deleteLayer(layer); app.refresh() end)
-  return finishMutation(params, { deleted = params.name }, "layers", rectToTable(spr.bounds), nil, true)
+  return finishMutation(params, { deleted = deleted }, "layers", rectToTable(spr.bounds), nil, true)
 end
 
 handlers.select_layer = function(params)
@@ -2863,11 +2916,7 @@ end
 handlers.create_group = function(params)
   local spr = app.sprite
   if not spr then error("No active sprite.") end
-  local parentGroup = nil
-  if params.parentGroup then
-    parentGroup = resolveAnyLayer(spr, { layerName = params.parentGroup })
-    if not parentGroup.isGroup then error("parentGroup must name a group layer.") end
-  end
+  local parentGroup = params.parentGroup and findGroup(spr, params.parentGroup) or nil
   local grp = executeMcpMutation(function()
     local created = spr:newGroup()
     if params.name then created.name = params.name end
@@ -2875,56 +2924,18 @@ handlers.create_group = function(params)
     app.refresh()
     return created
   end)
-  return finishMutation(params, { group = grp.name, parentGroup = parentGroup and parentGroup.name or JSON_NULL }, "layers", rectToTable(spr.bounds), nil, true)
+  return finishMutation(params, describeNewLayer(spr, grp, { group = grp.name, parentGroup = parentGroup and parentGroup.name or JSON_NULL }), "layers", rectToTable(spr.bounds), nil, true)
 end
 
 handlers.move_layer = function(params)
   local spr = app.sprite
   if not spr then error("No active sprite.") end
-  if not params.name or type(params.name) ~= "string" then
-    error("Layer name is required.")
-  end
-  if params.targetIndex == nil or type(params.targetIndex) ~= "number" then
-    error("targetIndex is required.")
-  end
-
-  local matchingLayers = {}
-  local function findLayers(container)
-    if not container or not container.layers then return end
-    for _, l in ipairs(container.layers) do
-      if l.name == params.name then
-        table.insert(matchingLayers, l)
-      end
-      if l.isGroup then
-        findLayers(l)
-      end
-    end
-  end
-  findLayers(spr)
-
-  if #matchingLayers == 0 then
-    error("Layer not found: " .. tostring(params.name))
-  elseif #matchingLayers > 1 then
-    error("Ambiguous layer name: multiple layers found with name '" .. tostring(params.name) .. "'")
-  end
-
-  local targetLayer = matchingLayers[1]
-  local parent = targetLayer.parent or spr
-  local siblings = (targetLayer.parent and targetLayer.parent.layers) or spr.layers
-  local count = #siblings
-
-  local fromIndex = (targetLayer.stackIndex or 1) - 1
-  for i, l in ipairs(siblings) do
-    if l == targetLayer then
-      fromIndex = i - 1
-      break
-    end
-  end
-
-  local clampedTarget = math.max(0, math.min(count - 1, math.floor(params.targetIndex)))
+  local targetLayer = findLayer(spr, params.name)
+  local fromIndex = targetLayer.stackIndex
+  local clampedTarget = math.max(1, math.min(#targetLayer.parent.layers, params.targetIndex))
 
   executeMcpMutation(function()
-    targetLayer.stackIndex = clampedTarget + 1
+    targetLayer.stackIndex = clampedTarget
     app.refresh()
   end)
 
@@ -2952,15 +2963,6 @@ local function linkedCelsForCel(spr, cel)
   return linked
 end
 
-local function linkedFramesForCel(spr, layer, cel)
-  local frames = listOf()
-  for _, linked in ipairs(linkedCelsForCel(spr, cel)) do
-    if linked.layer == layer.name then table.insert(frames, linked.frameNumber) end
-  end
-  table.sort(frames)
-  return frames
-end
-
 handlers.get_cel = function(params)
   local spr = app.sprite
   if not spr then error("No active sprite.") end
@@ -2971,7 +2973,6 @@ handlers.get_cel = function(params)
     return { success = true, hasCel = false, layer = layer.name, frameNumber = frame.frameNumber }
   end
   local linkedCels = linkedCelsForCel(spr, cel)
-  local linkedFrames = linkedFramesForCel(spr, layer, cel)
   return {
     success = true,
     hasCel = true,
@@ -2983,7 +2984,7 @@ handlers.get_cel = function(params)
       opacity = cel.opacity or 255,
       zIndex = cel.zIndex or 0,
       isLinked = #linkedCels > 0,
-      linkedFrames = linkedFrames,
+      linkedFrames = alsoChangedFrames(layer, frame) or listOf(),
       linkedCels = linkedCels
     },
   }
@@ -3031,7 +3032,7 @@ handlers.delete_cel = function(params)
     app.transaction("MCP delete cel", function() spr:deleteCel(cel) end)
     app.refresh()
   end)
-  return finishMutation(params, { layer = layer.name, frameNumber = frame.frameNumber }, "cel", bounds, frame.frameNumber, false)
+  return finishMutation(params, wroteTo(spr, layer, frame, {}), "cel", bounds, frame.frameNumber, false)
 end
 
 handlers.set_cel_position = function(params)
@@ -3048,7 +3049,7 @@ handlers.set_cel_position = function(params)
   local newX = hasAbsolute and (params.x or cel.position.x) or (cel.position.x + (params.dx or 0))
   local newY = hasAbsolute and (params.y or cel.position.y) or (cel.position.y + (params.dy or 0))
   if newX == cel.position.x and newY == cel.position.y then
-    return { success = true, changed = false, position = { x = newX, y = newY }, bounds = oldBounds }
+    return wroteTo(spr, layer, frame, { success = true, changed = false, position = { x = newX, y = newY }, bounds = oldBounds })
   end
   executeMcpMutation(function()
     app.transaction("MCP move cel", function() cel.position = Point(newX, newY) end)
@@ -3057,12 +3058,10 @@ handlers.set_cel_position = function(params)
   local newBounds = celBounds(cel)
   local oldRect = Rectangle(oldBounds.x, oldBounds.y, oldBounds.width, oldBounds.height)
   local newRect = Rectangle(newBounds.x, newBounds.y, newBounds.width, newBounds.height)
-  return finishMutation(params, {
+  return finishMutation(params, wroteTo(spr, layer, frame, {
     changed = true,
-    layer = layer.name,
-    frameNumber = frame.frameNumber,
     position = { x = newX, y = newY }
-  }, "cel", rectToTable(oldRect:union(newRect)), frame.frameNumber, false)
+  }), "cel", rectToTable(oldRect:union(newRect)), frame.frameNumber, false)
 end
 
 handlers.set_cel_opacity = function(params)
@@ -3076,13 +3075,13 @@ handlers.set_cel_opacity = function(params)
     error("opacity must be an integer from 0 through 255.")
   end
   if cel.opacity == params.opacity then
-    return { success = true, changed = false, opacity = cel.opacity, bounds = celBounds(cel) }
+    return wroteTo(spr, layer, frame, { success = true, changed = false, opacity = cel.opacity, bounds = celBounds(cel) })
   end
   executeMcpMutation(function()
     app.transaction("MCP set cel opacity", function() cel.opacity = params.opacity end)
     app.refresh()
   end)
-  return finishMutation(params, { changed = true, layer = layer.name, frameNumber = frame.frameNumber, opacity = cel.opacity }, "cel", celBounds(cel), frame.frameNumber, false)
+  return finishMutation(params, wroteTo(spr, layer, frame, { changed = true, opacity = cel.opacity }), "cel", celBounds(cel), frame.frameNumber, false)
 end
 
 handlers.link_cel = function(params)
@@ -3104,6 +3103,7 @@ handlers.link_cel = function(params)
   if not sourceCel then error("Source cel not found.") end
   local existing = targetLayer:cel(targetFrame)
   if existing and params.replaceExisting ~= true then error("Target cel already exists; set replaceExisting: true to replace it.") end
+  local oldLayer, oldFrame = app.layer, app.frame
   local linked = executeMcpMutation(function()
     local created = nil
     app.transaction("MCP link cel", function()
@@ -3123,6 +3123,8 @@ handlers.link_cel = function(params)
       end
       created.opacity = sourceCel.opacity
     end)
+    app.layer = oldLayer
+    app.frame = oldFrame
     app.refresh()
     return created
   end)
@@ -3143,13 +3145,22 @@ handlers.unlink_cel = function(params)
   local cel = layer:cel(frame)
   if not cel then error("Cel not found at target layer and frame.") end
   if #linkedCelsForCel(spr, cel) == 0 then
-    return { success = true, changed = false, linked = false, bounds = celBounds(cel) }
+    return wroteTo(spr, layer, frame, { success = true, changed = false, linked = false, bounds = celBounds(cel) })
   end
+  -- Only the command of the editor keeps everything that the cel has, custom properties included.
+  local oldLayer, oldFrame = app.layer, app.frame
   executeMcpMutation(function()
-    app.transaction("MCP unlink cel", function() cel.image = cel.image:clone() end)
+    app.layer = layer
+    app.frame = frame
+    app.range:clear()
+    app.command.UnlinkCel()
+    app.layer = oldLayer
+    app.frame = oldFrame
     app.refresh()
   end)
-  return finishMutation(params, { changed = true, layer = layer.name, frameNumber = frame.frameNumber, linked = false }, "cel", celBounds(cel), frame.frameNumber, false)
+  cel = layer:cel(frame)
+  if #linkedCelsForCel(spr, cel) > 0 then error("Aseprite did not unlink the cel.") end
+  return finishMutation(params, wroteTo(spr, layer, frame, { changed = true, linked = false }), "cel", celBounds(cel), frame.frameNumber, false)
 end
 
 handlers.copy_cel = function(params)
@@ -3246,13 +3257,14 @@ end
 handlers.list_layer_tree = function(params)
   local spr = app.sprite
   if not spr then error("No active sprite.") end
-  local flatIndex = 0
+  local layerIndex = 0
   local function visit(container)
     local nodes = listOf()
     for _, layer in ipairs(container.layers or {}) do
+      layerIndex = layerIndex + 1
       local node = {
-        index = flatIndex,
-        uuid = tostring(layer.uuid or ""),
+        layerId = layerId(layer),
+        layerIndex = layerIndex,
         name = layer.name,
         stackIndex = layer.stackIndex,
         isVisible = layer.isVisible,
@@ -3264,7 +3276,6 @@ handlers.list_layer_tree = function(params)
         isTilemap = layer.isTilemap,
         isBackground = layer.isBackground
       }
-      flatIndex = flatIndex + 1
       if layer.isGroup then node.children = visit(layer) end
       table.insert(nodes, node)
     end
@@ -3279,8 +3290,7 @@ handlers.move_layer_to_group = function(params)
   local layer = resolveAnyLayer(spr, { layerName = params.name }, "layerName", "layerIndex")
   local parent = spr
   if params.parentGroup then
-    parent = resolveAnyLayer(spr, { layerName = params.parentGroup }, "layerName", "layerIndex")
-    if not parent.isGroup then error("Target parent is not a group.") end
+    parent = findGroup(spr, params.parentGroup)
     local cursor = parent
     while cursor and cursor ~= spr do
       if cursor == layer then error("Cannot move a group into itself or one of its descendants.") end
@@ -3289,7 +3299,7 @@ handlers.move_layer_to_group = function(params)
   end
   local previousParent = layer.parent
   if previousParent == parent and (params.targetIndex == nil or layer.stackIndex == params.targetIndex) then
-    return { success = true, changed = false, name = layer.name, parentGroup = params.parentGroup or JSON_NULL, bounds = rectToTable(spr.bounds) }
+    return { success = true, changed = false, name = layer.name, parentGroup = parent ~= spr and parent.name or JSON_NULL, bounds = rectToTable(spr.bounds) }
   end
   executeMcpMutation(function()
     app.transaction("MCP move layer to group", function()
@@ -3301,17 +3311,17 @@ handlers.move_layer_to_group = function(params)
     end)
     app.refresh()
   end)
-  return finishMutation(params, { changed = true, name = layer.name, parentGroup = params.parentGroup or JSON_NULL, stackIndex = layer.stackIndex }, "layers", rectToTable(spr.bounds), nil, true)
+  return finishMutation(params, { changed = true, name = layer.name, parentGroup = parent ~= spr and parent.name or JSON_NULL, stackIndex = layer.stackIndex }, "layers", rectToTable(spr.bounds), nil, true)
 end
 
 handlers.ungroup_layer = function(params)
   local spr = app.sprite
   if not spr then error("No active sprite.") end
   local group = resolveAnyLayer(spr, { layerName = params.name }, "layerName", "layerIndex")
-  if not group.isGroup then error("Layer is not a group: " .. tostring(params.name)) end
+  if not group.isGroup then error("Layer is not a group: " .. group.name) end
   if #group.layers == 0 then requireImageLayerWithout(spr, group) end
   local parent = group.parent or spr
-  local groupIndex = group.stackIndex
+  local groupIndex, groupName = group.stackIndex, group.name
   local children = listOf()
   for _, child in ipairs(group.layers or {}) do table.insert(children, child) end
   executeMcpMutation(function()
@@ -3326,7 +3336,7 @@ handlers.ungroup_layer = function(params)
   end)
   local names = listOf()
   for _, child in ipairs(children) do table.insert(names, child.name) end
-  return finishMutation(params, { group = params.name, children = names }, "layers", rectToTable(spr.bounds), nil, true)
+  return finishMutation(params, { group = groupName, children = names }, "layers", rectToTable(spr.bounds), nil, true)
 end
 
 handlers.set_layer_blend_mode = function(params)
@@ -3712,10 +3722,7 @@ handlers.create_tilemap_layer = function(params)
   local tileset = resolveTileset(spr, params.tilesetIndex)
   local frame = resolveTargetFrame(spr, params.frameNumber)
   local parentGroup = nil
-  if params.parentGroup then
-    parentGroup = resolveAnyLayer(spr, { layerName = params.parentGroup })
-    if not parentGroup.isGroup then error("parentGroup is not a group.") end
-  end
+  if params.parentGroup then parentGroup = findGroup(spr, params.parentGroup) end
   local oldLayer = app.layer
   local oldFrame = app.frame
   local layer = executeMcpMutation(function()
@@ -3748,7 +3755,7 @@ handlers.create_tilemap_layer = function(params)
     app.refresh()
     return created
   end)
-  return finishMutation(params, { name = layer.name, tilesetIndex = params.tilesetIndex, frameNumber = frame.frameNumber }, "tilemaps", rectToTable(spr.bounds), frame.frameNumber, true)
+  return finishMutation(params, describeNewLayer(spr, layer, { name = layer.name, tilesetIndex = params.tilesetIndex, frameNumber = frame.frameNumber }), "tilemaps", rectToTable(spr.bounds), frame.frameNumber, true)
 end
 
 handlers.get_tilemap = function(params)
@@ -3813,7 +3820,7 @@ handlers.set_tiles = function(params)
       maxX = math.max(maxX, item.x); maxY = math.max(maxY, item.y)
     end
   end
-  if changed == 0 then return { success = true, changed = false, tilesChanged = 0, bounds = { x = 0, y = 0, width = 0, height = 0 } } end
+  if changed == 0 then return wroteTo(spr, layer, frame, { success = true, changed = false, tilesChanged = 0, bounds = { x = 0, y = 0, width = 0, height = 0 } }) end
   executeMcpMutation(function()
     app.transaction("MCP set tiles", function()
       if cel then
@@ -3830,7 +3837,7 @@ handlers.set_tiles = function(params)
     x = celPosition.x + minX * tileWidth, y = celPosition.y + minY * tileHeight,
     width = (maxX - minX + 1) * tileWidth, height = (maxY - minY + 1) * tileHeight
   }
-  return finishMutation(params, { changed = true, tilesChanged = changed, layer = layer.name, frameNumber = frame.frameNumber }, "tilemaps", bounds, frame.frameNumber, false)
+  return finishMutation(params, wroteTo(spr, layer, frame, { changed = true, tilesChanged = changed }), "tilemaps", bounds, frame.frameNumber, false)
 end
 
 -- Frame tools
@@ -3850,7 +3857,7 @@ handlers.inspect_animation = function(params)
       if totalLayers > 512 then error("Animation inspection is limited to 512 layers.") end
       local layerPath = parentPath == "" and layer.name or (parentPath .. "/" .. layer.name)
       local node = {
-        uuid = tostring(layer.uuid or ""),
+        layerId = layerId(layer),
         name = layer.name,
         path = layerPath,
         isVisible = layer.isVisible,
@@ -4826,6 +4833,7 @@ function documents.describe(spr)
     layersCount = spr and #spr.layers or 0,
     framesCount = spr and #spr.frames or 0,
     activeLayer = activeLayerName(spr),
+    activeLayerId = spr == app.sprite and activeLayerId() or "",
     activeFrame = documents.activeFrame()
   }
 end

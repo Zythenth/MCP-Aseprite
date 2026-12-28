@@ -1,4 +1,5 @@
 import type { ImageBuffer } from "../image/png.js";
+import { type KnownLayer } from "./knownLayer.js";
 export declare const LIVE_PAINTING_STAGES: readonly ["sketch", "blocks", "silhouette", "line", "base_colors", "shadows", "details", "polish"];
 export type LivePaintingStageName = (typeof LIVE_PAINTING_STAGES)[number];
 export type LivePaintingSpeed = "slow" | "normal" | "fast";
@@ -11,7 +12,7 @@ export interface LivePaintingSnapshot {
     description?: string;
     comment?: string;
     frameNumber: number;
-    layerName?: string;
+    layer?: KnownLayer;
     revision: number;
     capturedAt: string;
     image: ImageBuffer;

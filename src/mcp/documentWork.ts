@@ -192,6 +192,7 @@ export class DocumentWork {
     work.images.clear();
     work.livePainting.documentReopened();
     work.workflow.documentReopened();
+    work.reviews.documentReopened();
   }
 
   private folderOf(documentId: string): string {
@@ -212,6 +213,11 @@ export class DocumentWork {
       return;
     }
     const folder = this.folderOf(work.documentId);
+    if (work.saved !== null && !fs.existsSync(path.join(folder, "work.json"))) {
+      // Another server took it, as when this one seemed lost while the computer slept.
+      work.saved = null;
+      work.images.clear();
+    }
     const images = new Map<Uint8Array, string>();
     const pending: Array<() => void> = [];
     let bytes = 0;
@@ -246,12 +252,14 @@ export class DocumentWork {
     const { folders, ownersRunning } = this.abandoned();
     for (const folder of folders) {
       try {
-        const { data, images } = read(folder);
+        const content = fs.readFileSync(path.join(folder, "work.json"), "utf8");
+        const data = JSON.parse(content);
         const same = data.documentId === documentId;
         const reopened = path.isAbsolute(filename) && data.filename === filename && !this.state.getOpenDocuments().includes(data.documentId);
         if (data.format !== FORMAT || !(same || reopened)) continue;
         const work = this.create(documentId, filename);
-        for (const part of PARTS) work[part].restore(data[part]);
+        const { parts, images } = read(content, folder);
+        for (const part of PARTS) work[part].restore(parts[part]);
         // Taking it is one step, so that two servers never get the same one.
         fs.renameSync(folder, this.folderOf(documentId));
         work.images = images;
@@ -259,6 +267,7 @@ export class DocumentWork {
         if (!same) {
           work.livePainting.documentReopened();
           work.workflow.documentReopened();
+          work.reviews.documentReopened();
         }
         this.keep(work);
         logger.info(`Went on with the work in progress of '${path.basename(filename)}'.`);
@@ -323,9 +332,9 @@ function ofActive<T extends object>(pick: () => T): T {
   });
 }
 
-function read(folder: string): { data: any; images: Map<Uint8Array, string> } {
+function read(content: string, folder: string): { parts: any; images: Map<Uint8Array, string> } {
   const images = new Map<Uint8Array, string>();
-  const data = JSON.parse(fs.readFileSync(path.join(folder, "work.json"), "utf8"), (_key, item) => {
+  const parts = JSON.parse(content, (_key, item) => {
     if (Array.isArray(item?.$map)) return new Map(item.$map);
     if (typeof item?.$png !== "string") return item;
     if (!/^[0-9a-f]{16}\.png$/.test(item.$png)) throw new Error("it names a file outside its folder");
@@ -334,5 +343,5 @@ function read(folder: string): { data: any; images: Map<Uint8Array, string> } {
     images.set(image.data, item.$png);
     return image;
   });
-  return { data, images };
+  return { parts, images };
 }

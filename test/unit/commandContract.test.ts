@@ -17,7 +17,7 @@ const commands = Object.keys(COMMAND_CONTRACTS);
 
 /** Tools that work on the state of the server or on files, without asking the editor for anything. */
 const WITHOUT_EDITOR = [
-  "add_lint_waiver", "assess_directional_mirroring", "begin_live_painting_stage", "cancel_live_painting", "continue_live_painting",
+  "assess_directional_mirroring", "begin_live_painting_stage", "cancel_live_painting",
   "create_animation_workflow", "delete_lint_waiver", "delete_review_checkpoint", "find_reference_images", "finish_live_painting",
   "generate_palette_ramp", "get_animation_workflow", "get_live_painting_snapshot", "get_live_painting_status", "list_lint_waivers",
   "list_live_painting_snapshots", "list_review_checkpoints", "load_reference_image", "mark_key_pose", "pause_live_painting", "plan_directional_animation",

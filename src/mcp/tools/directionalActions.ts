@@ -60,18 +60,12 @@ const keyPoseSchema = z.object({
   frameNumbers: z.array(z.number().int().positive()).min(2).max(24),
 });
 
-function imageLayerNames(layers: AnimationLayerInspection[]): string[] {
-  const names: string[] = [];
-  const visit = (nodes: AnimationLayerInspection[]) => {
-    for (const layer of nodes) {
-      if (layer.isGroup && layer.children) visit(layer.children);
-      else if (layer.isImage) names.push(layer.name);
-    }
-  };
-  visit(layers);
-  const duplicates = names.filter((name, index) => names.indexOf(name) !== index);
-  if (duplicates.length) throw new Error(`Mirroring requires unique image-layer names; duplicated name '${duplicates[0]}' was found.`);
-  return names;
+/** The names of the image layers by identifier, since two of them may have the same name. */
+function imageLayerNames(layers: AnimationLayerInspection[]): Map<string, string> {
+  return new Map(layers.flatMap((layer) => {
+    if (layer.isGroup) return [...imageLayerNames(layer.children ?? [])];
+    return layer.isImage ? [[layer.layerId, layer.name] as const] : [];
+  }));
 }
 
 function validatePixelGrid(result: unknown, width: number, height: number, layerName: string): PixelGrid {
@@ -310,15 +304,15 @@ export function registerDirectionalActionTools(server: McpServer, dispatcher: Co
           throw new Error(`Key-pose generation is limited to ${MAX_MIRROR_PIXELS_PER_LAYER.toLocaleString()} pixels per image layer.`);
         }
         const layerNames = imageLayerNames(before.layers);
-        if (!layerNames.length) throw new Error("No image layers are available for key-pose generation.");
+        if (layerNames.size === 0) throw new Error("No image layers are available for key-pose generation.");
 
         const sourceGrids = new Map<FacingDirection, Array<Map<string, PixelGrid>>>();
         for (const direction of expectedDirections) {
           const frames = suppliedKeyPoses.get(direction)!;
           const grids = await Promise.all(frames.map(async (frameNumber) => {
-            const pairs = await Promise.all(layerNames.map(async (layerName) => {
-              const result = await dispatcher.send("get_pixel_grid", { frameNumber: frameNumber, layerName, format: "hex" }, 10_000);
-              return [layerName, validatePixelGrid(result, before.width, before.height, layerName)] as const;
+            const pairs = await Promise.all([...layerNames].map(async ([layerId, name]) => {
+              const result = await dispatcher.send("get_pixel_grid", { frameNumber, layerName: layerId, format: "hex" }, 10_000);
+              return [layerId, validatePixelGrid(result, before.width, before.height, name)] as const;
             }));
             return new Map<string, PixelGrid>(pairs);
           }));
@@ -360,16 +354,16 @@ export function registerDirectionalActionTools(server: McpServer, dispatcher: Co
             const progress = exactKeyIndex >= 0 ? 0 : (outputIndex - keyPositions[leftKeyIndex]) / (keyPositions[rightKeyIndex] - keyPositions[leftKeyIndex]);
             let movedClusters = 0;
             let unmatchedClusters = 0;
-            for (const layerName of layerNames) {
+            for (const layerId of layerNames.keys()) {
               const grid = exactKeyIndex >= 0
-                ? grids[exactKeyIndex].get(layerName)!
+                ? grids[exactKeyIndex].get(layerId)!
                 : (() => {
-                    const tween = buildClusterTween(grids[leftKeyIndex].get(layerName)!, grids[rightKeyIndex].get(layerName)!, progress, "ease_in_out");
+                    const tween = buildClusterTween(grids[leftKeyIndex].get(layerId)!, grids[rightKeyIndex].get(layerId)!, progress, "ease_in_out");
                     movedClusters += tween.movedClusters;
                     unmatchedClusters += tween.unmatchedClusters;
                     return tween.grid;
                   })();
-              await dispatcher.send("set_pixels", { frameNumber: frames[outputIndex], layerName, pixels: gridPixels(grid) }, 30_000);
+              await dispatcher.send("set_pixels", { frameNumber: frames[outputIndex], layerName: layerId, pixels: gridPixels(grid) }, 30_000);
             }
             if (exactKeyIndex < 0) {
               generatedInBetweens.push({
@@ -573,12 +567,12 @@ export function registerDirectionalActionTools(server: McpServer, dispatcher: Co
           throw new Error(`Mirroring is limited to ${MAX_MIRROR_PIXELS_PER_LAYER.toLocaleString()} pixels per image layer.`);
         }
         const layerNames = imageLayerNames(before.layers);
-        if (!layerNames.length) throw new Error("No image layers are available to mirror.");
+        if (layerNames.size === 0) throw new Error("No image layers are available to mirror.");
         const sourceFrames = before.frames.filter((frame) => frame.frameNumber >= sourceTag.from && frame.frameNumber <= sourceTag.to);
         const sourcePixels = await Promise.all(sourceFrames.map(async (sourceFrame) => ({
           frameNumber: sourceFrame.frameNumber,
-          layers: await Promise.all(layerNames.map(async (layerName) => {
-            const gridResult = await dispatcher.send<{ width?: unknown; height?: unknown; grid?: unknown }>("get_pixel_grid", { frameNumber: sourceFrame.frameNumber, layerName, format: "hex" }, 10_000);
+          layers: await Promise.all([...layerNames].map(async ([layerId, layerName]) => {
+            const gridResult = await dispatcher.send<{ width?: unknown; height?: unknown; grid?: unknown }>("get_pixel_grid", { frameNumber: sourceFrame.frameNumber, layerName: layerId, format: "hex" }, 10_000);
             if (gridResult.width !== before.width || gridResult.height !== before.height || !Array.isArray(gridResult.grid)) {
               throw new Error(`Aseprite returned an invalid canvas-sized pixel grid for layer '${layerName}'.`);
             }
@@ -589,7 +583,7 @@ export function registerDirectionalActionTools(server: McpServer, dispatcher: Co
                 return { x: before.width - 1 - x, y, color };
               });
             });
-            return { layerName, pixels };
+            return { layerId, pixels };
           })),
         })));
         let insertAfterFrame = sourceTag.to;
@@ -605,7 +599,7 @@ export function registerDirectionalActionTools(server: McpServer, dispatcher: Co
         }
         for (const [index, targetFrame] of targetFrames.entries()) {
           for (const layer of sourcePixels[index].layers) {
-            await dispatcher.send("set_pixels", { frameNumber: targetFrame, layerName: layer.layerName, pixels: layer.pixels }, 30_000);
+            await dispatcher.send("set_pixels", { frameNumber: targetFrame, layerName: layer.layerId, pixels: layer.pixels }, 30_000);
           }
         }
         await dispatcher.send("create_tag", {
@@ -634,7 +628,7 @@ export function registerDirectionalActionTools(server: McpServer, dispatcher: Co
           sourceFrames: sourceFrames.map((frame) => frame.frameNumber),
           sourceTagAfter: { fromFrame: sourceTagAfter.from, toFrame: sourceTagAfter.to },
           targetFrames,
-          mirroredLayers: layerNames,
+          mirroredLayers: [...layerNames.values()],
           mirrorability: decision,
           revision: after.revision ?? state.getRevision(),
         }, null, 2) }] };

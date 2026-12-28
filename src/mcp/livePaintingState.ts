@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
 import type { ImageBuffer } from "../image/png.js";
 
+import { forgetIdentifiers, type KnownLayer } from "./knownLayer.js";
+
 export const LIVE_PAINTING_STAGES = [
   "sketch",
   "blocks",
@@ -32,7 +34,7 @@ export interface LivePaintingSnapshot {
   description?: string;
   comment?: string;
   frameNumber: number;
-  layerName?: string;
+  layer?: KnownLayer;
   revision: number;
   capturedAt: string;
   image: ImageBuffer;
@@ -120,6 +122,7 @@ export class LivePaintingState {
 
   /** The sprite was closed and opened again: what was not saved and its undo history are gone. */
   public documentReopened(): void {
+    forgetIdentifiers(this.snapshots.values());
     if (!this.run || !["active", "paused"].includes(this.run.status)) return;
     this.run.status = "paused";
     this.run.activeStage = null;

@@ -134,7 +134,7 @@ describe("Tier 3: Cross-Feature Interactions", () => {
     expect(sliceData.slice.pivot).toEqual({ x: 2, y: 3 });
 
     // 5. Reorder layers: move Character layer to bottom stack index
-    const moveRes: any = await client.callTool({ name: "move_layer", arguments: { name: "Character", targetIndex: 0 } });
+    const moveRes: any = await client.callTool({ name: "move_layer", arguments: { name: "Character", targetIndex: 1 } });
     expect(moveRes.isError).toBeFalsy();
 
     // 6. Slice remains unchanged and active

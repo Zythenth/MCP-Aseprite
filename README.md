@@ -324,6 +324,9 @@ O conjunto completo contém **139 ferramentas únicas**. Para reduzir o contexto
 
 - Toda ferramenta recusa parâmetros que não conhece e indica o nome mais próximo.
 - Cada conceito tem um nome só: `layerName`, `frameNumber`, `tagName` e `pixels`. Os nomes antigos (`name` ou `layer` para a camada, `frameIndex`, `frame`, `tag` e `points`) ainda são aceitos, com um aviso em `warnings`.
+- Uma camada é escolhida pelo nome ou pelo `layerId`, que toda leitura traz, em qualquer parâmetro de camada ou grupo. O `layerId` vale enquanto o sprite está aberto: o Aseprite dá outros quando o arquivo é reaberto. Duas camadas podem ter o mesmo nome: a criação avisa, e escolher pelo nome repetido é recusado com os identificadores de cada uma.
+- `layerIndex` conta de 1, de baixo para cima, com os grupos, e é o mesmo em toda leitura e em toda escrita. `stackIndex` e `targetIndex` contam de 1 dentro do grupo. Em versões anteriores, `layerIndex` e o `targetIndex` de `move_layer` contavam de 0, e as leituras usavam `index`, `flatIndex` e `uuid`.
+- A resposta de quem pinta ou muda um cel traz `layer` e `frameNumber` e, quando o cel é vinculado, `alsoChangedFrames` com os outros frames que mudaram junto. `unlink_cel` separa um frame antes de pintar.
 - Cores são sempre `#RGB`, `#RGBA`, `#RRGGBB` ou `#RRGGBBAA`.
 - Em sprites indexados e em tons de cinza, uma cor que o sprite não pode guardar vira a mais próxima, e a resposta traz a troca em `approximatedColors`. Um sprite indexado novo começa com o índice 0 transparente e 32 cores.
 

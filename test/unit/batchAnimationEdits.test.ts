@@ -41,7 +41,7 @@ describe("batch_animation_edits Unit & Mock Tests", () => {
         operations: [
           {
             op: "set_pixels",
-            layerIndex: 0,
+            layerIndex: 1,
             frameNumber: 1,
             pixels: [
               { x: 1, y: 1, color: "#FF0000FF" },
@@ -50,13 +50,13 @@ describe("batch_animation_edits Unit & Mock Tests", () => {
           },
           {
             op: "set_pixels",
-            layerIndex: 0,
+            layerIndex: 1,
             frameNumber: 2,
             pixels: [{ x: 5, y: 5, color: "#0000FFFF" }],
           },
           {
             op: "set_cel_opacity",
-            layerIndex: 0,
+            layerIndex: 1,
             frameNumber: 1,
             opacity: 180,
           },
@@ -111,13 +111,13 @@ describe("batch_animation_edits Unit & Mock Tests", () => {
         operations: [
           {
             op: "set_pixels",
-            layerIndex: 0,
+            layerIndex: 1,
             frameNumber: 2,
             pixels: [{ x: 3, y: 3, color: "#112233FF" }],
           },
           {
             op: "set_cel_opacity",
-            layerIndex: 0,
+            layerIndex: 1,
             frameNumber: 1,
             opacity: 120,
           },
@@ -160,7 +160,7 @@ describe("batch_animation_edits Unit & Mock Tests", () => {
           operations: [
             {
               op: "set_pixels",
-              layerIndex: 0,
+              layerIndex: 1,
               frameNumber: 1,
               pixels: [{ x: 2, y: 2, color: "#FFFFFFFF" }],
             },
@@ -171,7 +171,7 @@ describe("batch_animation_edits Unit & Mock Tests", () => {
             },
             {
               op: "set_pixels",
-              layerIndex: 0,
+              layerIndex: 1,
               frameNumber: 1,
               pixels: [{ x: 999, y: 999, color: "#FFFFFFFF" }], // Out of bounds!
             },
@@ -193,7 +193,7 @@ describe("batch_animation_edits Unit & Mock Tests", () => {
       for (const op of disallowed) {
         expect(() => {
           engine.executeCommand("batch_animation_edits", {
-            operations: [{ op, layerIndex: 0, frameNumber: 1 }],
+            operations: [{ op, layerIndex: 1, frameNumber: 1 }],
           });
         }).toThrow(/disallowed or unsupported operation/i);
       }
@@ -205,13 +205,13 @@ describe("batch_animation_edits Unit & Mock Tests", () => {
           operations: [
             {
               op: "set_pixels",
-              layerIndex: 0,
+              layerIndex: 1,
               frameNumber: 1,
               pixels: [{ x: 0, y: 0, color: "#123456FF" }],
             },
             {
               op: "set_cel_position",
-              layerIndex: 0,
+              layerIndex: 1,
               frameNumber: 1,
               x: 5,
               y: 5,
@@ -226,14 +226,14 @@ describe("batch_animation_edits Unit & Mock Tests", () => {
           operations: [
             {
               op: "set_cel_position",
-              layerIndex: 0,
+              layerIndex: 1,
               frameNumber: 1,
               x: 5,
               y: 5,
             },
             {
               op: "set_pixels",
-              layerIndex: 0,
+              layerIndex: 1,
               frameNumber: 1,
               pixels: [{ x: 0, y: 0, color: "#123456FF" }],
             },
@@ -253,13 +253,13 @@ describe("batch_animation_edits Unit & Mock Tests", () => {
         operations: [
           {
             op: "set_pixels",
-            layerIndex: 0,
+            layerIndex: 1,
             frameNumber: 1,
             pixels: [{ x: 0, y: 0, color: "#FF0000FF" }],
           },
           {
             op: "set_pixels",
-            layerIndex: 0,
+            layerIndex: 1,
             frameNumber: 1,
             pixels: [{ x: 0, y: 0, color: "#00000000" }],
           },
@@ -275,13 +275,13 @@ describe("batch_animation_edits Unit & Mock Tests", () => {
           },
           {
             op: "set_cel_opacity",
-            layerIndex: 0,
+            layerIndex: 1,
             frameNumber: 1,
             opacity: 100,
           },
           {
             op: "set_cel_opacity",
-            layerIndex: 0,
+            layerIndex: 1,
             frameNumber: 1,
             opacity: 255,
           },
@@ -304,7 +304,7 @@ describe("batch_animation_edits Unit & Mock Tests", () => {
         operations: [
           {
             op: "set_cel_opacity",
-            layerIndex: 0,
+            layerIndex: 1,
             frameNumber: 1,
             opacity: 128,
           },
@@ -332,7 +332,7 @@ describe("batch_animation_edits Unit & Mock Tests", () => {
         operations: [
           {
             op: "set_pixels",
-            layerIndex: 0,
+            layerIndex: 1,
             frameNumber: 1,
             pixels: [{ x: 1, y: 1, color: "#111111FF" }],
           },
@@ -352,7 +352,7 @@ describe("batch_animation_edits Unit & Mock Tests", () => {
         operations: [
           {
             op: "set_pixels",
-            layerIndex: 0,
+            layerIndex: 1,
             frameNumber: 1,
             pixels: [{ x: 0, y: 0, color: "#FF0000FF" }],
           },
@@ -398,13 +398,13 @@ describe("batch_animation_edits Unit & Mock Tests", () => {
             operations: [
               {
                 op: "set_pixels",
-                layerIndex: 0,
+                layerIndex: 1,
                 frameNumber: 1,
                 pixels: batch1,
               },
               {
                 op: "set_pixels",
-                layerIndex: 0,
+                layerIndex: 1,
                 frameNumber: 1,
                 pixels: batch2,
               },
@@ -419,7 +419,7 @@ describe("batch_animation_edits Unit & Mock Tests", () => {
             operations: [
               {
                 op: "set_pixels",
-                layerIndex: 0,
+                layerIndex: 1,
                 frameNumber: 1,
                 pixels: [{ x: 0, y: 0, color: "not-a-color" }],
               },

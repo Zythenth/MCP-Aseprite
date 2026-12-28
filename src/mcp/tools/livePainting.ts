@@ -1,7 +1,9 @@
 import { z } from "zod";
+import { layerName } from "../parameters.js";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CommandDispatcher } from "../../bridge/dispatcher.js";
 import type { BridgeState } from "../../bridge/state.js";
+import { findLayer, type KnownLayer } from "../knownLayer.js";
 import type { SuspendedWork } from "../documentWork.js";
 import { compareFrames, composeFilmstrip } from "../../image/animation.js";
 import { decodeBridgeCanvas } from "../../image/bridgeCanvas.js";
@@ -37,7 +39,7 @@ async function captureCanvas(dispatcher: CommandDispatcher, state: BridgeState, 
   const result = await dispatcher.send<any>("get_canvas", { frameNumber: frameNumber, layerName }, 10_000);
   return {
     frameNumber: result.frameNumber,
-    layerName,
+    layer: result.layer as KnownLayer | undefined,
     revision: typeof result.revision === "number" ? result.revision : state.getRevision(),
     image: decodeBridgeCanvas(result),
   };
@@ -59,7 +61,7 @@ export function registerLivePaintingTools(
       commentaryMode: z.boolean().optional().default(false).describe("Require a short explanation for every stage"),
       stages: z.array(stageSchema).min(1).max(LIVE_PAINTING_STAGES.length).optional().default([...LIVE_PAINTING_STAGES]),
       frameNumber: z.number().int().positive().optional().describe("Frame captured as the initial visual state"),
-      layerName: z.string().min(1).max(256).optional().describe("Optional isolated layer for the initial visual state"),
+      layerName: layerName().optional(),
     },
     async (params) => {
       try {
@@ -118,7 +120,7 @@ export function registerLivePaintingTools(
     "Captures the current Aseprite canvas as a PNG snapshot after the active stage. The returned image is the visual proof for this stage.",
     {
       frameNumber: z.number().int().positive().optional(),
-      layerName: z.string().min(1).max(256).optional(),
+      layerName: layerName().optional(),
     },
     async (params) => {
       try {
@@ -155,8 +157,9 @@ export function registerLivePaintingTools(
     async () => {
       try {
         const last = livePainting.lastSnapshot();
+        const layer = last?.layer && await findLayer(dispatcher, last.layer);
+        const now = last && await captureCanvas(dispatcher, state, last.frameNumber, layer?.layerId);
         const summary = livePainting.continue();
-        const now = last && await captureCanvas(dispatcher, state, last.frameNumber, last.layerName);
         const matchesLastSnapshot = !last || !now || (now.image.width === last.image.width && now.image.height === last.image.height && compareFrames(last.image, now.image, 0).changedPixels === 0);
         return textResult({
           success: true, livePainting: summary, matchesLastSnapshot,

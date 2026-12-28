@@ -1,6 +1,7 @@
 // src/mcp/tools/layers.ts
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
+import { layerName, layerIndex } from "../parameters.js";
 import { CommandDispatcher } from "../../bridge/dispatcher.js";
 import { bridgeToolError, bridgeToolResult, confirmationError } from "./common.js";
 
@@ -11,7 +12,7 @@ export function registerLayerTools(
   // list_layers
   server.tool(
     "list_layers",
-    "Lists all layers in the active sprite with visibility, opacity, blend mode, and hierarchy position.",
+    "Lists all layers in the active sprite with visibility, opacity and position. Any tool takes a layer by its name or by its layerId, which tells apart layers with the same name.",
     {},
     async () => {
       try {
@@ -29,7 +30,7 @@ export function registerLayerTools(
     "Creates a new image layer in the active sprite.",
     {
       name: z.string().describe("New layer name"),
-      parentGroup: z.string().optional().describe("Optional parent group folder name"),
+      parentGroup: layerName("Parent group").optional(),
       returnPreview: z.boolean().optional().default(false),
     },
     async (params) => {
@@ -47,7 +48,7 @@ export function registerLayerTools(
     "rename_layer",
     "Renames an existing layer.",
     {
-      oldName: z.string().describe("Current layer name"),
+      oldName: layerName("Layer to rename"),
       newName: z.string().describe("New layer name"),
       returnPreview: z.boolean().optional().default(false),
     },
@@ -66,7 +67,7 @@ export function registerLayerTools(
     "delete_layer",
     "Deletes a layer from the active sprite, and everything inside it when it is a group. Refused when it or a layer inside it is locked. Requires confirm: true for safety.",
     {
-      layerName: z.string().describe("Layer name to delete"),
+      layerName: layerName(),
       confirm: z.boolean().describe("Explicit confirmation to delete (must be true)"),
       returnPreview: z.boolean().optional().default(false),
     },
@@ -91,7 +92,7 @@ export function registerLayerTools(
     "select_layer",
     "Sets the active working layer in Aseprite.",
     {
-      layerName: z.string().describe("Layer name to select as active"),
+      layerName: layerName(),
     },
     async ({ layerName, ...params }) => {
       try {
@@ -108,7 +109,7 @@ export function registerLayerTools(
     "set_layer_visibility",
     "Shows or hides a layer.",
     {
-      layerName: z.string().describe("Layer name"),
+      layerName: layerName(),
       visible: z.boolean().describe("true to show, false to hide"),
       returnPreview: z.boolean().optional().default(false),
     },
@@ -127,7 +128,7 @@ export function registerLayerTools(
     "set_layer_opacity",
     "Adjusts opacity for a layer (0 to 255).",
     {
-      layerName: z.string().describe("Layer name"),
+      layerName: layerName(),
       opacity: z.number().int().min(0).max(255).describe("Opacity value (0 = transparent, 255 = fully opaque)"),
       returnPreview: z.boolean().optional().default(false),
     },
@@ -146,8 +147,8 @@ export function registerLayerTools(
     "move_layer",
     "Reorders a layer position in the layer stack.",
     {
-      layerName: z.string().describe("Layer name to move"),
-      targetIndex: z.number().int().min(0).describe("Destination stack index"),
+      layerName: layerName(),
+      targetIndex: z.number().int().min(1).describe("New position inside its group, from 1 at the bottom (stackIndex of list_layers)"),
       returnPreview: z.boolean().optional().default(false),
     },
     async ({ layerName, ...params }) => {
@@ -166,7 +167,7 @@ export function registerLayerTools(
     "Creates a folder layer group for organizing layers.",
     {
       name: z.string().describe("Group folder name"),
-      parentGroup: z.string().optional().describe("Optional parent group folder name"),
+      parentGroup: layerName("Parent group").optional(),
       returnPreview: z.boolean().optional().default(false),
     },
     async (params) => {
@@ -179,15 +180,15 @@ export function registerLayerTools(
     }
   );
 
-  server.tool("list_layer_tree", "Lists the complete recursive layer/group hierarchy with stable UUIDs and local stack indexes.", {}, async () => {
+  server.tool("list_layer_tree", "Lists the complete recursive layer/group hierarchy with the layerId and position of each one.", {}, async () => {
     try { return bridgeToolResult(await dispatcher.send("list_layer_tree", {}, 5000)); }
     catch (error) { return bridgeToolError(error); }
   });
 
   server.tool("move_layer_to_group", "Moves a layer or group to a target group, or to the sprite root when parentGroup is omitted.", {
-    layerName: z.string().min(1).max(128),
-    parentGroup: z.string().min(1).max(128).optional(),
-    targetIndex: z.number().int().positive().optional().describe("1-based index within the new parent"),
+    layerName: layerName(),
+    parentGroup: layerName("Parent group").optional(),
+    targetIndex: z.number().int().positive().optional().describe("Position inside the new group, from 1 at the bottom. Default: the top"),
     returnPreview: z.boolean().optional().default(false),
   }, async ({ layerName, ...params }) => {
     try { return bridgeToolResult(await dispatcher.send("move_layer_to_group", { ...params, name: layerName }, 10000), params.returnPreview); }
@@ -195,7 +196,7 @@ export function registerLayerTools(
   });
 
   server.tool("ungroup_layer", "Dissolves a group while preserving and reparenting all of its children.", {
-    layerName: z.string().min(1).max(128),
+    layerName: layerName(),
     returnPreview: z.boolean().optional().default(false),
   }, async ({ layerName, ...params }) => {
     try { return bridgeToolResult(await dispatcher.send("ungroup_layer", { ...params, name: layerName }, 10000), params.returnPreview); }
@@ -203,8 +204,8 @@ export function registerLayerTools(
   });
 
   server.tool("set_layer_blend_mode", "Sets the blend mode of a non-group image or tilemap layer.", {
-    layerName: z.string().min(1).max(128).optional(),
-    layerIndex: z.number().int().min(0).optional(),
+    layerName: layerName().optional(),
+    layerIndex: layerIndex().optional(),
     blendMode: z.enum([
       "normal", "src", "multiply", "screen", "overlay", "darken", "lighten",
       "color_dodge", "color_burn", "hard_light", "soft_light", "difference", "exclusion",
@@ -217,8 +218,8 @@ export function registerLayerTools(
   });
 
   server.tool("merge_down_layer", "Merges an image layer with the layer directly below it. Requires confirmation.", {
-    layerName: z.string().min(1).max(128).optional(),
-    layerIndex: z.number().int().min(0).optional(),
+    layerName: layerName().optional(),
+    layerIndex: layerIndex().optional(),
     confirm: z.boolean(),
     returnPreview: z.boolean().optional().default(false),
   }, async (params) => {

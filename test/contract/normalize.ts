@@ -1,7 +1,7 @@
 import { PNG } from "pngjs";
 import type { Step } from "./scenarios.js";
 
-const VOLATILE = new Set(["sessionId", "documentId", "openDocuments", "uuid", "healthCheckCount", "bridgeTarget", "remoteMode", "stackIndexId"]);
+const VOLATILE = new Set(["sessionId", "documentId", "openDocuments", "layerId", "activeLayerId", "warnings", "healthCheckCount", "bridgeTarget", "remoteMode", "stackIndexId"]);
 
 /** Turns image payloads into pixels, so that two encodings of the same picture compare equal. */
 function decodeImage(value: string): string {

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { layerName, layerIndex } from "../parameters.js";
 import { buildClusterTween, buildSmearFrame } from "../../image/pixelMotion.js";
 import { bridgeToolError } from "./common.js";
 const MAX_GENERATED_FRAMES = 16;
@@ -57,8 +58,8 @@ async function writeGeneratedGrid(dispatcher, frameNumber, layer, grid) {
 }
 export function registerPixelMotionTools(server, dispatcher, state) {
     const layerSchema = {
-        layerName: z.string().min(1).max(128).optional().describe("Image layer to interpolate; defaults to the active layer"),
-        layerIndex: z.number().int().min(0).optional().describe("Flattened image-layer index; mutually exclusive with layerName"),
+        layerName: layerName().optional(),
+        layerIndex: layerIndex().optional(),
     };
     server.tool("create_pixel_art_tween", "Inserts crisp in-between frames between two key poses on one image layer. It moves same-color connected clusters as whole pixel groups; it never alpha-blends, rescales, or anti-aliases the artwork. Review the generated frames with the animation QA tools before final export.", {
         fromFrame: z.number().int().positive(),

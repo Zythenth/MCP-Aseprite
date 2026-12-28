@@ -24,6 +24,7 @@ export declare enum BridgeErrorCode {
     DOCUMENT_NOT_ACTIVE = "DOCUMENT_NOT_ACTIVE",
     DOCUMENT_CLOSED = "DOCUMENT_CLOSED",
     REVISION_CHANGED = "REVISION_CHANGED",
+    AMBIGUOUS_LAYER = "AMBIGUOUS_LAYER",
     READ_ONLY = "READ_ONLY",
     PATH_NOT_ALLOWED = "PATH_NOT_ALLOWED",
     CONFIRMATION_REQUIRED = "CONFIRMATION_REQUIRED",
@@ -72,6 +73,7 @@ export interface ActiveSpriteMetadata {
     layersCount: number;
     framesCount: number;
     activeLayer: string;
+    activeLayerId?: string;
     activeFrame: number;
 }
 /** Every event tells the whole situation; its name only says what is new. */
@@ -198,6 +200,7 @@ export interface BridgeStatusResult {
     layersCount: number;
     framesCount: number;
     activeLayer: string;
+    activeLayerId?: string;
     activeFrame: number;
     revision: number;
     bridgeProtocolVersion?: string | null;
@@ -241,6 +244,7 @@ export interface BridgeSpriteInfoResult {
     layers: BridgeLayerInfo[];
     frames: BridgeFrameInfo[];
     activeLayer: string;
+    activeLayerId?: string;
     activeFrame: number;
     revision: number;
 }

@@ -145,6 +145,27 @@ describe("the work in progress of each sprite", () => {
     expect(fs.readdirSync(folder)).toEqual([]);
   });
 
+  it("a folder that another server took is written again with every image", () => {
+    const work = new DocumentWork(state, folder);
+    activate(state, "doc-a");
+    checkpoint(work);
+    abandon();
+    checkpoint(work, "two");
+    const own = fs.readdirSync(folder).find((name) => name.includes(`.${process.pid}-`))!;
+    expect(fs.readdirSync(path.join(folder, own)).filter((name) => name.endsWith(".png"))).toHaveLength(2);
+  });
+
+  it("only the images of the work that is taken are read", () => {
+    activate(state, "doc-a");
+    checkpoint(new DocumentWork(state, folder));
+    const [abandoned] = abandon();
+    for (const name of fs.readdirSync(abandoned)) if (name.endsWith(".png")) fs.writeFileSync(path.join(abandoned, name), "damaged");
+    const warned = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    expect(labels(restarted("doc-z", "/art/other.aseprite"))).toEqual([]);
+    expect(warned.mock.calls.flat().join(" ")).not.toContain("cannot be read");
+    warned.mockRestore();
+  });
+
   it("a sprite closed without a file is let go, and so are the oldest closed ones, which come back from the disk", () => {
     const work = new DocumentWork(state, folder);
     activate(state, "doc-new", "Sprite-0001");

@@ -1,7 +1,9 @@
 import { z } from "zod";
+import { layerName } from "../parameters.js";
 import { compareFrames } from "../../image/animation.js";
 import { encodeRgbaToPngBase64 } from "../../image/png.js";
 import { decodeBridgeCanvas } from "../../image/bridgeCanvas.js";
+import { findLayer } from "../knownLayer.js";
 import { bridgeToolError, confirmationError } from "./common.js";
 const lintRule = z.enum(["orphan_pixel", "broken_outline", "banding", "pillow_shading", "symmetry_drift", "tile_seam"]);
 function requireSprite(state) {
@@ -12,7 +14,7 @@ export function registerReviewTools(server, dispatcher, state, reviews) {
     server.tool("create_review_checkpoint", "Captures a visual checkpoint of the active sprite, for later comparison. It does not modify or save the sprite, and stays with it when another sprite is active or the server is restarted.", {
         label: z.string().min(1).max(120),
         frameNumber: z.number().int().positive().optional(),
-        layerName: z.string().optional(),
+        layerName: layerName().optional(),
     }, async (params) => {
         try {
             requireSprite(state);
@@ -24,7 +26,7 @@ export function registerReviewTools(server, dispatcher, state, reviews) {
                 label: params.label,
                 revision: result.revision ?? state.getRevision(),
                 frameNumber: result.frameNumber,
-                layerName: params.layerName,
+                layer: result.layer,
                 image: decodeBridgeCanvas(result),
             });
             const { image, ...metadata } = checkpoint;
@@ -52,9 +54,10 @@ export function registerReviewTools(server, dispatcher, state, reviews) {
             const checkpoint = reviews.getCheckpoint(params.checkpointId);
             if (!checkpoint)
                 throw new Error("Review checkpoint not found in this sprite.");
+            const layer = checkpoint.layer && await findLayer(dispatcher, checkpoint.layer);
             const result = await dispatcher.send("get_canvas", {
                 frameNumber: checkpoint.frameNumber,
-                layerName: checkpoint.layerName,
+                layerName: layer?.layerId,
             }, 10_000);
             const diff = compareFrames(checkpoint.image, decodeBridgeCanvas(result), params.threshold ?? 0);
             const encoded = encodeRgbaToPngBase64(diff.data, diff.width, diff.height);
@@ -65,7 +68,7 @@ export function registerReviewTools(server, dispatcher, state, reviews) {
                             checkpointRevision: checkpoint.revision,
                             currentRevision: result.revision,
                             frameNumber: checkpoint.frameNumber,
-                            layerName: checkpoint.layerName,
+                            layer,
                             changedPixels: diff.changedPixels,
                             changeRatio: diff.changeRatio,
                             bounds: diff.bounds,
@@ -89,13 +92,14 @@ export function registerReviewTools(server, dispatcher, state, reviews) {
         rule: lintRule,
         reason: z.string().min(3).max(500),
         frameNumber: z.number().int().positive().optional(),
-        layerName: z.string().optional(),
+        layerName: layerName().optional(),
         x: z.number().int().min(0).optional(),
         y: z.number().int().min(0).optional(),
     }, async (params) => {
         try {
             requireSprite(state);
-            const waiver = reviews.addWaiver(params);
+            const { layerName: wanted, ...waived } = params;
+            const waiver = reviews.addWaiver({ ...waived, layer: wanted === undefined ? undefined : await findLayer(dispatcher, wanted) });
             return { content: [{ type: "text", text: JSON.stringify(waiver, null, 2) }] };
         }
         catch (error) {

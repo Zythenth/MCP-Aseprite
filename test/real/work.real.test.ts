@@ -119,6 +119,33 @@ describe.skipIf(!hasRealEditor)("work in progress on a sprite", () => {
     expect((await editor.ok("list_review_checkpoints")).checkpoints).toMatchObject([{ label: "first" }]);
   });
 
+  it("what was recorded about a layer still finds it after the file is opened again", async () => {
+    await begin();
+    await editor.ok("cancel_live_painting", { confirm: true });
+    await editor.ok("create_layer", { name: "Ink" });
+    const { layerId } = await editor.ok("create_layer", { name: "Ink" });
+    await editor.ok("start_live_painting", { title: "ink", stages: ["blocks", "details"] });
+    await editor.ok("begin_live_painting_stage", { stage: "blocks", description: "two" });
+    await editor.ok("set_pixel", { x: 3, y: 3, color: RED, layerName: layerId, frameNumber: 1 });
+    await editor.ok("complete_live_painting_stage", { frameNumber: 1, layerName: layerId });
+    const { id } = await editor.ok("create_review_checkpoint", { label: "ink", frameNumber: 1, layerName: layerId });
+    await editor.ok("add_lint_waiver", { rule: "orphan_pixel", reason: "a sparkle", layerName: layerId });
+    const lint = async (): Promise<number> => (await editor.ok("lint_pixel_art", { frameNumber: 1, layerName: (await editor.ok("list_layers")).layers[2].layerId })).suppressedCount;
+    expect(await lint()).toBe(1);
+    await editor.lua("app.sprite:saveAs(app.sprite.filename) return ''");
+    await crash();
+    await newServer();
+    await editor.ok("open_sprite", { filePath: file });
+    expect((await editor.ok("list_layers")).layers[2].layerId, "the editor gives new identifiers").not.toBe(layerId);
+    expect(await editor.ok("compare_review_checkpoint", { checkpointId: id })).toMatchObject({ changedPixels: 0, layer: { name: "Ink", layerIndex: 3 } });
+    expect(await lint()).toBe(1);
+    expect(await editor.ok("continue_live_painting")).toMatchObject({ matchesLastSnapshot: true });
+    await editor.ok("pause_live_painting");
+    await editor.lua("app.sprite:deleteLayer(app.sprite.layers[3]) app.sprite:deleteLayer(app.sprite.layers[2]) return ''");
+    expect((await editor.call("continue_live_painting")).json.error).toContain("'Ink' is not in the sprite");
+    expect((await editor.ok("get_live_painting_status")).livePainting.status, "a failure leaves it as it was").toBe("paused");
+  });
+
   it("what was not saved is told, not hidden", async () => {
     await begin();
     await crash();

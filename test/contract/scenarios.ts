@@ -111,7 +111,7 @@ export const SCENARIOS: Scenario[] = [
       s("rename_layer", { oldName: "Ink", newName: "Lines" }), s("set_layer_visibility", { name: "Lines", visible: false }),
       s("set_layer_opacity", { name: "Lines", opacity: 128 }), s("set_layer_blend_mode", { layerName: "Lines", blendMode: "multiply" }),
       s("set_layer_blend_mode", { layerName: "Lines", blendMode: "multiply" }), s("select_layer", { name: "Hand" }),
-      s("move_layer", { name: "Lines", targetIndex: 0 }), s("move_layer_to_group", { name: "Lines", parentGroup: "Body" }),
+      s("move_layer", { name: "Lines", targetIndex: 1 }), s("move_layer_to_group", { name: "Lines", parentGroup: "Body" }),
       s("move_layer_to_group", { name: "Lines", parentGroup: "Body" }), s("list_layer_tree"), s("inspect_animation"), s("ungroup_layer", { name: "Arms" }), s("list_layers"),
       s("delete_layer", { name: "Hand" }), s("aseprite_status", {}, ["filename"]), s("delete_layer", { name: "missing" }), s("list_layers"),
     ],
@@ -121,6 +121,30 @@ export const SCENARIOS: Scenario[] = [
     steps: [
       canvas(), s("delete_layer", { name: "missing" }), s("delete_layer", { name: "Layer 1" }), s("create_group", { name: "All" }), s("delete_layer", { name: "Layer 1" }),
       s("move_layer_to_group", { name: "Layer 1", parentGroup: "All" }), s("delete_layer", { name: "All" }), s("create_layer", { name: "Free" }), s("delete_layer", { name: "All" }), s("list_layers"),
+    ],
+  },
+  {
+    name: "indexes and repeated names",
+    steps: [
+      canvas(), s("create_group", { name: "Body" }), s("create_layer", { name: "Ink", parentGroup: "Body" }), s("create_layer", { name: "Top" }), s("list_layers"), s("get_sprite_info"),
+      ...[1, 3, 4].map((layerIndex) => s("set_pixel", { x: layerIndex, y: 0, color: RED, layerIndex })),
+      ...[0, 2, 5].map((layerIndex) => s("set_pixel", { x: layerIndex, y: 0, color: RED, layerIndex })),
+      s("move_layer", { name: "Top", targetIndex: 1 }), s("move_layer", { name: "Top", targetIndex: 9 }), s("move_layer", { name: "Top", targetIndex: 0 }),
+      s("create_layer", { name: "Ink" }), s("set_pixel", { x: 0, y: 1, color: RED, layerName: "Ink" }), s("set_pixel", { x: 0, y: 1, color: RED }), s("rename_layer", { oldName: "Top", newName: "Body" }),
+      s("create_layer", { name: "New", parentGroup: "Body" }), s("create_layer", { name: "New", parentGroup: "Ink" }), s("delete_layer", { name: "Ink" }), s("list_layer_tree"),
+    ],
+  },
+  {
+    name: "linked cels",
+    steps: [
+      canvas(), s("create_frame"), s("create_frame"), s("set_pixel", { x: 1, y: 1, color: RED, frameNumber: 1 }),
+      s("link_cel", { sourceFrame: 1, targetFrame: 2, replaceExisting: true }), s("get_cel", { frameNumber: 2 }),
+      s("set_pixel", { x: 2, y: 1, color: RED, frameNumber: 2 }), s("set_pixel", { x: 2, y: 1, color: RED, frameNumber: 2 }), s("set_cel_position", { frameNumber: 1, dx: 1 }),
+      s("set_cel_opacity", { frameNumber: 1, opacity: 90 }), s("get_cel", { frameNumber: 2 }),
+      s("batch_animation_edits", { operations: [{ op: "set_pixels", frameNumber: 1, pixels: [{ x: 5, y: 5, color: RED }] }, { op: "set_frame_duration", frameNumber: 3, durationMs: 50 }] }),
+      s("batch_animation_edits", { operations: [{ op: "set_cel_position", frameNumber: 1, x: 0, y: 0 }] }), s("get_cel", { frameNumber: 2 }),
+      s("batch_animation_edits", { operations: [1, 2].map((frameNumber) => ({ op: "set_pixels", frameNumber, pixels: [{ x: 6, y: frameNumber, color: RED }] })) }),
+      s("unlink_cel", { frameNumber: 2 }), s("set_pixel", { x: 7, y: 1, color: RED, frameNumber: 2 }), s("inspect_animation"),
     ],
   },
   {
@@ -238,6 +262,5 @@ export const SCENARIOS: Scenario[] = [
 
 /** Commands with a reason not to run in the shared scenarios. */
 export const OUTSIDE_SCENARIOS: Record<string, string> = {
-  link_cel: "depends on the timeline window, which the simulated editor does not have; test/real/layers.real.test.ts covers it",
   show_human_approval: "waits for a person; only the simulated editor covers it so far",
 };

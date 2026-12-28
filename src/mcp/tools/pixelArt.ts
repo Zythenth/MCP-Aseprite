@@ -14,7 +14,7 @@ import {
 } from "../../image/pixelArt.js";
 import { bridgeToolError, bridgeToolResult } from "./common.js";
 import { ReviewState } from "../reviewState.js";
-import { hexColor } from "../parameters.js";
+import { hexColor, layerName, layerIndex } from "../parameters.js";
 
 async function fetchCanvas(
   dispatcher: CommandDispatcher,
@@ -24,7 +24,7 @@ async function fetchCanvas(
     frameNumber: params.frameNumber,
     layerName: params.layerName,
   }, 10_000);
-  return { image: decodeBridgeCanvas(result), revision: result.revision, frameNumber: result.frameNumber };
+  return { image: decodeBridgeCanvas(result), revision: result.revision, frameNumber: result.frameNumber, layer: result.layer };
 }
 
 export function registerPixelArtTools(
@@ -37,7 +37,7 @@ export function registerPixelArtTools(
     "Runs deterministic pixel-art checks for orphan pixels, one-pixel gaps, banding, possible pillow shading, symmetry drift, and tile seams. Heuristic findings include confidence and are never applied automatically.",
     {
       frameNumber: z.number().int().positive().optional(),
-      layerName: z.string().optional(),
+      layerName: layerName().optional(),
       maxFindings: z.number().int().min(1).max(1000).optional().default(200),
     },
     async (params) => {
@@ -47,7 +47,7 @@ export function registerPixelArtTools(
         const waiverResult = reviews
           ? reviews.applyWaivers(report.findings, {
               frameNumber: canvas.frameNumber,
-              layerName: params.layerName,
+              layer: canvas.layer,
             })
           : { findings: report.findings, suppressed: [] };
         const visibleSummary: Record<string, number> = {};
@@ -80,7 +80,7 @@ export function registerPixelArtTools(
     "Analyzes colors actually used in a rendered frame, including frequency, inferred harmony, and perceptually near-duplicate colors using CIEDE2000.",
     {
       frameNumber: z.number().int().positive().optional(),
-      layerName: z.string().optional(),
+      layerName: layerName().optional(),
       nearDuplicateThreshold: z.number().min(0.1).max(20).optional().default(3),
     },
     async (params) => {
@@ -181,8 +181,8 @@ export function registerPixelArtTools(
       colorB: hexColor(),
       amount: z.number().min(0).max(1).optional().default(0.5).describe("Approximate share of colorB"),
       matrixSize: z.union([z.literal(2), z.literal(4), z.literal(8)]).optional().default(4),
-      layerName: z.string().optional(),
-      layerIndex: z.number().int().min(0).optional(),
+      layerName: layerName().optional(),
+      layerIndex: layerIndex().optional(),
       frameNumber: z.number().int().positive().optional(),
       returnPreview: z.boolean().optional().default(true),
     },

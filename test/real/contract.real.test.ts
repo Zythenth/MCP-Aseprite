@@ -22,6 +22,7 @@ describe.skipIf(!hasRealEditor)("command contract: simulated editor against the 
     const state = new BridgeState();
     peer = new SharedBridgeClient(dispatcher, state, { host: "127.0.0.1", port: editor.port, token: editor.token, access: editor.access });
     await peer.connect();
+    await editor.lua("app.command.Timeline{open=true} return ''"); // The editor only links cels with it open.
   });
   afterAll(async () => {
     await peer?.close();

@@ -1,5 +1,6 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
+import { layerName, layerIndex } from "../parameters.js";
 import type { CommandDispatcher } from "../../bridge/dispatcher.js";
 import type { BridgeState } from "../../bridge/state.js";
 import { buildClusterTween, buildSmearFrame, type PixelGrid } from "../../image/pixelMotion.js";
@@ -83,8 +84,8 @@ async function writeGeneratedGrid(
 
 export function registerPixelMotionTools(server: McpServer, dispatcher: CommandDispatcher, state: BridgeState): void {
   const layerSchema = {
-    layerName: z.string().min(1).max(128).optional().describe("Image layer to interpolate; defaults to the active layer"),
-    layerIndex: z.number().int().min(0).optional().describe("Flattened image-layer index; mutually exclusive with layerName"),
+    layerName: layerName().optional(),
+    layerIndex: layerIndex().optional(),
   };
 
   server.tool(

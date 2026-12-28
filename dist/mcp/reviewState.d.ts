@@ -1,12 +1,13 @@
 import type { ImageBuffer } from "../image/png.js";
 import type { PixelArtFinding } from "../image/pixelArt.js";
+import { type KnownLayer } from "./knownLayer.js";
 export interface ReviewCheckpoint {
     id: string;
     label: string;
     createdAt: string;
     revision: number;
     frameNumber: number;
-    layerName?: string;
+    layer?: KnownLayer;
     image: ImageBuffer;
 }
 export interface LintWaiver {
@@ -15,7 +16,7 @@ export interface LintWaiver {
     reason: string;
     createdAt: string;
     frameNumber?: number;
-    layerName?: string;
+    layer?: KnownLayer;
     x?: number;
     y?: number;
 }
@@ -25,6 +26,8 @@ export declare class ReviewState {
     isEmpty(): boolean;
     snapshot(): unknown;
     restore(data: any): void;
+    /** The sprite was closed and opened again. */
+    documentReopened(): void;
     addCheckpoint(checkpoint: Omit<ReviewCheckpoint, "id" | "createdAt">): ReviewCheckpoint;
     getCheckpoint(id: string): ReviewCheckpoint | undefined;
     listCheckpoints(): Array<Omit<ReviewCheckpoint, "image"> & {
@@ -37,7 +40,7 @@ export declare class ReviewState {
     deleteWaiver(id: string): boolean;
     applyWaivers(findings: PixelArtFinding[], context: {
         frameNumber?: number;
-        layerName?: string;
+        layer?: KnownLayer;
     }): {
         findings: PixelArtFinding[];
         suppressed: Array<{

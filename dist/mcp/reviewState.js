@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 const MAX_CHECKPOINTS = 32;
 const MAX_CHECKPOINT_BYTES = 64 * 1024 * 1024;
 const MAX_WAIVERS = 1000;
+import { forgetIdentifiers, isSameLayer } from "./knownLayer.js";
 export class ReviewState {
     checkpoints = new Map();
     waivers = new Map();
@@ -16,6 +17,10 @@ export class ReviewState {
             throw new Error("the review checkpoints are damaged");
         this.checkpoints = data.checkpoints;
         this.waivers = data.waivers;
+    }
+    /** The sprite was closed and opened again. */
+    documentReopened() {
+        forgetIdentifiers([...this.checkpoints.values(), ...this.waivers.values()]);
     }
     addCheckpoint(checkpoint) {
         if (this.checkpoints.size >= MAX_CHECKPOINTS) {
@@ -64,7 +69,7 @@ export class ReviewState {
         for (const finding of findings) {
             const waiver = waivers.find((candidate) => candidate.rule === finding.rule
                 && (candidate.frameNumber === undefined || candidate.frameNumber === context.frameNumber)
-                && (candidate.layerName === undefined || candidate.layerName === context.layerName)
+                && (candidate.layer === undefined || isSameLayer(candidate.layer, context.layer))
                 && (candidate.x === undefined || candidate.x === finding.x)
                 && (candidate.y === undefined || candidate.y === finding.y));
             if (waiver)

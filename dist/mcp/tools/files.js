@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { createHash } from "node:crypto";
 import { z } from "zod";
+import { layerName } from "../parameters.js";
 import { validateOpenPath, validateSaveAsPath, validateExportPngPath, getAllowedRoots, resolveProjectRoot, validateDirectoryPath, validateReferencePath, isPathWithinRoots, ALLOWED_SAVE_EXTENSIONS, ALLOWED_PROJECT_EXTENSIONS, ALLOWED_REFERENCE_EXTENSIONS, } from "../../security/fileAccess.js";
 import { decodePngBase64Sync, decodePngBufferSync } from "../../image/png.js";
 import { analyzeImagePalette } from "../../image/pixelArt.js";
@@ -352,7 +353,7 @@ export function registerFileTools(server, dispatcher, stateTracker, workflowStat
         fromFrame: z.number().int().positive().optional(),
         toFrame: z.number().int().positive().optional(),
         tagName: z.string().optional().describe("Animation tag to export; mutually exclusive with fromFrame/toFrame"),
-        layerNames: z.array(z.string()).min(1).max(64).optional().describe("Optional non-group layers to composite"),
+        layerNames: z.array(layerName()).min(1).max(64).optional().describe("Optional non-group layers to composite"),
         layout: z.enum(["horizontal", "vertical", "grid"]).optional().default("horizontal"),
         columns: z.number().int().min(1).max(64).optional().describe("Grid columns; required only to override automatic grid layout"),
         spacing: z.number().int().min(0).max(64).optional().default(0).describe("Transparent pixels between frames"),

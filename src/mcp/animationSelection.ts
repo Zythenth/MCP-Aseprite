@@ -23,7 +23,7 @@ export interface AnimationCelSummary {
 }
 
 export interface AnimationLayerInspection {
-  uuid?: string;
+  layerId: string;
   name: string;
   path: string;
   isVisible: boolean;

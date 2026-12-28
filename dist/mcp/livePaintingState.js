@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { forgetIdentifiers } from "./knownLayer.js";
 export const LIVE_PAINTING_STAGES = [
     "sketch",
     "blocks",
@@ -48,6 +49,7 @@ export class LivePaintingState {
     }
     /** The sprite was closed and opened again: what was not saved and its undo history are gone. */
     documentReopened() {
+        forgetIdentifiers(this.snapshots.values());
         if (!this.run || !["active", "paused"].includes(this.run.status))
             return;
         this.run.status = "paused";

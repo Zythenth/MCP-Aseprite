@@ -302,7 +302,7 @@ describe("Aseprite Tools & Mock Engine Execution", () => {
 
       // Write to Foreground by layerIndex
       const resIndex = engine.executeCommand("set_pixel", {
-        layerIndex: 1,
+        layerIndex: 2,
         x: 5,
         y: 5,
         color: "#445566FF",
@@ -316,7 +316,7 @@ describe("Aseprite Tools & Mock Engine Execution", () => {
       expect(fgGrid.grid[5][5]).toBe("#445566FF");
 
       // Verify active layer (Background, index 0) cel does NOT have them
-      const bgGrid = engine.executeCommand("get_pixel_grid", { layerIndex: 0, format: "hex" });
+      const bgGrid = engine.executeCommand("get_pixel_grid", { layerIndex: 1, format: "hex" });
       expect(bgGrid.grid[4][4]).toBe("#00000000");
       expect(bgGrid.grid[5][5]).toBe("#00000000");
     });
@@ -346,7 +346,7 @@ describe("Aseprite Tools & Mock Engine Execution", () => {
       // Layer 0 is "Layer 1", Layer 1 is "ExtraLayer"
       expect(() => {
         engine.executeCommand("set_pixel", {
-          layerIndex: 0,
+          layerIndex: 1,
           layerName: "ExtraLayer",
           x: 0,
           y: 0,
@@ -519,7 +519,7 @@ describe("Aseprite Tools & Mock Engine Execution", () => {
       // 3. Missing parentGroup throws before mutation
       expect(() => {
         engine.executeCommand("create_layer", { name: "Villain", parentGroup: "NonExistent" });
-      }).toThrow(/Parent group 'NonExistent' not found/);
+      }).toThrow(/Layer 'NonExistent' not found/);
       expect(engine.layers.length).toBe(countAfterSuccess);
 
       // 4. Non-group layer as parent throws before mutation
@@ -535,7 +535,7 @@ describe("Aseprite Tools & Mock Engine Execution", () => {
 
       expect(() => {
         engine.executeCommand("create_layer", { name: "Item", parentGroup: "AmbiguousGroup" });
-      }).toThrow(/Ambiguous parentGroup 'AmbiguousGroup'/);
+      }).toThrow(/Ambiguous layer name 'AmbiguousGroup'/);
       expect(engine.layers.length).toBe(countBeforeAmbiguous);
     });
 

@@ -1,10 +1,12 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
+import { layerName } from "../parameters.js";
 import { CommandDispatcher } from "../../bridge/dispatcher.js";
 import { BridgeState } from "../../bridge/state.js";
 import { compareFrames } from "../../image/animation.js";
 import { encodeRgbaToPngBase64 } from "../../image/png.js";
 import { decodeBridgeCanvas } from "../../image/bridgeCanvas.js";
+import { findLayer } from "../knownLayer.js";
 import { ReviewState } from "../reviewState.js";
 import { bridgeToolError, confirmationError } from "./common.js";
 
@@ -26,7 +28,7 @@ export function registerReviewTools(
     {
       label: z.string().min(1).max(120),
       frameNumber: z.number().int().positive().optional(),
-      layerName: z.string().optional(),
+      layerName: layerName().optional(),
     },
     async (params) => {
       try {
@@ -39,7 +41,7 @@ export function registerReviewTools(
           label: params.label,
           revision: result.revision ?? state.getRevision(),
           frameNumber: result.frameNumber,
-          layerName: params.layerName,
+          layer: result.layer,
           image: decodeBridgeCanvas(result),
         });
         const { image, ...metadata } = checkpoint;
@@ -76,9 +78,10 @@ export function registerReviewTools(
         requireSprite(state);
         const checkpoint = reviews.getCheckpoint(params.checkpointId);
         if (!checkpoint) throw new Error("Review checkpoint not found in this sprite.");
+        const layer = checkpoint.layer && await findLayer(dispatcher, checkpoint.layer);
         const result = await dispatcher.send<any>("get_canvas", {
           frameNumber: checkpoint.frameNumber,
-          layerName: checkpoint.layerName,
+          layerName: layer?.layerId,
         }, 10_000);
         const diff = compareFrames(checkpoint.image, decodeBridgeCanvas(result), params.threshold ?? 0);
         const encoded = encodeRgbaToPngBase64(diff.data, diff.width, diff.height);
@@ -89,7 +92,7 @@ export function registerReviewTools(
             checkpointRevision: checkpoint.revision,
             currentRevision: result.revision,
             frameNumber: checkpoint.frameNumber,
-            layerName: checkpoint.layerName,
+            layer,
             changedPixels: diff.changedPixels,
             changeRatio: diff.changeRatio,
             bounds: diff.bounds,
@@ -121,14 +124,15 @@ export function registerReviewTools(
       rule: lintRule,
       reason: z.string().min(3).max(500),
       frameNumber: z.number().int().positive().optional(),
-      layerName: z.string().optional(),
+      layerName: layerName().optional(),
       x: z.number().int().min(0).optional(),
       y: z.number().int().min(0).optional(),
     },
     async (params) => {
       try {
         requireSprite(state);
-        const waiver = reviews.addWaiver(params);
+        const { layerName: wanted, ...waived } = params;
+        const waiver = reviews.addWaiver({ ...waived, layer: wanted === undefined ? undefined : await findLayer(dispatcher, wanted) });
         return { content: [{ type: "text" as const, text: JSON.stringify(waiver, null, 2) }] };
       } catch (error) {
         return bridgeToolError(error);
