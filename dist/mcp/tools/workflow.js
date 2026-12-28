@@ -359,7 +359,7 @@ export function registerWorkflowTools(server, dispatcher, stateTracker, workflow
         revision: z.number().int().positive().describe("Current sprite revision (must match current Bridge revision)"),
         selection: boundsSchema().optional().describe("Optional focal bounding box"),
         categories: z
-            .record(selfReviewCategoryItemSchema)
+            .record(z.string(), selfReviewCategoryItemSchema)
             .describe(`Any of: ${ANIMATION_WORKFLOW_22_CATEGORIES.join(", ")}`),
         reviewerId: z.string().min(1).max(64).describe("Identifier of the author conducting self-review"),
         findings: z.array(findingInputSchema).max(MAX_FINDINGS).optional().describe("Optional structured findings to log"),

@@ -2,9 +2,8 @@
 // `npm audit` alone cannot ignore a single advisory.
 import { execSync } from "node:child_process";
 
-const EVALUATED = {
-  "GHSA-mrhx-c7xc-m3w5": "zod 3: memory while validating oversized collections. Only the MCP client that started this server sends arguments to it. The fix needs zod 4.",
-};
+/** Advisories that do not reach the user, each with the reason: { "GHSA-...": "package: why" }. */
+const EVALUATED = {};
 
 let output;
 try {

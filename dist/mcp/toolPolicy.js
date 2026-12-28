@@ -97,7 +97,7 @@ export function createPolicyToolRegistrar(server, { readOnly, offers = () => tru
         const guarded = changesWork && !["control", "document", "file", "context"].includes(toolClass(name)) && !isAboutNoSprite(name) ? work.livePainting : undefined;
         // The SDK gets the schema to publish it, and leaves the arguments to the check below.
         const published = schema.strict();
-        Object.defineProperty(published, "safeParseAsync", { value: async (input) => ({ success: true, data: input }) });
+        published._zod.run = (input) => input;
         const answer = async (input, extra) => {
             const { args: checked, warnings, problems } = await check(input);
             if (problems.length > 0)

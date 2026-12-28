@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { z } from "zod";
+import { issueText, plainIssues } from "../schemaIssues.js";
 export const LIBRARY_FORMAT = 1;
 export const LIBRARY_CONFIG_NAME = "library.json";
 export const DEFAULT_REJECTION_REASONS = [
@@ -19,9 +20,9 @@ const folderSchema = z.string().min(1).max(300).superRefine((value, context) => 
         const fields = [...part.matchAll(/\{([^{}]*)\}/g)].map((match) => match[1]);
         const unknown = fields.find((field) => !TEMPLATE_FIELDS.includes(field));
         if (unknown !== undefined)
-            context.addIssue({ code: z.ZodIssueCode.custom, message: `Unknown field {${unknown}}. Known fields: ${TEMPLATE_FIELDS.join(", ")}.` });
+            context.addIssue({ code: "custom", message: `Unknown field {${unknown}}. Known fields: ${TEMPLATE_FIELDS.join(", ")}.` });
         else if (!nameSchema.safeParse(part.replace(/\{[^{}]*\}/g, "x")).success) {
-            context.addIssue({ code: z.ZodIssueCode.custom, message: `'${part}' is not a valid folder name. Use '/' between folders and no '..'.` });
+            context.addIssue({ code: "custom", message: `'${part}' is not a valid folder name. Use '/' between folders and no '..'.` });
         }
     }
 });
@@ -40,13 +41,13 @@ export const libraryConfigSchema = z.object({
         index: z.string().regex(/^(?:[A-Za-z0-9][A-Za-z0-9_-]{0,79}\/)*[A-Za-z0-9][A-Za-z0-9_-]{0,79}\.json$/, "Use a relative path that ends in .json.").default("library-index.json"),
         items: folderSchema.default("items/{faction}/{type}/{entity}/{assetId}")
             .refine((value) => value.split("/").at(-1).includes("{assetId}"), "The last folder must contain {assetId}, so that every item has its own."),
-    }).strict().default({}),
+    }).strict().prefault({}),
     /** When a list is given, other values are refused. */
     vocabulary: z.object({
         faction: z.array(nameSchema).max(200).optional(),
         type: z.array(nameSchema).max(200).default(["unit", "structure", "effect", "other"]),
         category: z.array(nameSchema).max(200).optional(),
-    }).strict().default({}),
+    }).strict().prefault({}),
     /** Name of the animation that holds the reference pose of an entity. */
     basePose: nameSchema.default("base"),
     /** Items that a person chose as examples to follow. */
@@ -60,7 +61,7 @@ export const libraryConfigSchema = z.object({
             new RegExp(value);
         }
         catch {
-            context.addIssue({ code: z.ZodIssueCode.custom, message: "This is not a valid regular expression." });
+            context.addIssue({ code: "custom", message: "This is not a valid regular expression." });
         }
     }),
     rejectionReasons: z.array(nameSchema).min(1).max(40).default([...DEFAULT_REJECTION_REASONS]),
@@ -70,7 +71,7 @@ export const libraryConfigSchema = z.object({
     const clash = fixed.find((folder, index) => fixed.some((other, position) => position !== index && `${other}/`.startsWith(`${folder}/`))
         || itemsRoot.startsWith(`${folder}/`));
     if (clash)
-        context.addIssue({ code: z.ZodIssueCode.custom, path: ["paths"], message: `'${clash}' is inside or equal to another folder of the library.` });
+        context.addIssue({ code: "custom", path: ["paths"], message: `'${clash}' is inside or equal to another folder of the library.` });
 });
 export class LibraryError extends Error {
     code;
@@ -81,7 +82,7 @@ export class LibraryError extends Error {
     }
 }
 export function describeIssues(error) {
-    return error.issues.slice(0, 5).map((issue) => `${issue.path.join(".") || "file"}: ${issue.message}`).join("; ");
+    return plainIssues(error.issues).slice(0, 5).map((issue) => `${issue.path.join(".") || "file"}: ${issueText(issue)}`).join("; ");
 }
 /** The library folder comes only from the environment, so no tool call can point it somewhere else. */
 export function resolveLibraryRoot(raw = process.env.ASEPRITE_LIBRARY_ROOT) {

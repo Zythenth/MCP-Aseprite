@@ -67,7 +67,7 @@ export class LibraryStorage {
   public read(...parts: string[]): Buffer { return fs.readFileSync(this.resolve(...parts)); }
 
   /** A card that is missing gives null. One that is cut, edited wrongly or too large is an error with its reason. */
-  public readCard<T>(schema: z.ZodType<T, z.ZodTypeDef, unknown>, ...parts: string[]): T | null {
+  public readCard<T>(schema: z.ZodType<T>, ...parts: string[]): T | null {
     const file = this.resolve(...parts);
     const stat = fs.lstatSync(file, { throwIfNoEntry: false });
     if (!stat) return null;

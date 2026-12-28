@@ -72,7 +72,7 @@ export const candidateCardSchema = z.object({
     markers: markersSchema.optional(),
     consulted: z.array(consultedSchema).max(64),
     /** Measured by the server. */
-    measured: z.record(z.unknown()),
+    measured: z.record(z.string(), z.unknown()),
     /** Written by the agent. It is an opinion and never changes the state of the version. */
     agentOpinion: z.object({ author: z.literal("agent"), text: z.string().max(4000) }).strict().nullable(),
     createdAt: dateSchema,
@@ -95,16 +95,16 @@ export const decisionCardSchema = z.object({
     signature: z.string().max(1000).nullable(),
 }).strict().superRefine((card, context) => {
     if (card.decision !== "approved" && !card.reason)
-        context.addIssue({ code: z.ZodIssueCode.custom, path: ["reason"], message: "A refusal needs a category and a text." });
+        context.addIssue({ code: "custom", path: ["reason"], message: "A refusal needs a category and a text." });
 });
 export const MEASURES = ["canvasWidth", "canvasHeight", "figureWidth", "figureHeight", "colors", "frames"];
 export const limitSchema = z.object({
     measure: z.enum(MEASURES), min: z.number().int().min(0).optional(), max: z.number().int().min(0).optional(),
 }).strict().superRefine(({ min, max }, context) => {
     if (min === undefined && max === undefined)
-        context.addIssue({ code: z.ZodIssueCode.custom, message: "A limit needs min, max or both." });
+        context.addIssue({ code: "custom", message: "A limit needs min, max or both." });
     else if (min !== undefined && max !== undefined && min > max)
-        context.addIssue({ code: z.ZodIssueCode.custom, message: "min is larger than max." });
+        context.addIssue({ code: "custom", message: "min is larger than max." });
 });
 /** A rule or a preference that somebody proposed. It says nothing about being accepted: that is in the answer of a person. */
 export const standardCardSchema = z.object({

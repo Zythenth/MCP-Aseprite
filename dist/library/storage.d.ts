@@ -16,7 +16,7 @@ export declare class LibraryStorage {
     isFile(...parts: string[]): boolean;
     read(...parts: string[]): Buffer;
     /** A card that is missing gives null. One that is cut, edited wrongly or too large is an error with its reason. */
-    readCard<T>(schema: z.ZodType<T, z.ZodTypeDef, unknown>, ...parts: string[]): T | null;
+    readCard<T>(schema: z.ZodType<T>, ...parts: string[]): T | null;
     /**
      * Creates a folder with all its files at once. The files are written beside it, read back and compared;
      * only then the folder takes its final name. Returns false when that name is already taken.

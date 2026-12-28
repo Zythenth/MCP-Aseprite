@@ -11,201 +11,56 @@ export declare const atlasSchema: z.ZodObject<{
     format: z.ZodLiteral<"aseprite-mcp-atlas">;
     formatVersion: z.ZodLiteral<2>;
     id: z.ZodString;
-    delivery: z.ZodEnum<["draft", "final"]>;
+    delivery: z.ZodEnum<{
+        draft: "draft";
+        final: "final";
+    }>;
     humanApproval: z.ZodOptional<z.ZodObject<{
         approvalId: z.ZodString;
         decision: z.ZodLiteral<"approved">;
         decidedAt: z.ZodString;
         contentHash: z.ZodString;
-    }, "strict", z.ZodTypeAny, {
-        decision: "approved";
-        approvalId: string;
-        contentHash: string;
-        decidedAt: string;
-    }, {
-        decision: "approved";
-        approvalId: string;
-        contentHash: string;
-        decidedAt: string;
-    }>>;
+    }, z.core.$strict>>;
     image: z.ZodObject<{
         file: z.ZodString;
         width: z.ZodNumber;
         height: z.ZodNumber;
         pixels: z.ZodString;
-    }, "strict", z.ZodTypeAny, {
-        file: string;
-        width: number;
-        height: number;
-        pixels: string;
-    }, {
-        file: string;
-        width: number;
-        height: number;
-        pixels: string;
-    }>;
+    }, z.core.$strict>;
     scale: z.ZodNumber;
-    anchors: z.ZodArray<z.ZodString, "many">;
+    anchors: z.ZodArray<z.ZodString>;
     frames: z.ZodArray<z.ZodObject<{
         x: z.ZodNumber;
         y: z.ZodNumber;
         width: z.ZodNumber;
         height: z.ZodNumber;
         durationMs: z.ZodNumber;
-        /** One entry for each name in `anchors`, and null where that point is not in the art. It is relative to the frame. */
         anchors: z.ZodRecord<z.ZodString, z.ZodNullable<z.ZodObject<{
             x: z.ZodNumber;
             y: z.ZodNumber;
-        }, "strict", z.ZodTypeAny, {
-            x: number;
-            y: number;
-        }, {
-            x: number;
-            y: number;
-        }>>>;
+        }, z.core.$strict>>>;
         events: z.ZodArray<z.ZodObject<{
             name: z.ZodString;
             payload: z.ZodOptional<z.ZodString>;
-        }, "strict", z.ZodTypeAny, {
-            name: string;
-            payload?: string | undefined;
-        }, {
-            name: string;
-            payload?: string | undefined;
-        }>, "many">;
-    }, "strict", z.ZodTypeAny, {
-        width: number;
-        height: number;
-        x: number;
-        y: number;
-        durationMs: number;
-        events: {
-            name: string;
-            payload?: string | undefined;
-        }[];
-        anchors: Record<string, {
-            x: number;
-            y: number;
-        } | null>;
-    }, {
-        width: number;
-        height: number;
-        x: number;
-        y: number;
-        durationMs: number;
-        events: {
-            name: string;
-            payload?: string | undefined;
-        }[];
-        anchors: Record<string, {
-            x: number;
-            y: number;
-        } | null>;
-    }>, "many">;
+        }, z.core.$strict>>;
+    }, z.core.$strict>>;
     animations: z.ZodArray<z.ZodObject<{
         name: z.ZodString;
-        /** The name without the direction. */
         action: z.ZodString;
-        direction: z.ZodNullable<z.ZodEnum<["N", "NE", "E", "SE", "S", "SW", "W", "NW"]>>;
+        direction: z.ZodNullable<z.ZodEnum<{
+            N: "N";
+            NE: "NE";
+            E: "E";
+            SE: "SE";
+            S: "S";
+            SW: "SW";
+            W: "W";
+            NW: "NW";
+        }>>;
         loop: z.ZodBoolean;
-        /** Positions in `frames`, from 0, in the order to play them. The same one may appear more than once. */
-        frames: z.ZodArray<z.ZodNumber, "many">;
-    }, "strict", z.ZodTypeAny, {
-        frames: number[];
-        name: string;
-        direction: "N" | "NE" | "E" | "SE" | "S" | "SW" | "W" | "NW" | null;
-        action: string;
-        loop: boolean;
-    }, {
-        frames: number[];
-        name: string;
-        direction: "N" | "NE" | "E" | "SE" | "S" | "SW" | "W" | "NW" | null;
-        action: string;
-        loop: boolean;
-    }>, "many">;
-}, "strict", z.ZodTypeAny, {
-    id: string;
-    frames: {
-        width: number;
-        height: number;
-        x: number;
-        y: number;
-        durationMs: number;
-        events: {
-            name: string;
-            payload?: string | undefined;
-        }[];
-        anchors: Record<string, {
-            x: number;
-            y: number;
-        } | null>;
-    }[];
-    format: "aseprite-mcp-atlas";
-    scale: number;
-    image: {
-        file: string;
-        width: number;
-        height: number;
-        pixels: string;
-    };
-    anchors: string[];
-    formatVersion: 2;
-    delivery: "draft" | "final";
-    animations: {
-        frames: number[];
-        name: string;
-        direction: "N" | "NE" | "E" | "SE" | "S" | "SW" | "W" | "NW" | null;
-        action: string;
-        loop: boolean;
-    }[];
-    humanApproval?: {
-        decision: "approved";
-        approvalId: string;
-        contentHash: string;
-        decidedAt: string;
-    } | undefined;
-}, {
-    id: string;
-    frames: {
-        width: number;
-        height: number;
-        x: number;
-        y: number;
-        durationMs: number;
-        events: {
-            name: string;
-            payload?: string | undefined;
-        }[];
-        anchors: Record<string, {
-            x: number;
-            y: number;
-        } | null>;
-    }[];
-    format: "aseprite-mcp-atlas";
-    scale: number;
-    image: {
-        file: string;
-        width: number;
-        height: number;
-        pixels: string;
-    };
-    anchors: string[];
-    formatVersion: 2;
-    delivery: "draft" | "final";
-    animations: {
-        frames: number[];
-        name: string;
-        direction: "N" | "NE" | "E" | "SE" | "S" | "SW" | "W" | "NW" | null;
-        action: string;
-        loop: boolean;
-    }[];
-    humanApproval?: {
-        decision: "approved";
-        approvalId: string;
-        contentHash: string;
-        decidedAt: string;
-    } | undefined;
-}>;
+        frames: z.ZodArray<z.ZodNumber>;
+    }, z.core.$strict>>;
+}, z.core.$strict>;
 export type Atlas = z.infer<typeof atlasSchema>;
 export declare function splitDirection(name: string): Pick<Atlas["animations"][number], "action" | "direction">;
 export declare function hashImage(image: ImageBuffer): string;

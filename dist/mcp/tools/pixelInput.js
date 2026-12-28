@@ -6,7 +6,7 @@ const SYNTAX = "row:columns, with spaces between rows. \"3:4-9,12 5-7:4\" is col
 /** The places of one color, or of what is erased. */
 export const rowsText = () => z.string().min(3).max(MAX_TEXT).describe(`Shorter way to list pixels: ${SYNTAX}`);
 /** The places of each color, as get_pixel_grid and inspect_sprite give them. */
-export const rowsByColor = () => z.record(z.string().max(MAX_TEXT)).describe(`Shorter way to list pixels, as inspect_sprite answers: {"#2F8F83": "3:4-9,12 5-7:4"}. For each color, ${SYNTAX}. #00000000 erases`);
+export const rowsByColor = () => z.record(z.string(), z.string().max(MAX_TEXT)).describe(`Shorter way to list pixels, as inspect_sprite answers: {"#2F8F83": "3:4-9,12 5-7:4"}. For each color, ${SYNTAX}. #00000000 erases`);
 function onlyOne(pixels, rows) {
     if ((pixels === undefined) === (rows === undefined))
         throw new Error("Give the pixels in one way: in 'pixels' or in 'rows'.");

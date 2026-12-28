@@ -28,13 +28,26 @@ const BRIEF_TEXT: Readonly<Record<string, string>> = {
 /** A tool where leaving the frame out does not mean the active one. */
 const OTHER_DEFAULT = /Default: (?!(?:the )?active)/;
 
+/** What the library adds to every whole number, to every record and beside a format, and says nothing new. */
+function saysNothing(key: string, value: any, schema: any): boolean {
+  return key === "$schema" || (key === "default" && value === false) || (key === "pattern" && schema.format !== undefined)
+    || ((key === "maximum" || key === "minimum") && Math.abs(value) === Number.MAX_SAFE_INTEGER)
+    || (key === "propertyNames" && value?.type === "string" && Object.keys(value).length === 1);
+}
+
 function compact(schema: any, brief: boolean, inside = false): any {
   if (Array.isArray(schema)) return schema.map((item) => compact(item, brief, inside));
   if (!schema || typeof schema !== "object") return schema;
   const output: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(schema)) {
-    if (key === "$schema" || (key === "default" && value === false)) continue;
+    if (saysNothing(key, value, schema)) continue;
     if (brief && (LIMITS.has(key) || (key === "minimum" && (value === 0 || value === 1)) || (key === "additionalProperties" && value === false && inside))) continue;
+    // Not every client knows 'oneOf', and a list of values says more in one line.
+    if (key === "oneOf") { output.anyOf = compact(value, brief, true); continue; }
+    if (key === "anyOf" && (value as any[]).every((item) => item.const !== undefined && item.type === (value as any[])[0].type)) {
+      Object.assign(output, { type: (value as any[])[0].type, enum: (value as any[]).map((item) => item.const) });
+      continue;
+    }
     if (key !== "properties") { output[key] = compact(value, brief, true); continue; }
     output[key] = Object.fromEntries(Object.entries<any>(value as object).filter(([name]) => !brief || !(OTHER_WAYS.test(name) || FINE_TUNING.has(name))).map(([name, field]) => {
       const { description, ...rest } = compact(field, brief, true);

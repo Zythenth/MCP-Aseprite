@@ -11,130 +11,42 @@ export declare const requestSchema: z.ZodObject<{
     document: z.ZodObject<{
         documentId: z.ZodString;
         filename: z.ZodString;
-    }, "strip", z.ZodTypeAny, {
-        documentId: string;
-        filename: string;
-    }, {
-        documentId: string;
-        filename: string;
-    }>;
+    }, z.core.$strip>;
     title: z.ZodString;
     summary: z.ZodString;
     width: z.ZodNumber;
     height: z.ZodNumber;
-    /** The frames that were shown, by their number in the sprite. */
     frames: z.ZodArray<z.ZodObject<{
         frameNumber: z.ZodNumber;
         durationMs: z.ZodNumber;
         pixels: z.ZodString;
-    }, "strip", z.ZodTypeAny, {
-        frameNumber: number;
-        pixels: string;
-        durationMs: number;
-    }, {
-        frameNumber: number;
-        pixels: string;
-        durationMs: number;
-    }>, "many">;
-    /** What was playing in the window, in order of playback. */
+    }, z.core.$strip>>;
     animations: z.ZodArray<z.ZodObject<{
         name: z.ZodString;
-        frameNumbers: z.ZodArray<z.ZodNumber, "many">;
-    }, "strip", z.ZodTypeAny, {
-        name: string;
-        frameNumbers: number[];
-    }, {
-        name: string;
-        frameNumbers: number[];
-    }>, "many">;
-    /** Open points of the work that were on the screen. Approving accepts them, for this art only. */
+        frameNumbers: z.ZodArray<z.ZodNumber>;
+    }, z.core.$strip>>;
     points: z.ZodArray<z.ZodObject<{
-        from: z.ZodEnum<["program", "agent"]>;
+        from: z.ZodEnum<{
+            agent: "agent";
+            program: "program";
+        }>;
         text: z.ZodString;
-    }, "strip", z.ZodTypeAny, {
-        text: string;
-        from: "agent" | "program";
-    }, {
-        text: string;
-        from: "agent" | "program";
-    }>, "many">;
+    }, z.core.$strip>>;
     contentHash: z.ZodString;
-}, "strip", z.ZodTypeAny, {
-    document: {
-        documentId: string;
-        filename: string;
-    };
-    frames: {
-        frameNumber: number;
-        pixels: string;
-        durationMs: number;
-    }[];
-    width: number;
-    height: number;
-    format: 1;
-    points: {
-        text: string;
-        from: "agent" | "program";
-    }[];
-    approvalId: string;
-    contentHash: string;
-    title: string;
-    summary: string;
-    animations: {
-        name: string;
-        frameNumbers: number[];
-    }[];
-    requestedAt: string;
-}, {
-    document: {
-        documentId: string;
-        filename: string;
-    };
-    frames: {
-        frameNumber: number;
-        pixels: string;
-        durationMs: number;
-    }[];
-    width: number;
-    height: number;
-    format: 1;
-    points: {
-        text: string;
-        from: "agent" | "program";
-    }[];
-    approvalId: string;
-    contentHash: string;
-    title: string;
-    summary: string;
-    animations: {
-        name: string;
-        frameNumbers: number[];
-    }[];
-    requestedAt: string;
-}>;
+}, z.core.$strip>;
 export type ApprovalRequest = z.infer<typeof requestSchema>;
 export declare const answerSchema: z.ZodObject<{
     format: z.ZodLiteral<1>;
     approvalId: z.ZodString;
     contentHash: z.ZodString;
-    decision: z.ZodEnum<["approved", "changes_requested", "rejected"]>;
+    decision: z.ZodEnum<{
+        approved: "approved";
+        rejected: "rejected";
+        changes_requested: "changes_requested";
+    }>;
     feedback: z.ZodString;
     decidedAt: z.ZodString;
-}, "strip", z.ZodTypeAny, {
-    format: 1;
-    decision: "approved" | "rejected" | "changes_requested";
-    approvalId: string;
-    contentHash: string;
-    feedback: string;
-    decidedAt: string;
-}, {
-    format: 1;
-    decision: "approved" | "rejected" | "changes_requested";
-    approvalId: string;
-    contentHash: string;
-    feedback: string;
-    decidedAt: string;
-}>;
+}, z.core.$strip>;
 export type ApprovalAnswer = z.infer<typeof answerSchema>;
 export interface ArtToShow {
     width: number;

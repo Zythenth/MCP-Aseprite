@@ -22,6 +22,12 @@ const BRIEF_TEXT = {
 };
 /** A tool where leaving the frame out does not mean the active one. */
 const OTHER_DEFAULT = /Default: (?!(?:the )?active)/;
+/** What the library adds to every whole number, to every record and beside a format, and says nothing new. */
+function saysNothing(key, value, schema) {
+    return key === "$schema" || (key === "default" && value === false) || (key === "pattern" && schema.format !== undefined)
+        || ((key === "maximum" || key === "minimum") && Math.abs(value) === Number.MAX_SAFE_INTEGER)
+        || (key === "propertyNames" && value?.type === "string" && Object.keys(value).length === 1);
+}
 function compact(schema, brief, inside = false) {
     if (Array.isArray(schema))
         return schema.map((item) => compact(item, brief, inside));
@@ -29,10 +35,19 @@ function compact(schema, brief, inside = false) {
         return schema;
     const output = {};
     for (const [key, value] of Object.entries(schema)) {
-        if (key === "$schema" || (key === "default" && value === false))
+        if (saysNothing(key, value, schema))
             continue;
         if (brief && (LIMITS.has(key) || (key === "minimum" && (value === 0 || value === 1)) || (key === "additionalProperties" && value === false && inside)))
             continue;
+        // Not every client knows 'oneOf', and a list of values says more in one line.
+        if (key === "oneOf") {
+            output.anyOf = compact(value, brief, true);
+            continue;
+        }
+        if (key === "anyOf" && value.every((item) => item.const !== undefined && item.type === value[0].type)) {
+            Object.assign(output, { type: value[0].type, enum: value.map((item) => item.const) });
+            continue;
+        }
         if (key !== "properties") {
             output[key] = compact(value, brief, true);
             continue;

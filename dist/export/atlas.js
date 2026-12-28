@@ -22,7 +22,7 @@ export const atlasSchema = z.object({
         x: whole, y: whole, width: size, height: size,
         durationMs: size,
         /** One entry for each name in `anchors`, and null where that point is not in the art. It is relative to the frame. */
-        anchors: z.record(point.nullable()),
+        anchors: z.record(z.string(), point.nullable()),
         events: z.array(z.object({ name: z.string().min(1), payload: z.string().optional() }).strict()),
     }).strict()).min(1),
     animations: z.array(z.object({
@@ -67,9 +67,10 @@ export function writeAtlas({ frames, animations, ...head }) {
 export function atlasProblems(value, image) {
     const parsed = atlasSchema.safeParse(value);
     if (!parsed.success) {
-        return parsed.error.issues.map(({ path: where, message, code, ...issue }) => {
-            const place = where.reduce((text, part) => typeof part === "number" ? `${text}[${part}]` : text ? `${text}.${part}` : part, "") || "the file";
-            return code === "invalid_type" && issue.received === "undefined" ? `${place} is missing.` : `${place}: ${message}`;
+        return parsed.error.issues.map(({ path: where, message }) => {
+            const place = where.reduce((text, part) => typeof part === "number" ? `${text}[${part}]` : text ? `${text}.${String(part)}` : String(part), "") || "the file";
+            const missing = where.length > 0 && where.reduce((level, part) => level?.[part], value) === undefined;
+            return missing ? `${place} is missing.` : `${place}: ${message}`;
         });
     }
     const atlas = parsed.data, problems = [];
