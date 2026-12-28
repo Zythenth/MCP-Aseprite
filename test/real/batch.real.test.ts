@@ -63,7 +63,7 @@ describe.skipIf(!hasRealEditor)("exporting many files", () => {
 
   it("50 files leave the memory of the editor as it was", async () => {
     await sources(50);
-    const memory = (): number => Number(/VmRSS:\s+(\d+)/.exec(fs.readFileSync(`/proc/${editor.aseprite.pid}/status`, "utf8"))![1]) / 1024;
+    const memory = (): number => editor.memoryOf(editor.aseprite);
     await batch({ scales: [1] });
     const after: number[] = [];
     for (let round = 0; round < 3; round++) {

@@ -1,6 +1,7 @@
 /**
- * Starts a real Aseprite under Xvfb with the real Lua bridge, the real daemon and
- * the real MCP server over stdio. Nothing here is simulated.
+ * Starts a real Aseprite with the real Lua bridge, the real daemon and the real MCP server
+ * over stdio. Nothing here is simulated. On Linux it runs under Xvfb, where the tests can also
+ * send mouse and keyboard events and read the screen. On Windows and macOS it opens on the desktop.
  */
 import { spawn, execFileSync, type ChildProcess } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -16,7 +17,9 @@ import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const REPO = path.resolve(HERE, "../../..");
 export const ASEPRITE_BIN = process.env.ASEPRITE_BIN ?? "";
-export const hasRealEditor = ASEPRITE_BIN !== "" && fs.existsSync(ASEPRITE_BIN) && process.platform === "linux";
+export const hasRealEditor = ASEPRITE_BIN !== "" && fs.existsSync(ASEPRITE_BIN);
+/** Whether the tests can use the mouse and the keyboard, and see the screen. */
+export const hasScreen = process.platform === "linux";
 
 export const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
@@ -111,14 +114,19 @@ export class RealEditor {
   private readonly dumpSource = fs.readFileSync(path.join(HERE, "dump.lua"), "utf8");
 
   private constructor(private readonly options: EditorOptions) {
-    this.home = fs.mkdtempSync(path.join(os.tmpdir(), "ase-real-home-"));
-    this.workspace = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "ase-real-work-")));
+    this.home = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "ase-real-home-")));
+    this.workspace = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "ase-real-work-")));
     this.probeDir = path.join(this.home, "probe");
     this.framebuffer = path.join(this.home, "fb");
   }
 
+  /** Where the editor of this test keeps its preferences and extensions. */
+  private get config(): string {
+    return path.join(this.home, ".config/aseprite");
+  }
+
   public static async start(options: EditorOptions = {}): Promise<RealEditor> {
-    if (!hasRealEditor) throw new Error("ASEPRITE_BIN must point to a real Aseprite executable on Linux.");
+    if (!hasRealEditor) throw new Error("ASEPRITE_BIN must point to a real Aseprite executable.");
     const editor = new RealEditor(options);
     try {
       await editor.boot();
@@ -130,7 +138,7 @@ export class RealEditor {
   }
 
   private installExtensions(): void {
-    const config = path.join(this.home, ".config/aseprite");
+    const { config } = this;
     const bridge = path.join(config, "extensions", this.options.extensionFolder ?? "bridge");
     const probe = path.join(config, "extensions/probe");
     for (const directory of [bridge, probe, this.probeDir, this.framebuffer]) fs.mkdirSync(directory, { recursive: true });
@@ -144,10 +152,11 @@ export class RealEditor {
     fs.copyFileSync(path.join(HERE, "probe/package.json"), path.join(probe, "package.json"));
     fs.writeFileSync(
       path.join(probe, "probe.lua"),
-      fs.readFileSync(path.join(HERE, "probe/probe.lua"), "utf8").replace("@PROBE_DIR@", this.probeDir)
+      fs.readFileSync(path.join(HERE, "probe/probe.lua"), "utf8").replace("@PROBE_DIR@", this.probeDir.replaceAll("\\", "/"))
     );
     // The editor stores script permissions under the SHA-1 of the script path.
-    const trusted = [`${bridge}/${script}`, `${bridge}/./${script}`, `${probe}/probe.lua`, `${probe}/./probe.lua`, "internal"];
+    const trusted = [[bridge, script], [probe, "probe.lua"]].flatMap(([folder, file]) => ["/", "/./", ...(path.sep === "\\" ? ["\\", "\\.\\", "\\./"] : [])].map((between) => `${folder}${between}${file}`));
+    trusted.push("internal");
     fs.writeFileSync(
       path.join(config, "aseprite.ini"),
       `[script_access]\n${trusted.map((entry) => `${sha1(entry)} = 31`).join("\n")}\n[updater]\nis_active = 0\n[general]\nshow_home = 0\n`
@@ -174,7 +183,7 @@ export class RealEditor {
 
   private async boot(): Promise<void> {
     this.installExtensions();
-    const display = await this.startDisplay();
+    const display = hasScreen ? await this.startDisplay() : "";
     this.port = this.options.port ?? await freePort();
     const inherited = Object.fromEntries(
       Object.entries(process.env).filter(([name, value]) => value !== undefined && !/^(ASEPRITE_|https?_proxy$)/i.test(name))
@@ -182,11 +191,16 @@ export class RealEditor {
     this.env = {
       ...inherited,
       HOME: this.home,
+      USERPROFILE: this.home,
       XDG_CONFIG_HOME: path.join(this.home, ".config"),
-      DISPLAY: display,
+      ASEPRITE_USER_FOLDER: this.config,
+      ...(display ? { DISPLAY: display } : {}),
       ASEPRITE_PORT: String(this.port),
       ASEPRITE_ALLOWED_PATHS: this.workspace,
       ASEPRITE_PROJECT_ROOT: this.workspace,
+      // Painting in steps has its own tests. The other ones prepare their sprites at once.
+      ASEPRITE_PAINTING_STEPS: "off",
+      ASEPRITE_TOOLSETS: "all",
       ...this.options.env,
     };
     if (this.options.withDaemon !== false) await this.startDaemon();
@@ -286,7 +300,14 @@ export class RealEditor {
     const output = path.join(this.probeDir, "out.txt");
     fs.rmSync(output, { force: true });
     fs.writeFileSync(path.join(this.probeDir, "cmd.tmp"), `-- ${++this.probeCount}\n${code}`);
-    fs.renameSync(path.join(this.probeDir, "cmd.tmp"), path.join(this.probeDir, "cmd.lua"));
+    // Windows does not replace or remove a file that the editor is reading at this moment.
+    const patiently = async (action: () => void): Promise<void> => {
+      for (let attempt = 1; ; attempt++) {
+        try { return action(); } catch (error) { if (attempt === 50) throw error; }
+        await sleep(5);
+      }
+    };
+    await patiently(() => fs.renameSync(path.join(this.probeDir, "cmd.tmp"), path.join(this.probeDir, "cmd.lua")));
     const deadline = Date.now() + timeoutMs;
     while (!fs.existsSync(output)) {
       if (!this.isAlive) throw new Error("Aseprite is no longer running");
@@ -294,7 +315,7 @@ export class RealEditor {
       await sleep(5);
     }
     // Another editor, started later, would do it again.
-    fs.rmSync(path.join(this.probeDir, "cmd.lua"), { force: true });
+    await patiently(() => fs.rmSync(path.join(this.probeDir, "cmd.lua"), { force: true }));
     const text = fs.readFileSync(output, "utf8");
     const split = text.indexOf("\n");
     if (text.slice(0, split) !== "OK") throw new Error(`Probe error: ${text.slice(split + 1)}`);
@@ -316,17 +337,17 @@ export class RealEditor {
   public readFile(file: string): SpriteDump {
     const script = path.join(this.home, "read-file.lua");
     if (!fs.existsSync(script)) {
-      fs.writeFileSync(script, `${this.dumpSource}\nlocal s=app.open(app.params["f"])\nif not s then print("CANNOT_OPEN") return end\nprint(describeSprite(s))`);
+      fs.writeFileSync(script, `${this.dumpSource}\nlocal s=app.open(app.params["f"])\nif not s then print("CANNOT_OPEN") return end\nlocal o=io.open(app.params["o"],"wb") o:write(describeSprite(s)) o:close()`);
     }
     const reader = path.join(this.home, "reader");
     fs.mkdirSync(reader, { recursive: true });
-    const output = execFileSync(ASEPRITE_BIN, ["-b", "--script-param", `f=${file}`, "--script", script], {
-      env: { ...process.env, HOME: reader, XDG_CONFIG_HOME: reader },
+    const answer = path.join(reader, `answer-${++this.probeCount}.json`);
+    const output = execFileSync(ASEPRITE_BIN, ["-b", "--script-param", `f=${file}`, "--script-param", `o=${answer}`, "--script", script], {
+      env: { ...process.env, HOME: reader, USERPROFILE: reader, XDG_CONFIG_HOME: reader, ASEPRITE_USER_FOLDER: path.join(reader, "aseprite") },
       encoding: "utf8",
-      maxBuffer: 256 * 1024 * 1024,
-    }).trim();
-    if (!output.startsWith("{")) throw new Error(`File cannot be read back: ${output.slice(0, 200)}`);
-    return JSON.parse(output);
+    });
+    if (!fs.existsSync(answer)) throw new Error(`File cannot be read back: ${output.slice(0, 200)}`);
+    try { return JSON.parse(fs.readFileSync(answer, "utf8")); } finally { fs.rmSync(answer, { force: true }); }
   }
 
   /** Writes a copy of the live sprite and reads that copy in another process. */
@@ -368,9 +389,11 @@ export class RealEditor {
   }
 
   /** Resident memory of a process in megabytes. */
-  public memoryOf(child: ChildProcess): number {
-    const status = fs.readFileSync(`/proc/${child.pid}/status`, "utf8");
-    return Number(/VmRSS:\s+(\d+)/.exec(status)?.[1] ?? 0) / 1024;
+  public memoryOf({ pid }: { pid?: number }): number {
+    if (process.platform === "win32") {
+      return Number(execFileSync("powershell", ["-NoProfile", "-Command", `(Get-Process -Id ${pid}).WorkingSet64`], { encoding: "utf8" })) / 1024 / 1024;
+    }
+    return Number(execFileSync("ps", ["-o", "rss=", "-p", String(pid)], { encoding: "utf8" })) / 1024;
   }
 
   public async stop(): Promise<void> {
@@ -379,9 +402,14 @@ export class RealEditor {
       if (child && child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
     }
     // The daemon that the packaged extension starts is nobody's child, and runs from this folder.
-    try { execFileSync("pkill", ["-KILL", "-f", `${this.home}/`]); } catch { /* there is none */ }
+    if (this.options.packaged) {
+      try {
+        if (process.platform !== "win32") execFileSync("pkill", ["-KILL", "-f", `${this.home}/`]);
+        else execFileSync("powershell", ["-NoProfile", "-Command", `Get-CimInstance Win32_Process -Filter "Name='node.exe'" | Where-Object { $_.CommandLine -like '*${path.basename(this.home)}*' } | ForEach-Object { Stop-Process -Force -Id $_.ProcessId }`]);
+      } catch { /* there is none */ }
+    }
     await sleep(50);
     // They may still be writing.
-    for (const directory of [this.home, this.workspace]) fs.rmSync(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+    for (const directory of [this.home, this.workspace]) fs.rmSync(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   }
 }

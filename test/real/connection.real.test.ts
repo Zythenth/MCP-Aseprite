@@ -199,7 +199,8 @@ describe.skipIf(!hasRealEditor)("connection of the real editor", () => {
     } finally { fs.rmSync(other, { force: true }); }
   });
 
-  it("the packaged extension starts its daemon from a folder with accents, spaces, parentheses and quotes", async () => {
+  // On Windows the extension says that it cannot, and the unit tests check that.
+  it.skipIf(process.platform === "win32")("the packaged extension starts its daemon from a folder with accents, spaces, parentheses and quotes", async () => {
     editor = await RealEditor.start({ packaged: true, extensionFolder: "Ação do João (x86) $HOME `id` & 'teste'", withDaemon: false, withServer: false, env: { ASEPRITE_MCP_DAEMON_IDLE_MS: "8000" } });
     await expect.poll(() => editor!.lua("return _G.__ASEPRITE_MCP_BRIDGE.statusText"), { timeout: 20_000 }).toMatch(/^Connected/);
   });

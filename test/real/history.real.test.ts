@@ -8,7 +8,7 @@ import { SharedBridgeClient } from "../../src/bridge/sharedClient.js";
 import { BridgeState } from "../../src/bridge/state.js";
 import { withDirectory } from "../contract/normalize.js";
 import { SCENARIOS } from "../contract/scenarios.js";
-import { celPixels, hasRealEditor, RealEditor, sleep } from "./harness/editor.js";
+import { celPixels, hasRealEditor, hasScreen, RealEditor, sleep } from "./harness/editor.js";
 
 describe.skipIf(!hasRealEditor)("undo history of the real editor", () => {
   let editor: RealEditor;
@@ -105,7 +105,7 @@ describe.skipIf(!hasRealEditor)("undo history of the real editor", () => {
     await again(7);
   });
 
-  it("the new frame of duplicate_frame is the copy, not the one that was there", async () => {
+  it.runIf(hasScreen)("the new frame of duplicate_frame is the copy, not the one that was there", async () => {
     await editor.ok("new_sprite", { width: 8, height: 8 });
     await editor.ok("set_pixel", { x: 1, y: 1, color: RED });
     await editor.ok("create_frame");
@@ -148,7 +148,7 @@ describe.skipIf(!hasRealEditor)("undo history of the real editor", () => {
     expect(await pixels(), "it may take its own undo back").toEqual(both);
   });
 
-  it("waits for the stroke of the user, and never joins it", async () => {
+  it.runIf(hasScreen)("waits for the stroke of the user, and never joins it", async () => {
     await editor.ok("new_sprite", { width: 32, height: 32 });
     await editor.ok("set_pixel", { x: 31, y: 0, color: RED });
     await editor.ok("undo");
@@ -174,12 +174,13 @@ describe.skipIf(!hasRealEditor)("undo history of the real editor", () => {
     expect((await editor.sprite()).data ?? "").toBe("");
   });
 
-  it("leaves alone the pixels that the user is moving", async () => {
+  it.runIf(hasScreen)("leaves alone the pixels that the user is moving", async () => {
     await editor.ok("new_sprite", { width: 32, height: 32 });
     await editor.ok("draw_rectangle", { x: 4, y: 4, width: 20, height: 20, color: RED, filled: true });
     await editor.lua(`app.activeTool="rectangular_marquee" app.command.FitScreen() app.command.MaskAll() return ''`);
     await sleep(200);
-    editor.input("move 480 300", "down", "move 500 320", "move 560 380", "up");
+    // Not faster than a hand: a busy editor would see it all at once.
+    editor.input("move 480 300", "sleep 0.1", "down", "sleep 0.1", "move 500 320", "sleep 0.1", "move 560 380", "sleep 0.1", "up");
     await sleep(200);
     expect((await editor.ok("get_canvas")).warnings).toEqual([expect.stringContaining("moving pixels")]);
     for (const [tool, args] of [["set_pixel", { x: 0, y: 0, color: BLUE }], ["undo", {}]] as const) expect((await editor.call(tool, args)).json.code).toBe("USER_DRAWING");

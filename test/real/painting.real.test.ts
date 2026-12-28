@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { celPixels, hasRealEditor, RealEditor, sleep } from "./harness/editor.js";
+import { celPixels, hasRealEditor, hasScreen, RealEditor, sleep } from "./harness/editor.js";
 
 const RED = "#FF0000FF", GREEN = "#00FF00FF", BLUE = "#0000FFFF";
 const rows = (count: number, color = RED) => Array.from({ length: count }, (_, index) => ({ x: index % 30, y: Math.floor(index / 30), color }));
@@ -26,7 +26,7 @@ describe.skipIf(!hasRealEditor)("painting that the user sees, in the real editor
   };
   const command = async (code: string) => { await editor.lua(`${code} return ''`); };
 
-  it("shows the pixels one after the other, in the time asked, and leaves one step", async () => {
+  it.runIf(hasScreen)("shows the pixels one after the other, in the time asked, and leaves one step", async () => {
     await start();
     await sleep(300);
     const states = new Set<string>(), began = Date.now();
@@ -91,7 +91,7 @@ describe.skipIf(!hasRealEditor)("painting that the user sees, in the real editor
     expect(await editor.history()).toEqual({ undo: 2, redo: 0 });
   });
 
-  it("pauses, goes on and stops from its window, and stopping leaves nothing", async () => {
+  it.runIf(hasScreen)("pauses, goes on and stops from its window, and stopping leaves nothing", async () => {
     await start();
     const click = (button: "pause" | "stop") => editor.input(button === "pause" ? "move 890 255" : "move 1060 255", "click");
     const { answer, ended } = paint(200);
@@ -113,7 +113,7 @@ describe.skipIf(!hasRealEditor)("painting that the user sees, in the real editor
     await editor.ok("set_pixel", { x: 0, y: 0, color: BLUE });
   });
 
-  it("undoing in the middle stops it, and takes nothing else", async () => {
+  it.runIf(hasScreen)("undoing in the middle stops it, and takes nothing else", async () => {
     await start();
     const { answer } = paint(200);
     await sleep(500);
@@ -122,7 +122,7 @@ describe.skipIf(!hasRealEditor)("painting that the user sees, in the real editor
     expect(await pixels()).toEqual({ "31,31": GREEN });
   });
 
-  it("what the user draws in the middle stays, over and under the painting", async () => {
+  it.runIf(hasScreen)("what the user draws in the middle stays, over and under the painting", async () => {
     await start();
     await command(`app.activeTool="pencil" app.fgColor=Color(0,0,255) app.activeBrush=Brush(1)`);
     const { answer } = paint(250);
@@ -163,7 +163,7 @@ describe.skipIf(!hasRealEditor)("painting that the user sees, in the real editor
     await command("app.sprite:close() app.sprite = painted");
   });
 
-  it("closing, saving and resizing in the middle lose nothing", async () => {
+  it.runIf(hasScreen)("closing, saving and resizing in the middle lose nothing", async () => {
     const file = path.join(editor.workspace, "saved.aseprite");
     await start();
     await editor.ok("save_sprite_as", { filePath: file });
