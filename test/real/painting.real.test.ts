@@ -120,7 +120,8 @@ describe.skipIf(!hasRealEditor)("painting that the user sees, in the real editor
     const { answer, ended } = paint(300);
     await sleep(100);
     const waits: number[] = [];
-    while (!ended() && waits.length < 100) {
+    // Few enough for the other calls to come while it still paints, also in a slow computer.
+    while (!ended() && waits.length < 30) {
       const began = performance.now();
       await editor.ok("aseprite_status", {}, other);
       waits.push(performance.now() - began);
