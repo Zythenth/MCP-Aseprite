@@ -246,6 +246,8 @@ describe("art library", () => {
     let shade = 1;
     for (const action of ["submit", "decide"] as const) for (let step = 1; ; step++) {
       expect(step, "the action never finished").toBeLessThan(400);
+      // Every file is written at once, without a pause, and on a slow disk the program that runs the tests would wait a minute for a sign of life.
+      await new Promise((resolve) => { setImmediate(resolve); });
       let entry = action === "decide" ? await library.submit(art(++shade)) : null;
       const before = library.findItem(reopen().scan(), "crab-idle")!;
       const broken = breakAt(step, mode);
@@ -269,7 +271,7 @@ describe("art library", () => {
       for (const version of after.versions) if (version.version !== after.current!.version) fs.rmSync(path.join(root, version.folder), { recursive: true });
       entry = null;
     }
-  }, 60_000);
+  }, 180_000);
 
   it("gives every one of 50 submissions from ten programs its own number, and only one of them decides", async () => {
     const script = path.resolve("test/harness/libraryWriter.mjs");
