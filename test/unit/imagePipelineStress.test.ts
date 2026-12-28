@@ -1,4 +1,4 @@
-// test/unit/challenger_m2_2_stress.test.ts
+// test/unit/imagePipelineStress.test.ts
 import { describe, it, expect } from "vitest";
 import {
   normalizeCelToCanvas,
@@ -28,7 +28,7 @@ import {
   GlyphFont,
 } from "../../src/image/rulers.js";
 
-describe("Milestone 2 Challenger 2: Empirical Stress & Adversarial Hardening", () => {
+describe("Image pipeline stress", () => {
   // =========================================================================
   // MISSION 1: CEL-TO-CANVAS NORMALIZER EXTREME BOUNDARY CONDITIONS
   // =========================================================================

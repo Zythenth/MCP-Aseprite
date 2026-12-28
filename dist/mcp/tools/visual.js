@@ -4,6 +4,7 @@ import { scaleNearestNeighbor } from "../../image/scaling.js";
 import { applyCheckerboardBackdrop } from "../../image/checkerboard.js";
 import { generatePixelGridPreview } from "../../image/preview.js";
 import { bridgeCanvasPngBase64, decodeBridgeCanvas } from "../../image/bridgeCanvas.js";
+import { bridgeToolError } from "./common.js";
 export function applyLegacyRegionFallback(res, region) {
     if (!res || !Array.isArray(res.grid)) {
         return res;
@@ -82,10 +83,7 @@ export function registerVisualTools(server, dispatcher, stateTracker) {
             };
         }
         catch (err) {
-            return {
-                content: [{ type: "text", text: JSON.stringify({ success: false, error: err.message }, null, 2) }],
-                isError: true,
-            };
+            return bridgeToolError(err);
         }
     });
     // 2. get_canvas
@@ -140,10 +138,7 @@ export function registerVisualTools(server, dispatcher, stateTracker) {
             };
         }
         catch (err) {
-            return {
-                content: [{ type: "text", text: JSON.stringify({ success: false, error: err.message }, null, 2) }],
-                isError: true,
-            };
+            return bridgeToolError(err);
         }
     });
     // 3. get_pixel_grid
@@ -178,10 +173,7 @@ export function registerVisualTools(server, dispatcher, stateTracker) {
             };
         }
         catch (err) {
-            return {
-                content: [{ type: "text", text: JSON.stringify({ success: false, error: err.message }, null, 2) }],
-                isError: true,
-            };
+            return bridgeToolError(err);
         }
     });
     // 4. inspect_sprite (Primary Vision Tool)
@@ -229,10 +221,7 @@ export function registerVisualTools(server, dispatcher, stateTracker) {
             };
         }
         catch (err) {
-            return {
-                content: [{ type: "text", text: JSON.stringify({ success: false, error: err.message }, null, 2) }],
-                isError: true,
-            };
+            return bridgeToolError(err);
         }
     });
     // 5. get_pixel_grid_preview
@@ -291,10 +280,7 @@ export function registerVisualTools(server, dispatcher, stateTracker) {
             };
         }
         catch (err) {
-            return {
-                content: [{ type: "text", text: JSON.stringify({ success: false, error: err.message }, null, 2) }],
-                isError: true,
-            };
+            return bridgeToolError(err);
         }
     });
 }

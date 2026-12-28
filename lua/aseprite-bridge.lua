@@ -566,6 +566,24 @@ state.healthCheckCount = 0
 state.daemonLaunchAttempted = false
 
 -- ------------------------------------------------------------------------------
+-- Helper: Errors with a stable code
+-- ------------------------------------------------------------------------------
+-- Raises an error that reaches the MCP client with a machine-readable code.
+local function fail(code, message, details)
+  error({ code = code, message = message, details = details }, 0)
+end
+
+-- Lua prefixes string errors with the script path. That path is noise for the
+-- caller and reveals where the extension is installed, so it is removed here.
+local function describeError(raw)
+  if type(raw) == "table" and raw.message then
+    return { code = raw.code or "EXECUTION_ERROR", message = tostring(raw.message), details = raw.details }
+  end
+  local message = tostring(raw):gsub("^.-%.lua:%d+: ", "")
+  return { code = "EXECUTION_ERROR", message = message }
+end
+
+-- ------------------------------------------------------------------------------
 -- Helper: Color & Hex Conversions (Mode-Aware Native and Protocol RGBA)
 -- ------------------------------------------------------------------------------
 local function parseHexRgba(hex)
@@ -904,7 +922,7 @@ local function renderAnimationGif(params)
   closePreviewAndRestoreSource()
   state.isExecutingMcp = previousExecutingState
   if temporary then pcall(function() os.remove(outputPath) end) end
-  if not ok then error(resultOrError) end
+  if not ok then error(resultOrError, 0) end
   return resultOrError
 end
 
@@ -991,7 +1009,7 @@ local function executeMcpMutation(fn)
   state.isExecutingMcp = true
   local ok, resOrErr = pcall(fn)
   state.isExecutingMcp = false
-  if not ok then error(resOrErr) end
+  if not ok then error(resOrErr, 0) end
   return resOrErr
 end
 
@@ -1332,7 +1350,7 @@ handlers.set_pixels = function(params)
   end)
   state.isExecutingMcp = false
 
-  if not ok then error(err) end
+  if not ok then error(err, 0) end
 
   local bounds
   if modifiedCount > 0 then
@@ -2270,7 +2288,7 @@ handlers.list_layers = function(params)
       opacity = l.opacity or 255,
       isGroup = l.isGroup,
       isBackground = l.isBackground,
-      parent = l.parent and l.parent.isGroup and l.parent.name or JSON_NULL,
+      parent = (l.parent and l.parent ~= spr) and l.parent.name or JSON_NULL,
       stackIndex = l.stackIndex
     })
   end
@@ -2334,6 +2352,11 @@ end
 handlers.delete_layer = function(params)
   local spr = app.sprite
   if not spr then error("No active sprite.") end
+  local allLayers = {}
+  collectLayersRecursive(spr, allLayers)
+  if #allLayers <= 1 then
+    fail("CANNOT_DELETE_LAST_LAYER", "Cannot delete the only remaining layer in the sprite.")
+  end
   local layer = resolveAnyLayer(spr, { layerName = params.name })
   executeMcpMutation(function() spr:deleteLayer(layer); app.refresh() end)
   return finishMutation(params, { deleted = params.name }, "layers", rectToTable(spr.bounds), nil, true)
@@ -3256,7 +3279,7 @@ handlers.create_tilemap_layer = function(params)
     end)
     if oldLayer then pcall(function() app.layer = oldLayer end) end
     if oldFrame then pcall(function() app.frame = oldFrame end) end
-    if not ok then error(mutationError) end
+    if not ok then error(mutationError, 0) end
     app.refresh()
     return created
   end)
@@ -3519,6 +3542,9 @@ end
 handlers.delete_frame = function(params)
   local spr = app.sprite
   if not spr then error("No active sprite.") end
+  if #spr.frames <= 1 then
+    fail("CANNOT_DELETE_LAST_FRAME", "Cannot delete the only remaining frame in the sprite.")
+  end
   local f = spr.frames[params.frameNumber]
   if not f then error("Frame not found.") end
   executeMcpMutation(function() spr:deleteFrame(f); app.refresh() end)
@@ -4554,10 +4580,7 @@ initWebSocket = function(dlg)
           if success then
             response.result = resultOrErr
           else
-            response.error = {
-              code = "EXECUTION_ERROR",
-              message = tostring(resultOrErr)
-            }
+            response.error = describeError(resultOrErr)
           end
           pcall(function() state.ws:sendText(bridgeJson.encode(response)) end)
         elseif req.id then

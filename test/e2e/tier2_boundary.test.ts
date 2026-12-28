@@ -145,12 +145,12 @@ describe("Tier 2: Boundary & Corner Cases", () => {
   describe("Category 3: Layer Deletion & Locks", () => {
     it("Case 1: rejects layer deletion without confirm: true with CONFIRMATION_REQUIRED", async () => {
       await harness.callTool("create_layer", { name: "ExtraLayer" });
-      const res = await harness.callTool("delete_layer", { layer: "ExtraLayer" }); // missing confirm: true
+      const res = await harness.callTool("delete_layer", { name: "ExtraLayer" }); // missing confirm: true
       assertToolError(res, "CONFIRMATION_REQUIRED");
     });
 
     it("Case 2: rejects deleting the last remaining layer with CANNOT_DELETE_LAST_LAYER", async () => {
-      const res = await harness.callTool("delete_layer", { layer: 0, confirm: true });
+      const res = await harness.callTool("delete_layer", { name: "Layer 1", confirm: true });
       assertToolError(res, "CANNOT_DELETE_LAST_LAYER");
     });
 

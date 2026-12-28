@@ -1,4 +1,4 @@
-// test/unit/challenger_m2_3_empirical.test.ts
+// test/unit/rulersStress.test.ts
 import { describe, it, expect } from "vitest";
 import {
   attachCoordinateRulers,
@@ -19,7 +19,7 @@ import {
   ImagePipelineError,
 } from "../../src/image/png.js";
 
-describe("Milestone 2 Challenger 1 (Iteration 2): Empirical Stress & Hardening Harness", () => {
+describe("Rulers and scaling stress", () => {
   // =========================================================================
   // DOMAIN 1: COORDINATE RULERS OVERLAP AND BACKGROUND INTEGRITY STRESS
   // =========================================================================

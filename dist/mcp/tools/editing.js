@@ -52,10 +52,7 @@ export function registerEditingTools(server, dispatcher, stateTracker) {
             return { content };
         }
         catch (err) {
-            return {
-                content: [{ type: "text", text: JSON.stringify({ success: false, error: err.message }, null, 2) }],
-                isError: true,
-            };
+            return bridgeToolError(err);
         }
     });
     // 2. set_pixel
@@ -94,10 +91,7 @@ export function registerEditingTools(server, dispatcher, stateTracker) {
             return { content };
         }
         catch (err) {
-            return {
-                content: [{ type: "text", text: JSON.stringify({ success: false, error: err.message }, null, 2) }],
-                isError: true,
-            };
+            return bridgeToolError(err);
         }
     });
     // 3. erase_pixels
@@ -129,7 +123,7 @@ export function registerEditingTools(server, dispatcher, stateTracker) {
                 type: "text",
                 text: JSON.stringify({
                     success: true,
-                    pixelsErased: res.pixelsModified ?? params.points.length,
+                    pixelsErased: res.pixelsErased ?? res.pixelsModified ?? params.points.length,
                     bounds: res.bounds ?? { x: 0, y: 0, width: 0, height: 0 },
                     revision: res.revision,
                 }, null, 2),
@@ -137,10 +131,7 @@ export function registerEditingTools(server, dispatcher, stateTracker) {
             return { content };
         }
         catch (err) {
-            return {
-                content: [{ type: "text", text: JSON.stringify({ success: false, error: err.message }, null, 2) }],
-                isError: true,
-            };
+            return bridgeToolError(err);
         }
     });
     // 4. undo

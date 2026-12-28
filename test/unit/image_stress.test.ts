@@ -31,7 +31,7 @@ function createPseudoRandom(seed = 123456789) {
   };
 }
 
-describe("Milestone 2 Empirical Stress & Adversarial Test Suite", () => {
+describe("Image stress", () => {
   // =========================================================================
   // DOMAIN 1: NEAREST-NEIGHBOR SCALER (Zero Blurring & Strict Point Sampling)
   // =========================================================================

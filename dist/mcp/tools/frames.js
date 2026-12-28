@@ -8,7 +8,7 @@ export function registerFrameTools(server, dispatcher, stateTracker) {
             return { content: [{ type: "text", text: JSON.stringify(res, null, 2) }] };
         }
         catch (err) {
-            return { content: [{ type: "text", text: JSON.stringify({ success: false, error: err.message }, null, 2) }], isError: true };
+            return bridgeToolError(err);
         }
     });
     // select_frame
@@ -20,7 +20,7 @@ export function registerFrameTools(server, dispatcher, stateTracker) {
             return { content: [{ type: "text", text: JSON.stringify(res, null, 2) }] };
         }
         catch (err) {
-            return { content: [{ type: "text", text: JSON.stringify({ success: false, error: err.message }, null, 2) }], isError: true };
+            return bridgeToolError(err);
         }
     });
     // create_frame
@@ -34,7 +34,7 @@ export function registerFrameTools(server, dispatcher, stateTracker) {
             return bridgeToolResult(res, stateTracker, params.returnPreview);
         }
         catch (err) {
-            return { content: [{ type: "text", text: JSON.stringify({ success: false, error: err.message }, null, 2) }], isError: true };
+            return bridgeToolError(err);
         }
     });
     // duplicate_frame
@@ -47,7 +47,7 @@ export function registerFrameTools(server, dispatcher, stateTracker) {
             return bridgeToolResult(res, stateTracker, params.returnPreview);
         }
         catch (err) {
-            return { content: [{ type: "text", text: JSON.stringify({ success: false, error: err.message }, null, 2) }], isError: true };
+            return bridgeToolError(err);
         }
     });
     // delete_frame
@@ -63,7 +63,7 @@ export function registerFrameTools(server, dispatcher, stateTracker) {
             return bridgeToolResult(res, stateTracker, params.returnPreview);
         }
         catch (err) {
-            return { content: [{ type: "text", text: JSON.stringify({ success: false, error: err.message }, null, 2) }], isError: true };
+            return bridgeToolError(err);
         }
     });
     // set_frame_duration
@@ -77,7 +77,7 @@ export function registerFrameTools(server, dispatcher, stateTracker) {
             return bridgeToolResult(res, stateTracker, params.returnPreview);
         }
         catch (err) {
-            return { content: [{ type: "text", text: JSON.stringify({ success: false, error: err.message }, null, 2) }], isError: true };
+            return bridgeToolError(err);
         }
     });
     // create_tag
@@ -95,7 +95,7 @@ export function registerFrameTools(server, dispatcher, stateTracker) {
             return bridgeToolResult(res, stateTracker, params.returnPreview);
         }
         catch (err) {
-            return { content: [{ type: "text", text: JSON.stringify({ success: false, error: err.message }, null, 2) }], isError: true };
+            return bridgeToolError(err);
         }
     });
     // list_tags
@@ -105,7 +105,7 @@ export function registerFrameTools(server, dispatcher, stateTracker) {
             return { content: [{ type: "text", text: JSON.stringify(res, null, 2) }] };
         }
         catch (err) {
-            return { content: [{ type: "text", text: JSON.stringify({ success: false, error: err.message }, null, 2) }], isError: true };
+            return bridgeToolError(err);
         }
     });
     server.tool("move_frame", "Moves one complete frame to a new timeline position and shifts intervening frames in one Undo transaction.", {

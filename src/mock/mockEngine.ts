@@ -1729,6 +1729,11 @@ export class MockAsepriteEngine {
       }
 
       case "delete_layer": {
+        if (this.layers.length <= 1) {
+          const err: any = new Error("Cannot delete the only remaining layer in the sprite.");
+          err.code = "CANNOT_DELETE_LAST_LAYER";
+          throw err;
+        }
         const idx = this.layers.findIndex((l) => l.name === params.name);
         if (idx === -1) throw new Error(`Layer '${params.name}' not found.`);
         this.layers.splice(idx, 1);
@@ -2563,6 +2568,11 @@ export class MockAsepriteEngine {
       }
 
       case "delete_frame": {
+        if (this.frames.length <= 1) {
+          const err: any = new Error("Cannot delete the only remaining frame in the sprite.");
+          err.code = "CANNOT_DELETE_LAST_FRAME";
+          throw err;
+        }
         const idx = this.frames.findIndex((fr) => fr.frameNumber === params.frameNumber);
         if (idx === -1) throw new Error(`Frame ${params.frameNumber} not found.`);
         this.frames.splice(idx, 1);

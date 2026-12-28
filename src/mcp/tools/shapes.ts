@@ -162,7 +162,7 @@ export function registerShapeTools(
           content: [{ type: "text" as const, text: JSON.stringify(res, null, 2) }],
         };
       } catch (err: any) {
-        return { content: [{ type: "text" as const, text: JSON.stringify({ success: false, error: err.message }, null, 2) }], isError: true };
+        return bridgeToolError(err);
       }
     }
   );

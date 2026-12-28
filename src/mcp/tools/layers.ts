@@ -20,7 +20,7 @@ export function registerLayerTools(
         const res = await dispatcher.send<any>("list_layers", {}, 5000);
         return { content: [{ type: "text" as const, text: JSON.stringify(res, null, 2) }] };
       } catch (err: any) {
-        return { content: [{ type: "text" as const, text: JSON.stringify({ success: false, error: err.message }, null, 2) }], isError: true };
+        return bridgeToolError(err);
       }
     }
   );
@@ -39,7 +39,7 @@ export function registerLayerTools(
         const res = await dispatcher.send<any>("create_layer", params, 10000);
         return bridgeToolResult(res, stateTracker, params.returnPreview);
       } catch (err: any) {
-        return { content: [{ type: "text" as const, text: JSON.stringify({ success: false, error: err.message }, null, 2) }], isError: true };
+        return bridgeToolError(err);
       }
     }
   );
@@ -58,7 +58,7 @@ export function registerLayerTools(
         const res = await dispatcher.send<any>("rename_layer", params, 5000);
         return bridgeToolResult(res, stateTracker, params.returnPreview);
       } catch (err: any) {
-        return { content: [{ type: "text" as const, text: JSON.stringify({ success: false, error: err.message }, null, 2) }], isError: true };
+        return bridgeToolError(err);
       }
     }
   );
@@ -83,7 +83,7 @@ export function registerLayerTools(
         const res = await dispatcher.send<any>("delete_layer", params, 10000);
         return bridgeToolResult(res, stateTracker, params.returnPreview);
       } catch (err: any) {
-        return { content: [{ type: "text" as const, text: JSON.stringify({ success: false, error: err.message }, null, 2) }], isError: true };
+        return bridgeToolError(err);
       }
     }
   );
@@ -100,7 +100,7 @@ export function registerLayerTools(
         const res = await dispatcher.send<any>("select_layer", params, 5000);
         return { content: [{ type: "text" as const, text: JSON.stringify(res, null, 2) }] };
       } catch (err: any) {
-        return { content: [{ type: "text" as const, text: JSON.stringify({ success: false, error: err.message }, null, 2) }], isError: true };
+        return bridgeToolError(err);
       }
     }
   );
@@ -119,7 +119,7 @@ export function registerLayerTools(
         const res = await dispatcher.send<any>("set_layer_visibility", params, 5000);
         return bridgeToolResult(res, stateTracker, params.returnPreview);
       } catch (err: any) {
-        return { content: [{ type: "text" as const, text: JSON.stringify({ success: false, error: err.message }, null, 2) }], isError: true };
+        return bridgeToolError(err);
       }
     }
   );
@@ -138,7 +138,7 @@ export function registerLayerTools(
         const res = await dispatcher.send<any>("set_layer_opacity", params, 5000);
         return bridgeToolResult(res, stateTracker, params.returnPreview);
       } catch (err: any) {
-        return { content: [{ type: "text" as const, text: JSON.stringify({ success: false, error: err.message }, null, 2) }], isError: true };
+        return bridgeToolError(err);
       }
     }
   );
@@ -157,7 +157,7 @@ export function registerLayerTools(
         const res = await dispatcher.send<any>("move_layer", params, 5000);
         return bridgeToolResult(res, stateTracker, params.returnPreview);
       } catch (err: any) {
-        return { content: [{ type: "text" as const, text: JSON.stringify({ success: false, error: err.message }, null, 2) }], isError: true };
+        return bridgeToolError(err);
       }
     }
   );
@@ -176,7 +176,7 @@ export function registerLayerTools(
         const res = await dispatcher.send<any>("create_group", params, 5000);
         return bridgeToolResult(res, stateTracker, params.returnPreview);
       } catch (err: any) {
-        return { content: [{ type: "text" as const, text: JSON.stringify({ success: false, error: err.message }, null, 2) }], isError: true };
+        return bridgeToolError(err);
       }
     }
   );

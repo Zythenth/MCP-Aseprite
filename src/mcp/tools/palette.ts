@@ -20,7 +20,7 @@ export function registerPaletteTools(
         const res = await dispatcher.send<any>("get_palette", {}, 5000);
         return { content: [{ type: "text" as const, text: JSON.stringify(res, null, 2) }] };
       } catch (err: any) {
-        return { content: [{ type: "text" as const, text: JSON.stringify({ success: false, error: err.message }, null, 2) }], isError: true };
+        return bridgeToolError(err);
       }
     }
   );
@@ -55,7 +55,7 @@ export function registerPaletteTools(
         const res = await dispatcher.send<any>("find_palette_color", params, 5000);
         return { content: [{ type: "text" as const, text: JSON.stringify(res, null, 2) }] };
       } catch (err: any) {
-        return { content: [{ type: "text" as const, text: JSON.stringify({ success: false, error: err.message }, null, 2) }], isError: true };
+        return bridgeToolError(err);
       }
     }
   );

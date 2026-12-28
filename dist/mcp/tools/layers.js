@@ -8,7 +8,7 @@ export function registerLayerTools(server, dispatcher, stateTracker) {
             return { content: [{ type: "text", text: JSON.stringify(res, null, 2) }] };
         }
         catch (err) {
-            return { content: [{ type: "text", text: JSON.stringify({ success: false, error: err.message }, null, 2) }], isError: true };
+            return bridgeToolError(err);
         }
     });
     // create_layer
@@ -22,7 +22,7 @@ export function registerLayerTools(server, dispatcher, stateTracker) {
             return bridgeToolResult(res, stateTracker, params.returnPreview);
         }
         catch (err) {
-            return { content: [{ type: "text", text: JSON.stringify({ success: false, error: err.message }, null, 2) }], isError: true };
+            return bridgeToolError(err);
         }
     });
     // rename_layer
@@ -36,7 +36,7 @@ export function registerLayerTools(server, dispatcher, stateTracker) {
             return bridgeToolResult(res, stateTracker, params.returnPreview);
         }
         catch (err) {
-            return { content: [{ type: "text", text: JSON.stringify({ success: false, error: err.message }, null, 2) }], isError: true };
+            return bridgeToolError(err);
         }
     });
     // delete_layer
@@ -56,7 +56,7 @@ export function registerLayerTools(server, dispatcher, stateTracker) {
             return bridgeToolResult(res, stateTracker, params.returnPreview);
         }
         catch (err) {
-            return { content: [{ type: "text", text: JSON.stringify({ success: false, error: err.message }, null, 2) }], isError: true };
+            return bridgeToolError(err);
         }
     });
     // select_layer
@@ -68,7 +68,7 @@ export function registerLayerTools(server, dispatcher, stateTracker) {
             return { content: [{ type: "text", text: JSON.stringify(res, null, 2) }] };
         }
         catch (err) {
-            return { content: [{ type: "text", text: JSON.stringify({ success: false, error: err.message }, null, 2) }], isError: true };
+            return bridgeToolError(err);
         }
     });
     // set_layer_visibility
@@ -82,7 +82,7 @@ export function registerLayerTools(server, dispatcher, stateTracker) {
             return bridgeToolResult(res, stateTracker, params.returnPreview);
         }
         catch (err) {
-            return { content: [{ type: "text", text: JSON.stringify({ success: false, error: err.message }, null, 2) }], isError: true };
+            return bridgeToolError(err);
         }
     });
     // set_layer_opacity
@@ -96,7 +96,7 @@ export function registerLayerTools(server, dispatcher, stateTracker) {
             return bridgeToolResult(res, stateTracker, params.returnPreview);
         }
         catch (err) {
-            return { content: [{ type: "text", text: JSON.stringify({ success: false, error: err.message }, null, 2) }], isError: true };
+            return bridgeToolError(err);
         }
     });
     // move_layer
@@ -110,7 +110,7 @@ export function registerLayerTools(server, dispatcher, stateTracker) {
             return bridgeToolResult(res, stateTracker, params.returnPreview);
         }
         catch (err) {
-            return { content: [{ type: "text", text: JSON.stringify({ success: false, error: err.message }, null, 2) }], isError: true };
+            return bridgeToolError(err);
         }
     });
     // create_group
@@ -124,7 +124,7 @@ export function registerLayerTools(server, dispatcher, stateTracker) {
             return bridgeToolResult(res, stateTracker, params.returnPreview);
         }
         catch (err) {
-            return { content: [{ type: "text", text: JSON.stringify({ success: false, error: err.message }, null, 2) }], isError: true };
+            return bridgeToolError(err);
         }
     });
     server.tool("list_layer_tree", "Lists the complete recursive layer/group hierarchy with stable UUIDs and local stack indexes.", {}, async () => {

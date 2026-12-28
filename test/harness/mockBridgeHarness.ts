@@ -758,19 +758,23 @@ export class TestHarness {
   // --- Secondary Tools: Shapes & Paint ---
 
   private async tool_draw_line(args: any): Promise<ToolCallResult> {
-    let { x0, y0, x1, y1, color, connectOrthogonal } = args;
+    const x1 = args.x1 !== undefined && args.x2 !== undefined ? args.x1 : (args.x0 ?? 0);
+    const y1 = args.y1 !== undefined && args.y2 !== undefined ? args.y1 : (args.y0 ?? 0);
+    const x2 = args.x2 !== undefined ? args.x2 : (args.x1 ?? 0);
+    const y2 = args.y2 !== undefined ? args.y2 : (args.y1 ?? 0);
+    const { color, connectOrthogonal } = args;
     const pixels: Pixel[] = [];
 
-    let dx = Math.abs(x1 - x0);
-    let dy = Math.abs(y1 - y0);
-    let sx = x0 < x1 ? 1 : -1;
-    let sy = y0 < y1 ? 1 : -1;
+    let dx = Math.abs(x2 - x1);
+    let dy = Math.abs(y2 - y1);
+    let sx = x1 < x2 ? 1 : -1;
+    let sy = y1 < y2 ? 1 : -1;
     let err = dx - dy;
-    let cx = x0, cy = y0;
+    let cx = x1, cy = y1;
 
     while (true) {
       pixels.push({ x: cx, y: cy, color });
-      if (cx === x1 && cy === y1) break;
+      if (cx === x2 && cy === y2) break;
 
       const e2 = 2 * err;
       let stepX = false;
@@ -787,7 +791,7 @@ export class TestHarness {
         stepY = true;
       }
 
-      if (connectOrthogonal && stepX && stepY && (cx !== x1 || cy !== y1)) {
+      if (connectOrthogonal && stepX && stepY && (cx !== x2 || cy !== y2)) {
         pixels.push({ x: cx, y: cy - sy, color });
       }
     }
@@ -796,7 +800,8 @@ export class TestHarness {
   }
 
   private async tool_draw_rectangle(args: any): Promise<ToolCallResult> {
-    const { x, y, width, height, color, fill, fillColor } = args;
+    const { x, y, width, height, color, fillColor } = args;
+    const fill = args.filled ?? args.fill ?? false;
     if (width <= 0 || height <= 0) {
       throw { code: "INVALID_DIMENSIONS", message: "Rectangle width and height must be >= 1" };
     }
@@ -819,7 +824,8 @@ export class TestHarness {
   }
 
   private async tool_draw_ellipse(args: any): Promise<ToolCallResult> {
-    const { x, y, width, height, color, fill, fillColor } = args;
+    const { x, y, width, height, color, fillColor } = args;
+    const fill = args.filled ?? args.fill ?? false;
     if (width <= 0 || height <= 0) {
       throw { code: "INVALID_DIMENSIONS", message: "Ellipse dimensions must be >= 1" };
     }
@@ -1215,8 +1221,9 @@ export class TestHarness {
     if (this.doc.layers.length <= 1) {
       throw { code: "CANNOT_DELETE_LAST_LAYER", message: "Cannot delete the only remaining layer" };
     }
-    const idx = this.doc.layers.findIndex((l) => l.index === args.layer || l.name === args.layer);
-    if (idx === -1) throw { code: "LAYER_NOT_FOUND", message: `Layer ${args.layer} not found` };
+    const target = args.name ?? args.layer;
+    const idx = this.doc.layers.findIndex((l) => l.index === target || l.name === target);
+    if (idx === -1) throw { code: "LAYER_NOT_FOUND", message: `Layer ${target} not found` };
     const deleted = this.doc.layers.splice(idx, 1)[0];
     this.doc.activeLayerIndex = 0;
     this.doc.revision++;
@@ -1224,10 +1231,11 @@ export class TestHarness {
   }
 
   private async tool_select_layer(args: any): Promise<ToolCallResult> {
-    const layer = this.doc.layers.find((l) => l.index === args.layer || l.name === args.layer);
-    if (!layer) throw { code: "LAYER_NOT_FOUND", message: `Layer ${args.layer} not found` };
+    const target = args.name ?? args.layer;
+    const layer = this.doc.layers.find((l) => l.index === target || l.name === target);
+    if (!layer) throw { code: "LAYER_NOT_FOUND", message: `Layer ${target} not found` };
     this.doc.activeLayerIndex = layer.index;
-    return { content: [{ type: "text", text: JSON.stringify({ success: true, activeLayerIndex: layer.index, name: layer.name }) }] };
+    return { content: [{ type: "text", text: JSON.stringify({ success: true, activeLayerIndex: layer.index, activeLayer: layer.name, name: layer.name }) }] };
   }
 
   private async tool_set_layer_visibility(args: any): Promise<ToolCallResult> {

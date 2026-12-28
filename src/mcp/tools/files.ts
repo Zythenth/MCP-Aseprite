@@ -26,7 +26,7 @@ import {
   type AnimationDirection,
   type AnimationInspection,
 } from "../animationSelection.js";
-import { bridgeToolResult } from "./common.js";
+import { bridgeToolError, bridgeToolResult } from "./common.js";
 import type { AnimationWorkflowState, CompactCompletionEvidence } from "../animationWorkflowState.js";
 import type { ApprovalState } from "../approvalState.js";
 
@@ -220,10 +220,7 @@ export function registerFileTools(
         }
         return bridgeToolResult({ ...res, message: `Created new ${res.width}x${res.height} ${res.colorMode ?? "rgb"} sprite` }, stateTracker, params.returnPreview);
       } catch (err: any) {
-        return {
-          content: [{ type: "text" as const, text: JSON.stringify({ success: false, error: err.message }, null, 2) }],
-          isError: true,
-        };
+        return bridgeToolError(err);
       }
     }
   );
@@ -246,10 +243,7 @@ export function registerFileTools(
           content: [{ type: "text" as const, text: JSON.stringify(res, null, 2) }],
         };
       } catch (err: any) {
-        return {
-          content: [{ type: "text" as const, text: JSON.stringify({ success: false, error: err.message }, null, 2) }],
-          isError: true,
-        };
+        return bridgeToolError(err);
       }
     }
   );
@@ -271,10 +265,7 @@ export function registerFileTools(
           content: [{ type: "text" as const, text: JSON.stringify(res, null, 2) }],
         };
       } catch (err: any) {
-        return {
-          content: [{ type: "text" as const, text: JSON.stringify({ success: false, error: err.message }, null, 2) }],
-          isError: true,
-        };
+        return bridgeToolError(err);
       }
     }
   );
@@ -299,10 +290,7 @@ export function registerFileTools(
           content: [{ type: "text" as const, text: JSON.stringify(res, null, 2) }],
         };
       } catch (err: any) {
-        return {
-          content: [{ type: "text" as const, text: JSON.stringify({ success: false, error: err.message }, null, 2) }],
-          isError: true,
-        };
+        return bridgeToolError(err);
       }
     }
   );
@@ -384,7 +372,7 @@ export function registerFileTools(
           generatedFileName,
         }, null, 2) }] };
       } catch (error: any) {
-        return { content: [{ type: "text" as const, text: JSON.stringify({ success: false, error: error.message }, null, 2) }], isError: true };
+        return bridgeToolError(error);
       }
     }
   );
@@ -415,10 +403,7 @@ export function registerFileTools(
           content: [{ type: "text" as const, text: JSON.stringify(res, null, 2) }],
         };
       } catch (err: any) {
-        return {
-          content: [{ type: "text" as const, text: JSON.stringify({ success: false, error: err.message }, null, 2) }],
-          isError: true,
-        };
+        return bridgeToolError(err);
       }
     }
   );
@@ -441,10 +426,7 @@ export function registerFileTools(
         }
         return bridgeToolResult(res, stateTracker, params.returnPreview);
       } catch (err: any) {
-        return {
-          content: [{ type: "text" as const, text: JSON.stringify({ success: false, error: err.message }, null, 2) }],
-          isError: true,
-        };
+        return bridgeToolError(err);
       }
     }
   );
@@ -488,7 +470,7 @@ export function registerFileTools(
         }, 30_000);
         return { content: [{ type: "text" as const, text: JSON.stringify(result, null, 2) }] };
       } catch (error: any) {
-        return { content: [{ type: "text" as const, text: JSON.stringify({ success: false, error: error.message }, null, 2) }], isError: true };
+        return bridgeToolError(error);
       }
     }
   );
@@ -593,7 +575,7 @@ export function registerFileTools(
           skippedTruncated: skipped.length > 50,
         }, null, 2) }] };
       } catch (error: any) {
-        return { content: [{ type: "text" as const, text: JSON.stringify({ success: false, error: error.message }, null, 2) }], isError: true };
+        return bridgeToolError(error);
       }
     }
   );
@@ -693,7 +675,7 @@ export function registerFileTools(
           }, null, 2) },
         ] };
       } catch (error: any) {
-        return { content: [{ type: "text" as const, text: JSON.stringify({ success: false, error: error.message }, null, 2) }], isError: true };
+        return bridgeToolError(error);
       }
     }
   );
@@ -964,7 +946,7 @@ export function registerFileTools(
           ...(humanApproval ? { humanApproval } : {}),
         }, null, 2) }] };
       } catch (error: any) {
-        return { content: [{ type: "text" as const, text: JSON.stringify({ success: false, error: error.message }, null, 2) }], isError: true };
+        return bridgeToolError(error);
       }
     }
   );

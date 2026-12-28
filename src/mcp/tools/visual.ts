@@ -8,6 +8,7 @@ import { scaleNearestNeighbor } from "../../image/scaling.js";
 import { applyCheckerboardBackdrop } from "../../image/checkerboard.js";
 import { generatePixelGridPreview } from "../../image/preview.js";
 import { bridgeCanvasPngBase64, decodeBridgeCanvas } from "../../image/bridgeCanvas.js";
+import { bridgeToolError } from "./common.js";
 
 export function applyLegacyRegionFallback(
   res: any,
@@ -109,10 +110,7 @@ export function registerVisualTools(
           ],
         };
       } catch (err: any) {
-        return {
-          content: [{ type: "text" as const, text: JSON.stringify({ success: false, error: err.message }, null, 2) }],
-          isError: true,
-        };
+        return bridgeToolError(err);
       }
     }
   );
@@ -174,10 +172,7 @@ export function registerVisualTools(
           ],
         };
       } catch (err: any) {
-        return {
-          content: [{ type: "text" as const, text: JSON.stringify({ success: false, error: err.message }, null, 2) }],
-          isError: true,
-        };
+        return bridgeToolError(err);
       }
     }
   );
@@ -219,10 +214,7 @@ export function registerVisualTools(
           ],
         };
       } catch (err: any) {
-        return {
-          content: [{ type: "text" as const, text: JSON.stringify({ success: false, error: err.message }, null, 2) }],
-          isError: true,
-        };
+        return bridgeToolError(err);
       }
     }
   );
@@ -278,10 +270,7 @@ export function registerVisualTools(
           ],
         };
       } catch (err: any) {
-        return {
-          content: [{ type: "text" as const, text: JSON.stringify({ success: false, error: err.message }, null, 2) }],
-          isError: true,
-        };
+        return bridgeToolError(err);
       }
     }
   );
@@ -347,10 +336,7 @@ export function registerVisualTools(
           ],
         };
       } catch (err: any) {
-        return {
-          content: [{ type: "text" as const, text: JSON.stringify({ success: false, error: err.message }, null, 2) }],
-          isError: true,
-        };
+        return bridgeToolError(err);
       }
     }
   );

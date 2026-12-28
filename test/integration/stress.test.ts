@@ -6,7 +6,7 @@ import { CommandDispatcher } from "../../src/bridge/dispatcher.js";
 import { BridgeState } from "../../src/bridge/state.js";
 import { BRIDGE_PROTOCOL_VERSION, BridgeErrorCode, BridgeError } from "../../src/bridge/protocol.js";
 
-describe("Milestone 1 Empirical Stress & Adversarial Test Suite", () => {
+describe("Bridge stress", () => {
   let dispatcher: CommandDispatcher;
   let state: BridgeState;
   let wsServer: BridgeWebSocketServer;

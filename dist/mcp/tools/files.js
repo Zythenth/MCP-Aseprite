@@ -7,7 +7,7 @@ import { validateOpenPath, validateSaveAsPath, validateExportPngPath, getAllowed
 import { decodePngBase64Sync, decodePngBufferSync } from "../../image/png.js";
 import { analyzeImagePalette } from "../../image/pixelArt.js";
 import { resolveAnimationPlayback, } from "../animationSelection.js";
-import { bridgeToolResult } from "./common.js";
+import { bridgeToolError, bridgeToolResult } from "./common.js";
 const MAX_REFERENCE_FILE_BYTES = 64 * 1024 * 1024;
 const MAX_REFERENCE_DIMENSION = 4096;
 const MAX_REFERENCE_PIXELS = 16_777_216;
@@ -184,10 +184,7 @@ export function registerFileTools(server, dispatcher, stateTracker, workflowStat
             return bridgeToolResult({ ...res, message: `Created new ${res.width}x${res.height} ${res.colorMode ?? "rgb"} sprite` }, stateTracker, params.returnPreview);
         }
         catch (err) {
-            return {
-                content: [{ type: "text", text: JSON.stringify({ success: false, error: err.message }, null, 2) }],
-                isError: true,
-            };
+            return bridgeToolError(err);
         }
     });
     // 2. open_sprite
@@ -205,10 +202,7 @@ export function registerFileTools(server, dispatcher, stateTracker, workflowStat
             };
         }
         catch (err) {
-            return {
-                content: [{ type: "text", text: JSON.stringify({ success: false, error: err.message }, null, 2) }],
-                isError: true,
-            };
+            return bridgeToolError(err);
         }
     });
     // 3. save_sprite
@@ -225,10 +219,7 @@ export function registerFileTools(server, dispatcher, stateTracker, workflowStat
             };
         }
         catch (err) {
-            return {
-                content: [{ type: "text", text: JSON.stringify({ success: false, error: err.message }, null, 2) }],
-                isError: true,
-            };
+            return bridgeToolError(err);
         }
     });
     // 4. save_sprite_as
@@ -244,10 +235,7 @@ export function registerFileTools(server, dispatcher, stateTracker, workflowStat
             };
         }
         catch (err) {
-            return {
-                content: [{ type: "text", text: JSON.stringify({ success: false, error: err.message }, null, 2) }],
-                isError: true,
-            };
+            return bridgeToolError(err);
         }
     });
     server.tool("save_project", "Safely saves the active document as an .aseprite project using an exact supplied file name or a deterministic descriptive name.", {
@@ -318,7 +306,7 @@ export function registerFileTools(server, dispatcher, stateTracker, workflowStat
                         }, null, 2) }] };
         }
         catch (error) {
-            return { content: [{ type: "text", text: JSON.stringify({ success: false, error: error.message }, null, 2) }], isError: true };
+            return bridgeToolError(error);
         }
     });
     // 5. export_png
@@ -340,10 +328,7 @@ export function registerFileTools(server, dispatcher, stateTracker, workflowStat
             };
         }
         catch (err) {
-            return {
-                content: [{ type: "text", text: JSON.stringify({ success: false, error: err.message }, null, 2) }],
-                isError: true,
-            };
+            return bridgeToolError(err);
         }
     });
     // 6. resize_canvas
@@ -361,10 +346,7 @@ export function registerFileTools(server, dispatcher, stateTracker, workflowStat
             return bridgeToolResult(res, stateTracker, params.returnPreview);
         }
         catch (err) {
-            return {
-                content: [{ type: "text", text: JSON.stringify({ success: false, error: err.message }, null, 2) }],
-                isError: true,
-            };
+            return bridgeToolError(err);
         }
     });
     // 7. export_sprite_sheet
@@ -403,7 +385,7 @@ export function registerFileTools(server, dispatcher, stateTracker, workflowStat
             return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }] };
         }
         catch (error) {
-            return { content: [{ type: "text", text: JSON.stringify({ success: false, error: error.message }, null, 2) }], isError: true };
+            return bridgeToolError(error);
         }
     });
     server.tool("find_reference_images", "Finds static reference images only inside an authorized directory or the configured project root. It never scans outside allowed roots.", {
@@ -507,7 +489,7 @@ export function registerFileTools(server, dispatcher, stateTracker, workflowStat
                         }, null, 2) }] };
         }
         catch (error) {
-            return { content: [{ type: "text", text: JSON.stringify({ success: false, error: error.message }, null, 2) }], isError: true };
+            return bridgeToolError(error);
         }
     });
     server.tool("load_reference_image", "Loads and analyzes a local reference image without switching or modifying the active Aseprite sprite.", {
@@ -598,7 +580,7 @@ export function registerFileTools(server, dispatcher, stateTracker, workflowStat
                 ] };
         }
         catch (error) {
-            return { content: [{ type: "text", text: JSON.stringify({ success: false, error: error.message }, null, 2) }], isError: true };
+            return bridgeToolError(error);
         }
     });
     server.tool("export_animation", "Exports a selected animation as a GIF, sprite sheet, PNG sequence, or single PNG. APNG is reported as unsupported unless a future bridge implements it.", {
@@ -831,7 +813,7 @@ export function registerFileTools(server, dispatcher, stateTracker, workflowStat
                         }, null, 2) }] };
         }
         catch (error) {
-            return { content: [{ type: "text", text: JSON.stringify({ success: false, error: error.message }, null, 2) }], isError: true };
+            return bridgeToolError(error);
         }
     });
 }

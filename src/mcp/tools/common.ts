@@ -1,4 +1,5 @@
 import type { BridgeState } from "../../bridge/state.js";
+import { BridgeError, BridgeErrorCode } from "../../bridge/protocol.js";
 import { bridgePreviewPngBase64 } from "../../image/bridgeCanvas.js";
 
 export function bridgeToolResult(
@@ -21,8 +22,10 @@ export function bridgeToolResult(
 
 export function bridgeToolError(error: unknown): any {
   const message = error instanceof Error ? error.message : String(error);
+  const code = error instanceof BridgeError && error.code !== BridgeErrorCode.EXECUTION_ERROR ? error.code : undefined;
+  const details = error instanceof BridgeError ? error.details : undefined;
   return {
-    content: [{ type: "text" as const, text: JSON.stringify({ success: false, error: message }, null, 2) }],
+    content: [{ type: "text" as const, text: JSON.stringify({ success: false, code, error: message, details }, null, 2) }],
     isError: true,
   };
 }

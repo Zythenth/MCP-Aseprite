@@ -39,6 +39,9 @@ describe("Extended structural sprite tools", () => {
     })).toThrow(/must be different/);
 
     engine.executeCommand("create_layer", { name: "Other" });
+    const selected = engine.executeCommand("select_layer", { name: "Other" });
+    expect(selected.success).toBe(true);
+    expect(selected.activeLayer).toBe("Other");
     expect(() => engine.executeCommand("link_cel", {
       sourceLayerName: "Layer 1", sourceFrame: 2,
       targetLayerName: "Other", targetFrame: 1,
@@ -111,6 +114,9 @@ describe("Extended structural sprite tools", () => {
 
   it("creates reusable tiles and writes flagged tilemap references", () => {
     engine.executeCommand("create_tileset", { name: "terrain", tileWidth: 2, tileHeight: 2, tileCount: 2 });
+    const listed = engine.executeCommand("list_tilesets", {});
+    expect(listed.tilesets).toHaveLength(1);
+    expect(listed.tilesets[0].name).toBe("terrain");
     engine.executeCommand("set_tile_pixels", {
       tilesetIndex: 0, tileIndex: 1,
       pixels: [{ x: 0, y: 0, color: "#FF0000FF" }], returnPreview: true,

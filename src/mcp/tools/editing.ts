@@ -71,10 +71,7 @@ export function registerEditingTools(
 
         return { content };
       } catch (err: any) {
-        return {
-          content: [{ type: "text" as const, text: JSON.stringify({ success: false, error: err.message }, null, 2) }],
-          isError: true,
-        };
+        return bridgeToolError(err);
       }
     }
   );
@@ -121,10 +118,7 @@ export function registerEditingTools(
 
         return { content };
       } catch (err: any) {
-        return {
-          content: [{ type: "text" as const, text: JSON.stringify({ success: false, error: err.message }, null, 2) }],
-          isError: true,
-        };
+        return bridgeToolError(err);
       }
     }
   );
@@ -166,7 +160,7 @@ export function registerEditingTools(
           type: "text" as const,
           text: JSON.stringify({
             success: true,
-            pixelsErased: res.pixelsModified ?? params.points.length,
+            pixelsErased: res.pixelsErased ?? res.pixelsModified ?? params.points.length,
             bounds: res.bounds ?? { x: 0, y: 0, width: 0, height: 0 },
             revision: res.revision,
           }, null, 2),
@@ -174,10 +168,7 @@ export function registerEditingTools(
 
         return { content };
       } catch (err: any) {
-        return {
-          content: [{ type: "text" as const, text: JSON.stringify({ success: false, error: err.message }, null, 2) }],
-          isError: true,
-        };
+        return bridgeToolError(err);
       }
     }
   );

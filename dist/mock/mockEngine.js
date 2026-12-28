@@ -1539,6 +1539,11 @@ export class MockAsepriteEngine {
                 return this.finishMutation(params, { oldName: params.oldName, newName: params.newName }, { x: 0, y: 0, width: this.width, height: this.height }, "layers", this.activeFrameNumber, true);
             }
             case "delete_layer": {
+                if (this.layers.length <= 1) {
+                    const err = new Error("Cannot delete the only remaining layer in the sprite.");
+                    err.code = "CANNOT_DELETE_LAST_LAYER";
+                    throw err;
+                }
                 const idx = this.layers.findIndex((l) => l.name === params.name);
                 if (idx === -1)
                     throw new Error(`Layer '${params.name}' not found.`);
@@ -2399,6 +2404,11 @@ export class MockAsepriteEngine {
                 return this.finishMutation(params, { originalFrame: srcFrame.frameNumber, newFrame: nextNum }, { x: 0, y: 0, width: this.width, height: this.height }, "frames", nextNum, true);
             }
             case "delete_frame": {
+                if (this.frames.length <= 1) {
+                    const err = new Error("Cannot delete the only remaining frame in the sprite.");
+                    err.code = "CANNOT_DELETE_LAST_FRAME";
+                    throw err;
+                }
                 const idx = this.frames.findIndex((fr) => fr.frameNumber === params.frameNumber);
                 if (idx === -1)
                     throw new Error(`Frame ${params.frameNumber} not found.`);

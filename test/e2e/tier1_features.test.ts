@@ -38,7 +38,7 @@ describe("Tier 1: Feature Coverage", () => {
   describe("Feature: draw_line", () => {
     it("Case 1: draws a horizontal line from (2,2) to (8,2)", async () => {
       const res = await harness.callTool("draw_line", {
-        x0: 2, y0: 2, x1: 8, y1: 2, color: "#FFFF00FF",
+        x1: 2, y1: 2, x2: 8, y2: 2, color: "#FFFF00FF",
       });
       assertToolSuccess(res);
       const grid = extractTextContent<PixelGridResult>(await harness.callTool("get_pixel_grid"));
@@ -51,7 +51,7 @@ describe("Tier 1: Feature Coverage", () => {
 
     it("Case 2: draws a vertical line from (4,1) to (4,10)", async () => {
       const res = await harness.callTool("draw_line", {
-        x0: 4, y0: 1, x1: 4, y1: 10, color: "#00FFFFFF",
+        x1: 4, y1: 1, x2: 4, y2: 10, color: "#00FFFFFF",
       });
       assertToolSuccess(res);
       const grid = extractTextContent<PixelGridResult>(await harness.callTool("get_pixel_grid"));
@@ -64,7 +64,7 @@ describe("Tier 1: Feature Coverage", () => {
 
     it("Case 3: draws a 45-degree diagonal line from (0,0) to (7,7)", async () => {
       const res = await harness.callTool("draw_line", {
-        x0: 0, y0: 0, x1: 7, y1: 7, color: "#FF00FFFF",
+        x1: 0, y1: 0, x2: 7, y2: 7, color: "#FF00FFFF",
       });
       assertToolSuccess(res);
       const grid = extractTextContent<PixelGridResult>(await harness.callTool("get_pixel_grid"));
@@ -75,7 +75,7 @@ describe("Tier 1: Feature Coverage", () => {
 
     it("Case 4: draws an arbitrary slope line from (1,2) to (12,7)", async () => {
       const res = await harness.callTool("draw_line", {
-        x0: 1, y0: 2, x1: 12, y1: 7, color: "#FFAA00FF",
+        x1: 1, y1: 2, x2: 12, y2: 7, color: "#FFAA00FF",
       });
       assertToolSuccess(res);
       const grid = extractTextContent<PixelGridResult>(await harness.callTool("get_pixel_grid"));
@@ -85,7 +85,7 @@ describe("Tier 1: Feature Coverage", () => {
 
     it("Case 5: draws orthogonal-connected line to eliminate diagonal light leaks", async () => {
       const res = await harness.callTool("draw_line", {
-        x0: 1, y0: 1, x1: 4, y1: 4, color: "#FFFFFFCC", connectOrthogonal: true,
+        x1: 1, y1: 1, x2: 4, y2: 4, color: "#FFFFFFCC", connectOrthogonal: true,
       });
       assertToolSuccess(res);
       const data = extractTextContent<any>(res);
@@ -100,7 +100,7 @@ describe("Tier 1: Feature Coverage", () => {
   describe("Feature: draw_rectangle", () => {
     it("Case 1: draws a hollow rectangle outline", async () => {
       const res = await harness.callTool("draw_rectangle", {
-        x: 2, y: 2, width: 6, height: 5, color: "#FF0000FF", fill: false,
+        x: 2, y: 2, width: 6, height: 5, color: "#FF0000FF", filled: false,
       });
       assertToolSuccess(res);
       const grid = extractTextContent<PixelGridResult>(await harness.callTool("get_pixel_grid"));
@@ -116,7 +116,7 @@ describe("Tier 1: Feature Coverage", () => {
 
     it("Case 2: draws a solid filled rectangle", async () => {
       const res = await harness.callTool("draw_rectangle", {
-        x: 3, y: 3, width: 4, height: 4, color: "#00FF00FF", fill: true,
+        x: 3, y: 3, width: 4, height: 4, color: "#00FF00FF", filled: true,
       });
       assertToolSuccess(res);
       const grid = extractTextContent<PixelGridResult>(await harness.callTool("get_pixel_grid"));
@@ -125,7 +125,7 @@ describe("Tier 1: Feature Coverage", () => {
 
     it("Case 3: draws a rectangle with distinct outline and fill colors", async () => {
       const res = await harness.callTool("draw_rectangle", {
-        x: 1, y: 1, width: 5, height: 5, color: "#FF0000FF", fill: true, fillColor: "#0000FFFF",
+        x: 1, y: 1, width: 5, height: 5, color: "#FF0000FF", filled: true, fillColor: "#0000FFFF",
       });
       assertToolSuccess(res);
       const grid = extractTextContent<PixelGridResult>(await harness.callTool("get_pixel_grid"));
@@ -139,7 +139,7 @@ describe("Tier 1: Feature Coverage", () => {
 
     it("Case 4: draws a 1x1 rectangle (single pixel degenerate)", async () => {
       const res = await harness.callTool("draw_rectangle", {
-        x: 5, y: 5, width: 1, height: 1, color: "#AABBCCFF", fill: true,
+        x: 5, y: 5, width: 1, height: 1, color: "#AABBCCFF", filled: true,
       });
       assertToolSuccess(res);
       const grid = extractTextContent<PixelGridResult>(await harness.callTool("get_pixel_grid"));
@@ -148,7 +148,7 @@ describe("Tier 1: Feature Coverage", () => {
 
     it("Case 5: draws a full-canvas rectangle covering (0,0,width,height)", async () => {
       const res = await harness.callTool("draw_rectangle", {
-        x: 0, y: 0, width: 16, height: 16, color: "#112233FF", fill: true,
+        x: 0, y: 0, width: 16, height: 16, color: "#112233FF", filled: true,
       });
       assertToolSuccess(res);
       const grid = extractTextContent<PixelGridResult>(await harness.callTool("get_pixel_grid"));
@@ -162,7 +162,7 @@ describe("Tier 1: Feature Coverage", () => {
   describe("Feature: draw_ellipse", () => {
     it("Case 1: draws an odd-diameter symmetric circle outline (9x9)", async () => {
       const res = await harness.callTool("draw_ellipse", {
-        x: 2, y: 2, width: 9, height: 9, color: "#FFFFFFFF", fill: false,
+        x: 2, y: 2, width: 9, height: 9, color: "#FFFFFFFF", filled: false,
       });
       assertToolSuccess(res);
       const grid = extractTextContent<PixelGridResult>(await harness.callTool("get_pixel_grid"));
@@ -175,7 +175,7 @@ describe("Tier 1: Feature Coverage", () => {
 
     it("Case 2: draws an even-diameter symmetric circle outline (8x8)", async () => {
       const res = await harness.callTool("draw_ellipse", {
-        x: 1, y: 1, width: 8, height: 8, color: "#00FF00FF", fill: false,
+        x: 1, y: 1, width: 8, height: 8, color: "#00FF00FF", filled: false,
       });
       assertToolSuccess(res);
       const grid = extractTextContent<PixelGridResult>(await harness.callTool("get_pixel_grid"));
@@ -185,7 +185,7 @@ describe("Tier 1: Feature Coverage", () => {
 
     it("Case 3: draws a solid filled ellipse", async () => {
       const res = await harness.callTool("draw_ellipse", {
-        x: 2, y: 2, width: 7, height: 7, color: "#FF0000FF", fill: true, fillColor: "#FF0000FF",
+        x: 2, y: 2, width: 7, height: 7, color: "#FF0000FF", filled: true, fillColor: "#FF0000FF",
       });
       assertToolSuccess(res);
       const grid = extractTextContent<PixelGridResult>(await harness.callTool("get_pixel_grid"));
@@ -195,7 +195,7 @@ describe("Tier 1: Feature Coverage", () => {
 
     it("Case 4: draws a wide horizontal ellipse (12x6)", async () => {
       const res = await harness.callTool("draw_ellipse", {
-        x: 1, y: 4, width: 12, height: 6, color: "#0000FFFF", fill: false,
+        x: 1, y: 4, width: 12, height: 6, color: "#0000FFFF", filled: false,
       });
       assertToolSuccess(res);
       const grid = extractTextContent<PixelGridResult>(await harness.callTool("get_pixel_grid"));
@@ -205,7 +205,7 @@ describe("Tier 1: Feature Coverage", () => {
 
     it("Case 5: draws a tall vertical ellipse (6x12)", async () => {
       const res = await harness.callTool("draw_ellipse", {
-        x: 4, y: 1, width: 6, height: 12, color: "#FF8800FF", fill: false,
+        x: 4, y: 1, width: 6, height: 12, color: "#FF8800FF", filled: false,
       });
       assertToolSuccess(res);
       const grid = extractTextContent<PixelGridResult>(await harness.callTool("get_pixel_grid"));
@@ -220,7 +220,7 @@ describe("Tier 1: Feature Coverage", () => {
   describe("Feature: flood_fill", () => {
     it("Case 1: fills an enclosed rectangle interior", async () => {
       await harness.callTool("draw_rectangle", {
-        x: 2, y: 2, width: 6, height: 6, color: "#FFFFFFCC", fill: false,
+        x: 2, y: 2, width: 6, height: 6, color: "#FFFFFFCC", filled: false,
       });
       const res = await harness.callTool("flood_fill", {
         x: 4, y: 4, color: "#FF0000FF",
@@ -349,7 +349,7 @@ describe("Tier 1: Feature Coverage", () => {
 
     it("Case 2: returns exact bounds and pixel count after single line draw", async () => {
       const r0 = extractTextContent<SpriteStatus>(await harness.callTool("aseprite_status")).revision!;
-      await harness.callTool("draw_line", { x0: 2, y0: 2, x1: 6, y1: 2, color: "#FF0000FF" });
+      await harness.callTool("draw_line", { x1: 2, y1: 2, x2: 6, y2: 2, color: "#FF0000FF" });
       const res = await harness.callTool("get_changes_since", { sinceRevision: r0 });
       assertToolSuccess(res);
       const diff = extractTextContent<any>(res);

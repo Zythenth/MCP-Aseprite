@@ -20,7 +20,7 @@ export function registerFrameTools(
         const res = await dispatcher.send<any>("list_frames", {}, 5000);
         return { content: [{ type: "text" as const, text: JSON.stringify(res, null, 2) }] };
       } catch (err: any) {
-        return { content: [{ type: "text" as const, text: JSON.stringify({ success: false, error: err.message }, null, 2) }], isError: true };
+        return bridgeToolError(err);
       }
     }
   );
@@ -37,7 +37,7 @@ export function registerFrameTools(
         const res = await dispatcher.send<any>("select_frame", params, 5000);
         return { content: [{ type: "text" as const, text: JSON.stringify(res, null, 2) }] };
       } catch (err: any) {
-        return { content: [{ type: "text" as const, text: JSON.stringify({ success: false, error: err.message }, null, 2) }], isError: true };
+        return bridgeToolError(err);
       }
     }
   );
@@ -56,7 +56,7 @@ export function registerFrameTools(
         const res = await dispatcher.send<any>("create_frame", params, 5000);
         return bridgeToolResult(res, stateTracker, params.returnPreview);
       } catch (err: any) {
-        return { content: [{ type: "text" as const, text: JSON.stringify({ success: false, error: err.message }, null, 2) }], isError: true };
+        return bridgeToolError(err);
       }
     }
   );
@@ -74,7 +74,7 @@ export function registerFrameTools(
         const res = await dispatcher.send<any>("duplicate_frame", params, 5000);
         return bridgeToolResult(res, stateTracker, params.returnPreview);
       } catch (err: any) {
-        return { content: [{ type: "text" as const, text: JSON.stringify({ success: false, error: err.message }, null, 2) }], isError: true };
+        return bridgeToolError(err);
       }
     }
   );
@@ -94,7 +94,7 @@ export function registerFrameTools(
         const res = await dispatcher.send<any>("delete_frame", params, 5000);
         return bridgeToolResult(res, stateTracker, params.returnPreview);
       } catch (err: any) {
-        return { content: [{ type: "text" as const, text: JSON.stringify({ success: false, error: err.message }, null, 2) }], isError: true };
+        return bridgeToolError(err);
       }
     }
   );
@@ -113,7 +113,7 @@ export function registerFrameTools(
         const res = await dispatcher.send<any>("set_frame_duration", params, 5000);
         return bridgeToolResult(res, stateTracker, params.returnPreview);
       } catch (err: any) {
-        return { content: [{ type: "text" as const, text: JSON.stringify({ success: false, error: err.message }, null, 2) }], isError: true };
+        return bridgeToolError(err);
       }
     }
   );
@@ -136,7 +136,7 @@ export function registerFrameTools(
         const res = await dispatcher.send<any>("create_tag", params, 5000);
         return bridgeToolResult(res, stateTracker, params.returnPreview);
       } catch (err: any) {
-        return { content: [{ type: "text" as const, text: JSON.stringify({ success: false, error: err.message }, null, 2) }], isError: true };
+        return bridgeToolError(err);
       }
     }
   );
@@ -151,7 +151,7 @@ export function registerFrameTools(
         const res = await dispatcher.send<any>("list_tags", {}, 5000);
         return { content: [{ type: "text" as const, text: JSON.stringify(res, null, 2) }] };
       } catch (err: any) {
-        return { content: [{ type: "text" as const, text: JSON.stringify({ success: false, error: err.message }, null, 2) }], isError: true };
+        return bridgeToolError(err);
       }
     }
   );

@@ -8,7 +8,7 @@ export function registerPaletteTools(server, dispatcher, stateTracker) {
             return { content: [{ type: "text", text: JSON.stringify(res, null, 2) }] };
         }
         catch (err) {
-            return { content: [{ type: "text", text: JSON.stringify({ success: false, error: err.message }, null, 2) }], isError: true };
+            return bridgeToolError(err);
         }
     });
     // set_palette_color
@@ -35,7 +35,7 @@ export function registerPaletteTools(server, dispatcher, stateTracker) {
             return { content: [{ type: "text", text: JSON.stringify(res, null, 2) }] };
         }
         catch (err) {
-            return { content: [{ type: "text", text: JSON.stringify({ success: false, error: err.message }, null, 2) }], isError: true };
+            return bridgeToolError(err);
         }
     });
 }

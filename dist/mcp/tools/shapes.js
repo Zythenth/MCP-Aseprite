@@ -120,7 +120,7 @@ export function registerShapeTools(server, dispatcher, stateTracker) {
             };
         }
         catch (err) {
-            return { content: [{ type: "text", text: JSON.stringify({ success: false, error: err.message }, null, 2) }], isError: true };
+            return bridgeToolError(err);
         }
     });
 }

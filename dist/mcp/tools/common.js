@@ -1,3 +1,4 @@
+import { BridgeError, BridgeErrorCode } from "../../bridge/protocol.js";
 import { bridgePreviewPngBase64 } from "../../image/bridgeCanvas.js";
 export function bridgeToolResult(result, stateTracker, returnPreview = false) {
     if (typeof result?.revision === "number")
@@ -15,8 +16,10 @@ export function bridgeToolResult(result, stateTracker, returnPreview = false) {
 }
 export function bridgeToolError(error) {
     const message = error instanceof Error ? error.message : String(error);
+    const code = error instanceof BridgeError && error.code !== BridgeErrorCode.EXECUTION_ERROR ? error.code : undefined;
+    const details = error instanceof BridgeError ? error.details : undefined;
     return {
-        content: [{ type: "text", text: JSON.stringify({ success: false, error: message }, null, 2) }],
+        content: [{ type: "text", text: JSON.stringify({ success: false, code, error: message, details }, null, 2) }],
         isError: true,
     };
 }
