@@ -6,6 +6,9 @@ import { BridgeError } from "../../src/bridge/protocol.js";
 import { SharedBridgeClient } from "../../src/bridge/sharedClient.js";
 import { BridgeState } from "../../src/bridge/state.js";
 import { celPixels, hasRealEditor, RealEditor } from "./harness/editor.js";
+import { CommandDispatcher } from "../../src/bridge/dispatcher.js";
+import { SharedBridgeClient } from "../../src/bridge/sharedClient.js";
+import { BridgeState } from "../../src/bridge/state.js";
 
 async function linkableCel(editor: RealEditor): Promise<void> {
   await editor.ok("new_sprite", { width: 8, height: 8 });
@@ -60,6 +63,112 @@ describe.skipIf(!hasRealEditor)("layers and frames in the real editor", () => {
     await editor.ok("undo");
     await editor.ok("undo");
     expect((await editor.ok("get_cel", { frameNumber: 2 })).cel.linkedFrames).toEqual([1]);
+  });
+
+  it("a cel can be linked to an earlier frame, with its links and all that it has", async () => {
+    await linkableCel(editor);
+    await editor.ok("create_frame");
+    await editor.ok("link_cel", { sourceFrame: 1, targetFrame: 3 });
+    await editor.ok("unlink_cel", { frameNumber: 1 });
+    await editor.ok("link_cel", { sourceFrame: 3, targetFrame: 2 });
+    await editor.ok("set_pixel", { frameNumber: 1, x: 5, y: 5, color: "#00FF00FF" });
+    await editor.lua(`local cel=app.sprite.layers[1]:cel(3) cel.properties("someone/else").b=6 cel.data="note" return ''`);
+    expect(await editor.ok("link_cel", { sourceFrame: 3, targetFrame: 1, replaceExisting: true })).toMatchObject({ linked: true, targetFrame: 1 });
+    expect((await editor.ok("get_cel", { frameNumber: 3 })).cel.linkedFrames).toEqual([1, 2]);
+    expect(await editor.lua(`local cel=app.sprite.layers[1]:cel(1) return cel.properties("someone/else").b..cel.data`)).toBe("6note");
+    expect(celPixels(await editor.onDisk(), "Layer 1", 1)).toEqual({ "1,1": "#FF0000FF" });
+  });
+
+  const link = { sourceLayerName: "Background", targetLayerName: "Background", replaceExisting: true };
+  // Four frames of the Background, 1 to 4, each with its art and its note. The second and the third are linked.
+  it.each([
+    ["unlink_cel", { layerName: "Background", frameNumber: 2 }, "1a 2b 2b 4d"],
+    ["link_cel", { ...link, sourceFrame: 1, targetFrame: 2 }, "1a 1a 2b 4d"],
+    ["link_cel", { ...link, sourceFrame: 4, targetFrame: 2 }, "1a 4d 2b 4d"],
+    ["delete_cel", { layerName: "Background", frameNumber: 2, confirm: true }, "1a 0 2b 4d"],
+    ["copy_cel", { ...link, sourceFrame: 1, targetFrame: 2 }, "1a 1a 2b 4d"],
+    ["move_cel", { ...link, sourceFrame: 2, targetFrame: 1 }, "2b 0 2b 4d"],
+    ["move_cel", { ...link, sourceFrame: 4, targetFrame: 3 }, "1a 2b 4d 0"],
+    ["move_frame", { fromFrame: 1, toFrame: 3 }, "2b 2b 1a 4d"],
+    ["move_frame", { fromFrame: 3, toFrame: 1 }, "2b 1a 2b 4d"],
+    ["duplicate_frame", { frameNumber: 2 }, "1a 2b 2b 2b 4d"],
+    ["create_frame", { copyFrom: 3 }, "1a 2b 2b 4d 2b"],
+    ["delete_frame", { frameNumber: 2, confirm: true }, "1a 2b 4d"],
+  ])("on the Background, %s %o changes that frame only", async (command, params, expected) => {
+    await editor.ok("new_sprite", { width: 4, height: 4 });
+    await editor.lua(`local s=app.sprite app.bgColor=Color(0,0,0) app.layer=s.layers[1] app.command.BackgroundFromLayer()
+      for f=1,4 do if f>1 then s:newEmptyFrame(f) end local c=s.layers[1]:cel(f) local i=c.image:clone() i:drawPixel(1,1,app.pixelColor.rgba(f,0,0)) c.image=i
+        c.data=("abcd"):sub(f,f) c.properties.own=c.data c.color=Color(f,0,0) end return ''`);
+    await editor.ok("aseprite_status");
+    await editor.ok("link_cel", { ...link, sourceFrame: 2, targetFrame: 3 });
+    const read = () => editor.lua(`local s,o=app.sprite,{} local l=s.layers[1] assert(#l.cels==#s.frames) for f=1,#s.frames do local c=l:cel(f)
+      assert(c.data==(c.properties.own or "")) assert(c.data=="" or c.color.red==(" abcd"):find(c.data)-1)
+      o[f]=app.pixelColor.rgbaR(c.image:getPixel(1,1))..c.data assert(app.pixelColor.rgbaA(c.image:getPixel(0,0))==255) end return table.concat(o," ")`);
+    const before = await read();
+    expect(before).toBe("1a 2b 2b 4d");
+    if (command === "create_frame") {
+      // Only the tools that build animations ask for a copy.
+      const { documentId: id, revision } = await editor.ok("aseprite_status");
+      const dispatcher = new CommandDispatcher();
+      const peer = new SharedBridgeClient(dispatcher, new BridgeState(), { host: "127.0.0.1", port: editor.port, token: editor.token, access: editor.access });
+      await peer.connect();
+      await dispatcher.send(command, params, 5_000, { document: { id, revision } });
+      await peer.close();
+    } else await editor.ok(command, params);
+    expect(await read()).toBe(expected);
+    await editor.ok("undo", { includeOthers: true });
+    expect(await read()).toBe(before);
+    await editor.ok("redo", { includeOthers: true });
+    expect(await read()).toBe(expected);
+  });
+
+  // The editor itself crashes when it undoes these, one after the other.
+  it.each([
+    ["with a continuous Background", true, [
+      ["link_cel", { ...link, sourceLayerName: "Top", targetLayerName: "Top", sourceFrame: 4, targetFrame: 3 }], ["link_cel", { ...link, sourceFrame: 5, targetFrame: 4 }],
+      ["duplicate_frame", { frameNumber: 5 }], ["link_cel", { ...link, sourceFrame: 6, targetFrame: 2 }],
+    ]],
+    ["with a linked frame that goes away", false, [
+      ["link_cel", { ...link, sourceFrame: 2, targetFrame: 5 }], ["delete_frame", { frameNumber: 2, confirm: true }], ["link_cel", { ...link, sourceFrame: 1, targetFrame: 4 }],
+    ]],
+    ["with a frame that moves among linked ones", true, [
+      ["link_cel", { ...link, sourceFrame: 2, targetFrame: 5 }], ["move_frame", { fromFrame: 5, toFrame: 1 }], ["link_cel", { ...link, sourceFrame: 3, targetFrame: 4 }], ["delete_frame", { frameNumber: 3, confirm: true }],
+    ]],
+  ] as Array<[string, boolean, Array<[string, Record<string, unknown>]>]>)("linking and deleting can be undone and done again %s", async (_, continuous, steps) => {
+    await editor.ok("new_sprite", { width: 4, height: 4 });
+    await editor.lua(`local s=app.sprite app.layer=s.layers[1] app.command.BackgroundFromLayer() local top=s:newLayer() top.name="Top"
+      for f=1,5 do if f>1 then s:newEmptyFrame(f) end for i,l in ipairs(s.layers) do local image=Image(4,4) image:clear(app.pixelColor.rgba(f*10,i*50,0,255)) if l:cel(f) then l:cel(f).image=image else s:newCel(l,f,image) end end end
+      s.layers[1].isContinuous=${continuous} return ''`);
+    await editor.ok("aseprite_status");
+    const read = () => editor.lua(`local o={} for _,l in ipairs(app.sprite.layers) do o[#o+1]=l.name..tostring(l.isContinuous) for f=1,#app.sprite.frames do local c,first=l:cel(f) if c then
+      for g=1,f do if not first and l:cel(g) and l:cel(g).image.id==c.image.id then first=g end end o[#o+1]=f..":"..app.pixelColor.rgbaR(c.image:getPixel(1,1)).."L"..first end end end return table.concat(o," ")`);
+    const states = [await read()];
+    for (const [command, params] of steps) {
+      await editor.ok(command, params);
+      states.push(await read());
+    }
+    for (let round = 0; round < 3; round++) {
+      for (let step = states.length - 2; step >= 0; step--) {
+        await editor.ok("undo");
+        expect(await read(), `undone to ${step}`).toBe(states[step]);
+      }
+      for (let step = 1; step < states.length; step++) {
+        await editor.ok("redo");
+        expect(await read(), `done again to ${step}`).toBe(states[step]);
+      }
+    }
+  });
+
+  it("a small image copied to the Background is put over its color", async () => {
+    await editor.ok("new_sprite", { width: 4, height: 4 });
+    await editor.lua(`local s=app.sprite app.bgColor=Color(0,0,255) app.layer=s.layers[1] app.command.BackgroundFromLayer() return ''`);
+    await editor.ok("aseprite_status");
+    await editor.ok("create_layer", { name: "Top" });
+    await editor.ok("set_pixel", { layerName: "Top", x: 2, y: 2, color: "#FF0000FF" });
+    await editor.ok("copy_cel", { sourceLayerName: "Top", targetLayerName: "Background", sourceFrame: 1, targetFrame: 1, replaceExisting: true });
+    const pixels = celPixels(await editor.onDisk(), "Background", 1);
+    expect(Object.keys(pixels)).toHaveLength(16);
+    expect([pixels["2,2"], pixels["0,0"]]).toEqual(["#FF0000FF", "#0000FFFF"]);
   });
 
   it("the identifier and the index of any reading lead to the same layer, with groups and repeated names", async () => {

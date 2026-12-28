@@ -293,7 +293,7 @@ export const SCENARIOS: Scenario[] = [
     steps: [
       canvas(4, 4, "indexed"), s("get_palette"), s("set_pixels", { pixels: [{ x: 0, y: 0, color: "#000000FF" }, { x: 1, y: 0, color: "#FBF236" }, { x: 2, y: 0, color: RED }, { x: 3, y: 0, color: RED }] }),
       grid({ format: "hex" }), grid({ format: "indexed" }), s("draw_line", { x1: 0, y1: 1, x2: 3, y2: 1, color: "#0F0" }), s("flood_fill", { x: 0, y: 3, color: "#30608280" }), s("flood_fill", { x: 0, y: 3, color: "#306082" }),
-      s("set_palette_color", { index: 5, color: RED }), s("set_pixel", { x: 0, y: 2, color: RED }), s("replace_color", { fromColor: "#306082", toColor: "#0000" }), s("set_pixel", { x: 0, y: 0, color: "#12345600" }), grid({ format: "hex" }),
+      s("set_palette_color", { index: 5, color: RED }), s("set_pixel", { x: 0, y: 2, color: RED }), s("replace_color", { fromColor: "#ABCDEF", toColor: "#12345678" }), s("replace_color", { fromColor: "#306082", toColor: "#0000" }), s("set_pixel", { x: 0, y: 0, color: "#12345600" }), grid({ format: "hex" }),
       s("batch_animation_edits", { operations: [{ op: "set_pixels", pixels: [{ x: 1, y: 1, color: BLUE }] }] }), s("set_palette_color", { index: 60, color: RED }),
       canvas(4, 4, "grayscale"), s("set_pixels", { pixels: [{ x: 0, y: 0, color: RED }, { x: 1, y: 0, color: "#33669980" }, { x: 2, y: 0, color: "#808080" }] }), grid({ format: "hex" }), s("undo"),
       canvas(4, 4), s("set_pixels", { pixels: [{ x: 0, y: 0, color: "#F00" }, { x: 1, y: 0, color: "#0F08" }, { x: 2, y: 0, color: "#00F" }] }), grid({ format: "hex" }),

@@ -612,7 +612,7 @@ export class BridgeWebSocketServer {
       return;
     }
 
-    void this.sendWhenUserIsFree(request.command, request.params, request.timeoutMs, { access, document: request.document, client: this.peerIds.get(socket), operation: request.operation })
+    void this.sendWhenUserIsFree(() => socket.readyState === WebSocket.OPEN, request.command, request.params, request.timeoutMs, { access, document: request.document, client: this.peerIds.get(socket), operation: request.operation })
       .then((result) => {
         this.sendPeerResponse(socket, { id: request.id, success: true, result });
       })
@@ -635,8 +635,8 @@ export class BridgeWebSocketServer {
       });
   }
 
-  /** A stroke takes a moment: waiting for it spares the client an answer that only says so. */
-  private async sendWhenUserIsFree(...[command, params, timeoutMs, extras]: Parameters<CommandDispatcher["send"]>): Promise<unknown> {
+  /** A stroke takes a moment: waiting for it spares the client an answer that only says so. It ends when `isAsked` does. */
+  private async sendWhenUserIsFree(isAsked: () => boolean, ...[command, params, timeoutMs, extras]: Parameters<CommandDispatcher["send"]>): Promise<unknown> {
     const started = Date.now();
     const patience = Math.min(USER_STROKE_MS, (timeoutMs ?? 2 * USER_STROKE_MS) / 2);
     for (;;) {
@@ -645,6 +645,8 @@ export class BridgeWebSocketServer {
       } catch (error) {
         if (!(error instanceof BridgeError) || ![BridgeErrorCode.USER_DRAWING, BridgeErrorCode.PAINTING].includes(error.code as BridgeErrorCode) || Date.now() - started >= patience) throw error;
         await new Promise((resolve) => setTimeout(resolve, 100));
+        // The client may have asked somewhere else by now, and heard that nothing was done.
+        if (!isAsked()) throw error;
       }
     }
   }

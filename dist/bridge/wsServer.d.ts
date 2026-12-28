@@ -66,7 +66,7 @@ export declare class BridgeWebSocketServer {
     private parseAuthentication;
     private parseEnvelope;
     private handlePeerRequest;
-    /** A stroke takes a moment: waiting for it spares the client an answer that only says so. */
+    /** A stroke takes a moment: waiting for it spares the client an answer that only says so. It ends when `isAsked` does. */
     private sendWhenUserIsFree;
     /** What the client had reserved in the editor is free for the others at once. */
     private forgetPeer;

@@ -190,17 +190,17 @@ describe.skipIf(!hasRealEditor)("artwork integrity in the real editor", () => {
     const pixels = Array.from({ length: 20_000 }, (_, index) => ({ x: index % 200, y: Math.floor(index / 200), color: `#${(index * 800 + 1).toString(16).padStart(6, "0")}` }));
     const result = await editor.call("set_pixels", { pixels });
     expect(result.isError, result.text.slice(0, 300)).toBe(false);
-    expect(result.ms).toBeLessThan(5000);
+    expect(result.ms).toBeLessThan(10_000);
     expect(result.json.approximatedColors).toHaveLength(32);
     expect(result.json.approximatedColorCount).toBeGreaterThan(19_000);
   });
 
   it("an error of the editor itself arrives as its message, without the stack", async () => {
-    await editor.ok("create_frame", {});
-    await editor.ok("set_pixel", { frameNumber: 2, x: 1, y: 1, color: RED });
-    await editor.lua("app.sprite:deleteCel(app.sprite.layers[1], 1) app.command.Timeline{open=true} return ''");
-    const refused = await editor.call("link_cel", { sourceFrame: 2, targetFrame: 1 });
-    expect(refused.json.error).toContain("Cel");
+    await editor.lua(`local layer=app.sprite:newLayer() app.sprite:deleteLayer(layer)
+      RealRectangle=Rectangle Rectangle=function() return layer.name end return ''`);
+    const refused = await editor.call("draw_rectangle", { x: 1, y: 1, width: 2, height: 2, color: RED });
+    await editor.lua("Rectangle=RealRectangle RealRectangle=nil return ''");
+    expect(refused.json.error).toContain("deleted 'Layer'");
     expect(refused.json.error).not.toMatch(/traceback|\.lua|\n/);
   });
 

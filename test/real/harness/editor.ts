@@ -157,7 +157,8 @@ export class RealEditor {
   private async startDisplay(): Promise<string> {
     const xvfb = spawn(
       "Xvfb",
-      ["-displayfd", "3", "-screen", "0", "1280x800x24", "-nolisten", "tcp", "-fbdir", this.framebuffer],
+      // Without -noreset it starts again when the last program leaves, and takes with it the one that is arriving.
+      ["-displayfd", "3", "-screen", "0", "1280x800x24", "-nolisten", "tcp", "-noreset", "-fbdir", this.framebuffer],
       { stdio: ["ignore", "ignore", "ignore", "pipe"] }
     );
     this.xvfb = xvfb;
@@ -292,6 +293,8 @@ export class RealEditor {
       if (Date.now() > deadline) throw new Error("Probe timed out");
       await sleep(5);
     }
+    // Another editor, started later, would do it again.
+    fs.rmSync(path.join(this.probeDir, "cmd.lua"), { force: true });
     const text = fs.readFileSync(output, "utf8");
     const split = text.indexOf("\n");
     if (text.slice(0, split) !== "OK") throw new Error(`Probe error: ${text.slice(split + 1)}`);
@@ -375,8 +378,10 @@ export class RealEditor {
     for (const child of [this.aseprite, this.daemon, this.xvfb]) {
       if (child && child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
     }
+    // The daemon that the packaged extension starts is nobody's child, and runs from this folder.
+    try { execFileSync("pkill", ["-KILL", "-f", `${this.home}/`]); } catch { /* there is none */ }
     await sleep(50);
-    fs.rmSync(this.home, { recursive: true, force: true });
-    fs.rmSync(this.workspace, { recursive: true, force: true });
+    // They may still be writing.
+    for (const directory of [this.home, this.workspace]) fs.rmSync(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   }
 }

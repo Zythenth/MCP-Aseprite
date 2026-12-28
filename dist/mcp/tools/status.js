@@ -34,7 +34,8 @@ export function registerStatusTool(server, dispatcher, state) {
             return bridgeToolResult(operation);
         }
         catch (error) {
-            return bridgeToolError(error);
+            return bridgeToolError(error instanceof BridgeError && error.code === BridgeErrorCode.DISCONNECTED
+                ? new BridgeError("Aseprite is still reconnecting. Ask again in some seconds, and do not repeat the change until this answers.", error.code) : error);
         }
     });
     server.tool("aseprite_status", "Returns connection status with Aseprite, open document details, dimensions, color mode, layers, frames, active layer/frame, and revision. Without a connection, it says why and what to do.", {}, async () => {

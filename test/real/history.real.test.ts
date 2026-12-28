@@ -49,6 +49,72 @@ describe.skipIf(!hasRealEditor)("undo history of the real editor", () => {
   }, 100_000);
 
   const RED = "#FF0000FF", BLUE = "#0000FFFF";
+
+  it("copies of a frame made one from the other can all be undone and done again", async () => {
+    await editor.ok("new_sprite", { width: 16, height: 16 });
+    await editor.ok("create_layer", { name: "Face" });
+    await editor.ok("set_pixel", { layerName: "Layer 1", x: 1, y: 1, color: RED });
+    await editor.ok("set_pixel", { layerName: "Face", x: 2, y: 2, color: BLUE });
+    await editor.lua(`local s=app.sprite s.layers[1].isContinuous=true
+      for _,layer in ipairs(s.layers) do local cel=layer:cel(1) cel.properties("someone/else").b=6 cel.data="note" cel.color=Color(9,8,7) cel.zIndex=-1 cel.opacity=90 end
+      local tag=s:newTag(1,1) tag.name="one" return ''`);
+    const before = await editor.history();
+    const dispatcher = new CommandDispatcher();
+    const peer = new SharedBridgeClient(dispatcher, new BridgeState(), { host: "127.0.0.1", port: editor.port, token: editor.token, access: editor.access });
+    await peer.connect();
+    const copy = (copyFrom: number, more = {}) => ({ command: "create_frame", params: { copyFrom, keepTags: true, ...more } });
+    const id = (await editor.ok("aseprite_status")).documentId;
+    const send = async ({ command, params }: { command: string; params: unknown }) => {
+      const { revision } = await editor.ok("aseprite_status");
+      return dispatcher.send(command, params, 15_000, { document: { id, revision } });
+    };
+    const everything = () => editor.lua(`local s,out=app.sprite,{}
+      for _,layer in ipairs(s.layers) do
+        local seen={}
+        for f=1,#s.frames do
+          local cel=layer:cel(f)
+          table.insert(out,(seen[cel.image.id] and "linked" or "own")..cel.data..cel.properties("someone/else").b..cel.color.red..cel.zIndex..cel.opacity..cel.image.width)
+          seen[cel.image.id]=true
+        end
+        table.insert(out,tostring(layer.isContinuous)..tostring(layer.isEditable))
+      end
+      return #s.frames.." "..s.tags[1].toFrame.frameNumber.." "..table.concat(out," ")`);
+    /** All of it is undone and done again, some times. */
+    const again = async (copies: number) => {
+      const all = await everything(), steps = (await editor.history()).undo - before.undo;
+      expect(all).toMatch(new RegExp(`^${copies} 1 (own|true|false)`));
+      for (let times = 0; times < 3; times++) {
+        await editor.lua(`for i=1,${steps} do app.undo() end return ''`);
+        expect(await editor.lua("return tostring(#app.sprite.frames)")).toBe("1");
+        await editor.lua(`for i=1,${steps} do app.redo() end return ''`);
+        expect(await everything()).toBe(all);
+      }
+    };
+    await send(copy(1));
+    await send(copy(2));
+    await editor.lua("app.sprite.layers[2].isEditable=false return ''");
+    await send({ command: "run_together", params: { label: "Copies", steps: [copy(3), copy(4), copy(4)] } });
+    await again(6);
+    await send({ command: "link_cel", params: { sourceLayerName: "Layer 1", targetLayerName: "Layer 1", sourceFrame: 6, targetFrame: 1, replaceExisting: true } });
+    await send({ command: "unlink_cel", params: { layerName: "Layer 1", frameNumber: 6 } });
+    await send({ command: "link_cel", params: { sourceLayerName: "Layer 1", targetLayerName: "Layer 1", sourceFrame: 6, targetFrame: 2, replaceExisting: true } });
+    await send({ command: "unlink_cel", params: { layerName: "Layer 1", frameNumber: 2 } });
+    await send(copy(2, { afterFrame: 1 }));
+    await peer.close();
+    expect(await everything()).toBe(`7 1 ${Array(7).fill("ownnote69-19016").join(" ")} truetrue ${Array(7).fill("ownnote69-1901").join(" ")} falsefalse`);
+    await again(7);
+  });
+
+  it("the new frame of duplicate_frame is the copy, not the one that was there", async () => {
+    await editor.ok("new_sprite", { width: 8, height: 8 });
+    await editor.ok("set_pixel", { x: 1, y: 1, color: RED });
+    await editor.ok("create_frame");
+    await editor.ok("link_cel", { sourceFrame: 1, targetFrame: 2 });
+    const { newFrameNumber } = await editor.ok("duplicate_frame", { frameNumber: 2 });
+    expect(newFrameNumber).toBe(3);
+    expect(await editor.ok("set_pixel", { frameNumber: newFrameNumber, x: 2, y: 2, color: BLUE })).not.toHaveProperty("alsoChangedFrames");
+    expect((await editor.ok("get_cel", { frameNumber: 2 })).cel.linkedFrames).toEqual([1]);
+  });
   const pixels = async () => celPixels(await editor.sprite(), "Layer 1");
   /** The user paints with the mouse. */
   const stroke = async (): Promise<void> => {
@@ -195,6 +261,19 @@ describe.skipIf(!hasRealEditor)("undo history of the real editor", () => {
     expect(await editor.ok("undo_live_painting_stage", { confirm: true }), "in the middle of it").toMatchObject({ undoneStage: { name: "blocks" }, livePainting: { nextStage: "blocks" } });
     expect(await pixels()).toEqual(sketch);
     await editor.ok("cancel_live_painting", { confirm: true });
+  });
+
+  it("the first stage of a blank sprite can be painted again, whoever undoes it", async () => {
+    await editor.ok("new_sprite", { width: 8, height: 8 });
+    await editor.ok("start_live_painting", { title: "icon", stages: ["sketch", "blocks"] });
+    for (const byUser of [false, true, false]) {
+      await editor.ok("begin_live_painting_stage", { stage: "sketch", description: "one" });
+      await editor.ok("set_pixel", { x: 1, y: 1, color: RED });
+      if (byUser) await editor.lua("app.undo() return ''");
+      else await editor.ok("complete_live_painting_stage");
+      await editor.ok("undo_live_painting_stage", { confirm: true });
+      expect(await pixels()).toEqual({});
+    }
   });
 
   it("knows whose step it is with a size limit and with a history of several branches", async () => {

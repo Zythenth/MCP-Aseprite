@@ -1677,7 +1677,7 @@ end
 -- Command Contract
 -- ------------------------------------------------------------------------------
 -- BEGIN GENERATED CONTRACT (npm run generate:contract; do not edit by hand)
-local BRIDGE_VERSION, BRIDGE_BUILD = "0.1.0", "8443c4a36e50"
+local BRIDGE_VERSION, BRIDGE_BUILD = "0.1.0", "79412a51faa9"
 local COMMAND_CONTRACT = {
   aseprite_status = { access = "read", readOnly = true, params = { } },
   get_sprite_info = { access = "read", readOnly = true, params = { } },
@@ -2161,7 +2161,6 @@ local function paintArea(params, color, draw)
   local layer = resolvePixelLayer(spr, params)
   local frame = resolveTargetFrame(spr, params.frameNumber)
   local cel = layer:cel(frame)
-  local native = nativePixels(spr, layer, { { x = 0, y = 0, color = color } })[1].native
   local area, box = Image(spr.width, spr.height, ColorMode.INDEXED), Rectangle()
   draw(function(x, y, width, height)
     local rect = Rectangle(x, y, width, height):intersect(spr.bounds)
@@ -2169,6 +2168,8 @@ local function paintArea(params, color, draw)
     area:clear(rect, 1)
     box = box:union(rect)
   end, spr, area, cel)
+  -- A color that paints nothing is not one that the sprite could not show.
+  local native = box.isEmpty and 0 or nativePixels(spr, layer, { { x = 0, y = 0, color = color } })[1].native
   return paintEdit(params, spr, layer, frame, cel, planAreaEdit(spr, cel, area, box, native))
 end
 
@@ -3257,7 +3258,7 @@ handlers.delete_cel = function(params)
   if not cel then error("Cel not found at target layer and frame.") end
   local bounds = celBounds(cel)
   executeMcpMutation(function()
-    spr:deleteCel(cel)
+    documents.removeCel(spr, layer, frame.frameNumber)
     app.refresh()
   end)
   return finishMutation(params, wroteTo(spr, layer, frame, {}), "cel", bounds, frame.frameNumber, false)
@@ -3333,22 +3334,23 @@ handlers.link_cel = function(params)
   if existing and params.replaceExisting ~= true then error("Target cel already exists; set replaceExisting: true to replace it.") end
   local oldLayer, oldFrame = app.layer, app.frame
   local linked = executeMcpMutation(function()
-    local created = nil
-    if existing then spr:deleteCel(existing) end
-    created = spr:newCel(targetLayer, targetFrame, sourceCel.image, sourceCel.position)
+    -- The command links everything to the first of the frames, which may not be the source.
+    local from, to = sourceFrame.frameNumber, targetFrame.frameNumber
+    local frames = { from, to }
+    for _, link in ipairs(linkedCelsForCel(spr, sourceCel)) do table.insert(frames, link.frameNumber) end
+    documents.copyCels(spr, from, to, sourceLayer)
     app.layer = sourceLayer
-    app.frame = sourceFrame
+    app.frame = spr.frames[from]
     documents.withTimeline(function()
       app.range:clear()
       app.range.layers = { sourceLayer }
-      app.range.frames = { sourceFrame.frameNumber, targetFrame.frameNumber }
+      app.range.frames = frames
       app.command.LinkCels()
     end)
-    created = targetLayer:cel(targetFrame)
-    if not created or created.image.id ~= sourceCel.image.id then
+    local created = targetLayer:cel(to)
+    if not created or created.image.id ~= sourceLayer:cel(from).image.id then
       error("Aseprite did not create a linked cel.")
     end
-    created.opacity = sourceCel.opacity
     app.layer = oldLayer
     app.frame = oldFrame
     app.refresh()
@@ -3373,17 +3375,14 @@ handlers.unlink_cel = function(params)
   if #linkedCelsForCel(spr, cel) == 0 then
     return wroteTo(spr, layer, frame, { success = true, changed = false, linked = false, bounds = celBounds(cel) })
   end
-  -- Only the command of the editor keeps everything that the cel has, custom properties included.
-  local oldLayer, oldFrame = app.layer, app.frame
+  local number, oldLayer, oldFrame = frame.frameNumber, app.layer, app.frame.frameNumber
   executeMcpMutation(function()
-    app.layer = layer
-    app.frame = frame
-    app.range:clear()
-    app.command.UnlinkCel()
+    documents.copyCels(spr, number, number, layer)
     app.layer = oldLayer
-    app.frame = oldFrame
+    app.frame = spr.frames[oldFrame]
     app.refresh()
   end)
+  frame = spr.frames[number]
   cel = layer:cel(frame)
   if #linkedCelsForCel(spr, cel) > 0 then error("Aseprite did not unlink the cel.") end
   return finishMutation(params, wroteTo(spr, layer, frame, { changed = true, linked = false }), "cel", celBounds(cel), frame.frameNumber, false)
@@ -3414,13 +3413,21 @@ handlers.copy_cel = function(params)
   end
 
   local created = executeMcpMutation(function()
-    local c = nil
+    if targetLayer.isBackground then
+      -- It has no transparency, and covers the canvas.
+      local number = targetFrame.frameNumber
+      documents.removeCel(spr, targetLayer, number)
+      local image = targetLayer:cel(number).image:clone()
+      image:drawImage(sourceCel.image, sourceCel.position, sourceCel.opacity)
+      documents.paintBackground(spr, targetLayer, number, image, sourceCel)
+      app.refresh()
+      return targetLayer:cel(number)
+    end
     if existing then spr:deleteCel(existing) end
-    c = spr:newCel(targetLayer, targetFrame, sourceCel.image:clone(), sourceCel.position)
+    local c = spr:newCel(targetLayer, targetFrame, sourceCel.image:clone(), sourceCel.position)
     c.opacity = sourceCel.opacity
-    pcall(function() c.zIndex = sourceCel.zIndex end)
-    pcall(function() c.color = sourceCel.color end)
-    pcall(function() c.data = sourceCel.data end)
+    c.zIndex = sourceCel.zIndex
+    documents.copyNotes(sourceCel, c)
     app.refresh()
     return c
   end)
@@ -3460,6 +3467,12 @@ handlers.move_cel = function(params)
   end
 
   local moved = executeMcpMutation(function()
+    if targetLayer.isBackground then
+      documents.paintBackground(spr, targetLayer, targetFrame.frameNumber, sourceCel.image:clone(), sourceCel)
+      documents.removeCel(spr, sourceLayer, sourceFrame.frameNumber)
+      app.refresh()
+      return targetLayer:cel(targetFrame)
+    end
     if existing then spr:deleteCel(existing) end
     sourceCel.frame = targetFrame
     app.refresh()
@@ -4186,32 +4199,105 @@ function documents.withTimeline(run)
   if not ok then error(result, 0) end
 end
 
--- Copies every cel of a frame to another that is still empty. Only the commands of the editor keep
--- all that a cel has, the properties that other extensions gave to it included.
-function documents.copyCels(spr, source, target)
-  local layers, copied, locked = {}, {}, {}
+-- What a cel has besides its art.
+function documents.copyNotes(from, to)
+  to.color = from.color
+  to.data = from.data
+  local own = {}
+  for key, value in pairs(from.properties) do own[key] = value end
+  to.properties = own
+end
+
+-- A frame that exists only for a moment must not be linked to the others: with a cel that is linked to one
+-- that was deleted, the editor crashes when that is undone. Continuous layers would link it.
+function documents.withExtraFrame(spr, run)
+  local layers, continuous = {}, {}
   collectLayersRecursive(spr, layers)
   for _, layer in ipairs(layers) do
-    if not layer.isGroup and layer:cel(source) then table.insert(copied, layer) end
-    -- The commands skip a locked layer.
-    if not layer.isEditable then table.insert(locked, layer) end
+    if not layer.isGroup and layer.isContinuous then
+      table.insert(continuous, layer)
+      layer.isContinuous = false
+    end
   end
-  if #copied == 0 then return copied end
-  for _, layer in ipairs(locked) do layer.isEditable = true end
-  local ok, problem = pcall(documents.withTimeline, function()
-    app.range:clear()
-    app.range.layers, app.range.frames = copied, { source, target }
-    app.command.LinkCels()
-    app.range:clear()
-    app.range.layers, app.range.frames = copied, { target }
-    app.command.UnlinkCel()
+  run()
+  for _, layer in ipairs(continuous) do layer.isContinuous = true end
+end
+
+-- The Background has a cel in every frame, always, and there the editor never removes or moves one: it
+-- paints over the image, which linked frames share. These frames get an image of their own first.
+function documents.separateBackground(spr, layer, frames)
+  if not layer.isBackground then return end
+  local linked = {}
+  for _, number in ipairs(frames) do
+    if #linkedCelsForCel(spr, layer:cel(number)) > 0 then table.insert(linked, number) end
+  end
+  if #linked == 0 then return end
+  local shown = app.frame.frameNumber
+  documents.withExtraFrame(spr, function()
+    local spare = #spr.frames + 1
+    spr:newEmptyFrame(spare)
+    for _, number in ipairs(linked) do
+      -- What arrives from another frame is painted over a copy that keeps all that the cel had.
+      layer:cel(spare).image = layer:cel(number).image:clone()
+      layer:cel(spare).frame = spr.frames[number]
+    end
+    spr:deleteFrame(spare)
+  end)
+  app.frame = spr.frames[shown]
+end
+
+-- Puts art and notes in one frame of the Background, and in no other.
+function documents.paintBackground(spr, layer, number, image, notes)
+  documents.separateBackground(spr, layer, { number })
+  local cel = layer:cel(number)
+  cel.image = image
+  documents.copyNotes(notes, cel)
+end
+
+-- Removes a cel. On the Background, only the art and the notes of that frame go away.
+function documents.removeCel(spr, layer, number)
+  documents.separateBackground(spr, layer, { number })
+  spr:deleteCel(layer:cel(number))
+  if layer.isBackground then documents.copyNotes({ color = Color(0, 0, 0, 0), data = "", properties = {} }, layer:cel(number)) end
+end
+
+-- Copies the cels of a frame to another, of all the layers or only of one, over what is there. With
+-- the same frame twice, a cel stops being linked. Only the editor can copy all that a cel has, the
+-- properties that other extensions gave to it included. LinkCels and UnlinkCel would do it too, but
+-- Aseprite closes by itself when a chain of such copies is undone and done again.
+function documents.copyCels(spr, source, target, only)
+  local layers, copied, locked, background = {}, {}, {}, {}
+  collectLayersRecursive(spr, layers)
+  for _, layer in ipairs(layers) do
+    if not layer.isGroup and layer:cel(source) and (not only or layer == only) then table.insert(layer.isBackground and background or copied, layer) end
+  end
+  for _, layer in ipairs(background) do
+    if source == target then documents.separateBackground(spr, layer, { source })
+    else documents.paintBackground(spr, layer, target, layer:cel(source).image:clone(), layer:cel(source)) end
+  end
+  if #copied == 0 then return background end
+  -- A locked layer would refuse the copy.
+  for _, layer in ipairs(copied) do
+    if not layer.isEditable then
+      table.insert(locked, layer)
+      layer.isEditable = true
+    end
+  end
+  documents.withExtraFrame(spr, function()
+    -- The copy of the frame comes right after it, and what newFrame answers is the original.
+    spr:newFrame(source)
+    local copy = source + 1
+    local place = target >= copy and target + 1 or target
+    for _, layer in ipairs(copied) do
+      local existing, cel = layer:cel(place), layer:cel(copy)
+      if not cel or cel.image.id == layer:cel(source).image.id then error("Aseprite did not copy the cel of layer '" .. layer.name .. "'.") end
+      if existing then spr:deleteCel(existing) end
+      cel.frame = spr.frames[place]
+    end
+    spr:deleteFrame(copy)
   end)
   for _, layer in ipairs(locked) do layer.isEditable = false end
-  if not ok then error(problem, 0) end
-  for _, layer in ipairs(copied) do
-    local cel = layer:cel(target)
-    if not cel or cel.image.id == layer:cel(source).image.id then error("Aseprite did not copy the cel of layer '" .. layer.name .. "'.") end
-  end
+  for _, layer in ipairs(background) do table.insert(copied, layer) end
   return copied
 end
 
@@ -4294,7 +4380,13 @@ handlers.duplicate_frame = function(params)
   end
 
   local newFrame = executeMcpMutation(function()
-    local f = spr:newFrame(frameNumber)
+    -- The copy comes right after the frame, and what newFrame answers is the original.
+    spr:newFrame(frameNumber)
+    local f = spr.frames[frameNumber + 1]
+    -- The copy that the editor makes of the Background has the art only.
+    for _, layer in ipairs(spr.layers) do
+      if layer.isBackground then documents.copyNotes(layer:cel(frameNumber), layer:cel(f)) end
+    end
     app.frame = f
     app.refresh()
     return f
@@ -4313,9 +4405,12 @@ handlers.delete_frame = function(params)
   if #spr.frames <= 1 then
     fail("CANNOT_DELETE_LAST_FRAME", "Cannot delete the only remaining frame in the sprite.")
   end
-  local f = spr.frames[params.frameNumber]
-  if not f then error("Frame not found.") end
-  executeMcpMutation(function() spr:deleteFrame(f); app.refresh() end)
+  if not spr.frames[params.frameNumber] then error("Frame not found.") end
+  executeMcpMutation(function()
+    for _, layer in ipairs(spr.layers) do documents.separateBackground(spr, layer, { params.frameNumber }) end
+    spr:deleteFrame(spr.frames[params.frameNumber])
+    app.refresh()
+  end)
   return finishMutation(params, { deletedFrame = params.frameNumber }, "frames", rectToTable(spr.bounds), nil, true)
 end
 
@@ -4329,6 +4424,22 @@ handlers.set_frame_duration = function(params)
   end
   executeMcpMutation(function() f.duration = durationSeconds(params.durationMs) end)
   return finishMutation(params, { frameNumber = f.frameNumber, durationMs = params.durationMs }, "frames", rectToTable(spr.bounds), f.frameNumber, false)
+end
+
+-- There the art changes frames, and the cels stay.
+function documents.moveBackground(spr, layer, from, to)
+  local step, before, numbers = from < to and 1 or -1, {}, {}
+  for number = from, to, step do
+    table.insert(numbers, number)
+    local cel = layer:cel(number)
+    before[number] = { image = cel.image:clone(), color = cel.color, data = cel.data, properties = {} }
+    for key, value in pairs(cel.properties) do before[number].properties[key] = value end
+  end
+  documents.separateBackground(spr, layer, numbers)
+  for _, number in ipairs(numbers) do
+    local arrives = before[number == to and from or number + step]
+    documents.paintBackground(spr, layer, number, arrives.image, arrives)
+  end
 end
 
 handlers.move_frame = function(params)
@@ -4360,8 +4471,6 @@ handlers.move_frame = function(params)
       originalDurations[i] = spr.frames[i].duration
     end
 
-    local tempFrame = spr:newEmptyFrame(totalFrames + 1)
-
     local imageLayers = {}
     local function collectImageLayers(container)
       for _, l in ipairs(container.layers or {}) do
@@ -4374,33 +4483,41 @@ handlers.move_frame = function(params)
     end
     collectImageLayers(spr)
 
-    for _, layer in ipairs(imageLayers) do
-      local fromCel = layer:cel(spr.frames[fromFrame])
-      if fromCel then
-        fromCel.frame = tempFrame
-      end
-
-      if fromFrame < toFrame then
-        for f = fromFrame + 1, toFrame do
-          local c = layer:cel(spr.frames[f])
-          if c then
-            c.frame = spr.frames[f - 1]
-          end
-        end
-      else
-        for f = fromFrame - 1, toFrame, -1 do
-          local c = layer:cel(spr.frames[f])
-          if c then
-            c.frame = spr.frames[f + 1]
-          end
-        end
-      end
-
-      local tempCel = layer:cel(tempFrame)
-      if tempCel then
-        tempCel.frame = spr.frames[toFrame]
-      end
+    for index = #imageLayers, 1, -1 do
+      if imageLayers[index].isBackground then documents.moveBackground(spr, table.remove(imageLayers, index), fromFrame, toFrame) end
     end
+
+    documents.withExtraFrame(spr, function()
+      local tempFrame = spr:newEmptyFrame(totalFrames + 1)
+      for _, layer in ipairs(imageLayers) do
+        local fromCel = layer:cel(spr.frames[fromFrame])
+        if fromCel then
+          fromCel.frame = tempFrame
+        end
+
+        if fromFrame < toFrame then
+          for f = fromFrame + 1, toFrame do
+            local c = layer:cel(spr.frames[f])
+            if c then
+              c.frame = spr.frames[f - 1]
+            end
+          end
+        else
+          for f = fromFrame - 1, toFrame, -1 do
+            local c = layer:cel(spr.frames[f])
+            if c then
+              c.frame = spr.frames[f + 1]
+            end
+          end
+        end
+
+        local tempCel = layer:cel(tempFrame)
+        if tempCel then
+          tempCel.frame = spr.frames[toFrame]
+        end
+      end
+      spr:deleteFrame(tempFrame)
+    end)
 
     if fromFrame < toFrame then
       for i = fromFrame, toFrame - 1 do
@@ -4414,7 +4531,6 @@ handlers.move_frame = function(params)
       spr.frames[toFrame].duration = originalDurations[fromFrame]
     end
 
-    spr:deleteFrame(tempFrame)
     app.refresh()
   end)
 

@@ -2788,14 +2788,13 @@ export class MockAsepriteEngine {
       case "duplicate_frame": {
         const srcFrame = this.frames.find((fr) => fr.frameNumber === params.frameNumber);
         if (!srcFrame) throw new Error(`Frame ${params.frameNumber} not found.`);
-        // The editor inserts the copy before the frame it copies.
         const newFrame: MockFrame = { frameNumber: this.frames.length + 1, duration: srcFrame.duration };
         for (const cel of [...this.cels.values()].filter((item) => item.frameNumber === srcFrame.frameNumber)) {
           this.cels.set(`${cel.layerIndex}:${newFrame.frameNumber}`, {
             ...structuredCopy(cel), frameNumber: newFrame.frameNumber, pixels: new Uint32Array(cel.pixels), imageId: randomUUID(),
           });
         }
-        this.frames.splice(this.frames.indexOf(srcFrame), 0, newFrame);
+        this.frames.splice(this.frames.indexOf(srcFrame) + 1, 0, newFrame);
         this.reindexFrames(newFrame);
         return this.finishMutation(params, {
           copiedFrom: params.frameNumber, newFrameNumber: newFrame.frameNumber, totalFrames: this.frames.length,

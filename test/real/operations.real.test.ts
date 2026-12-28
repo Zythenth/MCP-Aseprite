@@ -96,7 +96,8 @@ describe.skipIf(!hasRealEditor)("changes whose answer does not come, in the real
     const all = Array.from({ length: 316 * 316 }, (_, index) => ({ x: index % 316, y: Math.floor(index / 316), color: `#${(index % 4096).toString(16).padStart(3, "0")}` }));
     const { json, ms } = await editor.call("set_pixels", { pixels: all });
     expect(json).toMatchObject({ pixelsModified: 99_856 });
-    expect(ms).toBeLessThan(15_000);
+    // Up to 6 seconds of it are the user seeing the pixels appear.
+    expect(ms).toBeLessThan(21_000);
     expect((await editor.history()).undo).toBe(1);
   });
 });

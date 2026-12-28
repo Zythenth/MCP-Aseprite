@@ -41,7 +41,10 @@ export function registerStatusTool(server: McpServer, dispatcher: CommandDispatc
       try {
         const { startedAt: _startedAt, ...operation } = await dispatcher.send<any>("get_operation", { operation: operationId });
         return bridgeToolResult(operation);
-      } catch (error) { return bridgeToolError(error); }
+      } catch (error) {
+        return bridgeToolError(error instanceof BridgeError && error.code === BridgeErrorCode.DISCONNECTED
+          ? new BridgeError("Aseprite is still reconnecting. Ask again in some seconds, and do not repeat the change until this answers.", error.code) : error);
+      }
     }
   );
 
