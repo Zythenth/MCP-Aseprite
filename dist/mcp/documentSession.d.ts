@@ -6,21 +6,11 @@
  */
 import type { CommandDispatcher } from "../bridge/dispatcher.js";
 import type { BridgeDocumentRef } from "../bridge/protocol.js";
-import type { BridgeCanvasPayload } from "../image/bridgeCanvas.js";
+import type { PaintedPart } from "./paintingResult.js";
 export interface Permit {
     authorization?: string;
     intention?: string;
     pass?: string;
-}
-export interface Painted {
-    intervention: object;
-    bounds?: {
-        x: number;
-        y: number;
-        width: number;
-        height: number;
-    };
-    preview?: BridgeCanvasPayload;
 }
 export declare class DocumentSession {
     /** The dispatcher that the tools use: it says the document of the call in every command. */
@@ -42,7 +32,7 @@ export declare class DocumentSession {
         result: T;
         document: BridgeDocumentRef | null;
         userDrawing?: boolean;
-        painted?: Painted;
+        painted?: PaintedPart;
     }>;
     /**
      * Called with what an answer is about, once the client is going to get it. Answers with the

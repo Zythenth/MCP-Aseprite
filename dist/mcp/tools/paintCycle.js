@@ -1,6 +1,8 @@
 import { z } from "zod";
+import { BridgeError } from "../../bridge/protocol.js";
 import { decodeBridgeCanvas } from "../../image/bridgeCanvas.js";
 import { paintingView } from "../../image/paintingView.js";
+import { showPainted } from "../paintingResult.js";
 import { hexColor, layerIndex, layerName } from "../parameters.js";
 import { bridgeToolError, bridgeToolResult } from "./common.js";
 import { rowsText } from "./pixelInput.js";
@@ -32,11 +34,20 @@ export function registerPaintCycleTools(server, dispatcher) {
             looks.delete(looks.keys().next().value);
         return before;
     };
+    /** The picture again, for who lost it or did not read its number well. */
+    const unseenResult = async (error) => {
+        if (!(error instanceof BridgeError) || error.code !== "EVALUATION_REQUIRED")
+            return null;
+        const { resultId, bounds, frameNumber, ...details } = error.details;
+        const preview = await dispatcher.send("get_canvas", { frameNumber }).catch(() => undefined);
+        const { images, about } = showPainted({ intervention: { resultId }, bounds, preview });
+        return { isError: true, content: [...images, { type: "text", text: JSON.stringify({ success: false, code: error.code, error: error.message, details, view: about.view }) }] };
+    };
     server.tool("observe_painting", "Look before painting. Returns the sprite as it is now, a close view of the last change, and the authorization for one intervention. After each intervention, say here what you see in its result and what you decided.", {
         layerName: layerName("Layer to paint on").optional(),
         layerIndex: layerIndex("Layer to paint on").optional(),
         frameNumber: z.number().int().positive().optional().describe("Frame to paint on. Default: the active one"),
-        resultId: z.string().max(64).optional().describe("After an intervention: the one that came with its picture"),
+        resultId: z.string().max(64).optional().describe("After an intervention: the number written under its picture"),
         evaluation: z.string().max(1000).optional().describe("After an intervention: what its picture shows, and what is right or wrong in it"),
         decision: z.enum(["continue", "correct"]).optional().describe("After an intervention: go on, or fix it next. To take it back, use undo_intervention"),
         also: z.array(z.enum(["silhouette", "difference"])).max(2).optional().describe("More pictures: only the shape, in black; what changed since your last look, over the rest faded"),
@@ -51,7 +62,7 @@ export function registerPaintCycleTools(server, dispatcher) {
             return { content: [...images, { type: "text", text: JSON.stringify({ ...result, view: also.includes("difference") && !before ? { ...view, difference: "This is your first look at it." } : view }) }] };
         }
         catch (error) {
-            return bridgeToolError(error);
+            return await unseenResult(error) ?? bridgeToolError(error);
         }
     });
     server.tool("paint_intervention", "Paints one small set of pixels with a single visual intention, seen by the user as it is painted, and returns the picture of the result. It is one undo step.", {
@@ -78,7 +89,7 @@ export function registerPaintCycleTools(server, dispatcher) {
         }
     });
     server.tool("undo_intervention", "Takes back your last intervention, and returns the picture without it. Refuses when somebody changed the sprite after it.", {
-        resultId: z.string().max(64).optional().describe("With evaluation: the one that came with its picture"),
+        resultId: z.string().max(64).optional().describe("With evaluation: the number written under its picture"),
         evaluation: z.string().max(1000).optional().describe("What was wrong with it"),
     }, async (params) => {
         try {

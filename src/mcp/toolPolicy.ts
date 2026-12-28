@@ -2,11 +2,11 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import type { BridgeDocumentRef } from "../bridge/protocol.js";
 import { contractOf } from "../bridge/contracts/commands.js";
-import { paintingView } from "../image/paintingView.js";
 import { LIVE_PAINTING_STAGES } from "./livePaintingState.js";
 import type { Toolset } from "../config.js";
-import type { DocumentSession, Painted } from "./documentSession.js";
+import type { DocumentSession } from "./documentSession.js";
 import type { DocumentWork } from "./documentWork.js";
+import { showPainted, type PaintedPart } from "./paintingResult.js";
 import { toolParameters } from "./parameters.js";
 import { isAboutNoSprite, isReadOnlyTool, toolClass, toolHints, toolNeedsDocument } from "./toolClasses.js";
 
@@ -42,11 +42,11 @@ function withFields(result: any, document: BridgeDocumentRef | null, warnings: s
 }
 
 /** The picture that the next decision is made from goes with every intervention. */
-function withPainting(result: any, { intervention, bounds, preview }: Painted): any {
+function withPainting(result: any, painted: PaintedPart): any {
   if (result?.isError || !Array.isArray(result?.content)) return result;
-  const { images, view } = preview ? paintingView(preview, bounds) : { images: [], view: undefined };
+  const { images, about } = showPainted(painted);
   const others = result.content.filter((item: any) => item.type !== "image");
-  return withFields({ ...result, content: [...images, ...others] }, null, [], { intervention, view });
+  return withFields({ ...result, content: [...images, ...others] }, null, [], about);
 }
 
 /** The MCP library closes the connection of a client that gets more than 10 MB in one answer. */

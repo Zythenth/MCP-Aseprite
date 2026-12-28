@@ -58,6 +58,33 @@ async function runExamples(harness: TestHarness, call: (name: string, args?: Rec
   await call("batch_export_sprites", { inputDirectory: harness.file("in"), outputDirectory: harness.file("out") });
 }
 
+/** They go without an authorization while a sprite is painted in steps, because none of them adds a drawing that was not there. */
+const NOT_PAINTING = {
+  "make room for a drawing": ["create_layer", "create_group", "create_tilemap_layer", "create_tileset", "new_sprite", "resize_canvas"],
+  "move, order, show or join what is there": [
+    "rename_layer", "set_layer_visibility", "set_layer_opacity", "move_layer", "move_layer_to_group", "ungroup_layer", "set_layer_blend_mode",
+    "merge_down_layer", "flatten_layers", "set_cel_position", "set_cel_opacity", "link_cel", "unlink_cel", "move_cel",
+  ],
+  "take away": ["delete_layer", "delete_cel", "delete_frame", "delete_tileset"],
+  "whole frames of the animation, one at a time in each layer": ["create_frame", "duplicate_frame", "move_frame", "set_frame_duration", "set_frame_durations", "create_tag", "update_tag", "delete_tag"],
+  "one color for another, with the same shapes": ["set_palette_color"],
+  "marks that are not art": ["create_slice", "update_slice", "delete_slice", "set_selection", "clear_selection", "invert_selection", "reserve_document", "release_document"],
+  "go to another place": ["open_sprite", "select_document", "select_layer", "select_frame"],
+  "history of what was already done": ["undo", "redo", "undo_intervention"],
+};
+/** These decide by what they are asked: create_cel with a color and copy_cel to another layer paint, and run_together is each of its steps. */
+const SOMETIMES_PAINTING = ["create_cel", "copy_cel", "run_together"];
+
+describe("painting in steps", () => {
+  it("every command that changes the sprite either needs an authorization or has a reason not to", () => {
+    const changing = Object.entries(COMMAND_CONTRACTS).filter(([, { access }]) => !["read", "file"].includes(access));
+    const painting = changing.filter(([, { access }]) => ["paint", "fill"].includes(access));
+    for (const [name, { params }] of painting) expect(Object.keys(params), name).toEqual(expect.arrayContaining(["authorization", "intention"]));
+    const others = changing.filter(([, { access }]) => !["paint", "fill"].includes(access)).map(([name]) => name);
+    expect(others.sort()).toEqual([...Object.values(NOT_PAINTING).flat(), ...SOMETIMES_PAINTING, "batch_animation_edits"].sort());
+  });
+});
+
 describe("command contract", () => {
   it("every command runs in a shared scenario or says why it does not", () => {
     const used = new Set(SCENARIOS.flatMap((scenario) => scenario.steps.map((step) => step.command)));

@@ -25,7 +25,7 @@ Observar, planejar uma intervenção, pintar, observar o resultado, avaliar e de
 2. Planejar: a partir dessa imagem, escolha uma coisa só, pequena o bastante para ser julgada sozinha, como a nuca ou a sombra debaixo do braço.
 3. Pintar: envie com `paint_intervention`, a autorização e a intenção. Qualquer outra ferramenta de pintura também as aceita. Os limites são os da resposta de `observe_painting`. Cubra uma massa grande com uma forma preenchida ou um balde de tinta, sozinhos.
 4. Observar o resultado: olhe a imagem que volta antes de enviar qualquer outra coisa.
-5. Avaliar: a próxima `observe_painting` pede o `resultId` que veio com essa imagem e, em `evaluation`, o que ela mostra. Diga o que está lá, certo ou errado, e não o que se pretendia.
+5. Avaliar: a próxima `observe_painting` pede o `resultId`, que é o número escrito embaixo dessa imagem, e, em `evaluation`, o que ela mostra. Diga o que está lá, certo ou errado, e não o que se pretendia.
 6. Decidir: seguir ou corrigir, em `decision`. Quando o desenho piorou, use `undo_intervention`.
 
 - Nunca escreva o desenho inteiro antes para depois enviá-lo em partes. Cada intervenção é decidida pela imagem da anterior.

@@ -3,6 +3,7 @@ import { expectedExtensionBuild, ownBuild } from "../../bridge/build.js";
 import { BridgeError, BridgeErrorCode } from "../../bridge/protocol.js";
 import { config } from "../../config.js";
 import { logger } from "../../logger.js";
+import { showPainted } from "../paintingResult.js";
 import { bridgeToolError, bridgeToolResult } from "./common.js";
 const textResult = (value, isError = false) => ({ content: [{ type: "text", text: JSON.stringify(value) }], ...(isError ? { isError } : {}) });
 const named = (build) => (build ? `${build.version} (${build.build})` : "unknown");
@@ -31,7 +32,10 @@ export function registerStatusTool(server, dispatcher, state) {
     server.tool("get_operation", "Tells what became of a change that answered OPERATION_UNKNOWN: done, failed, cancelled, running or unknown.", { operationId: z.string().min(8).max(64) }, async ({ operationId }) => {
         try {
             const { startedAt: _startedAt, ...operation } = await dispatcher.send("get_operation", { operation: operationId });
-            return bridgeToolResult(operation);
+            if (!operation.result?.intervention)
+                return bridgeToolResult(operation);
+            const { preview: _preview, ...result } = operation.result, { images, about } = showPainted(operation.result);
+            return { content: [...images, ...bridgeToolResult({ ...operation, result: { ...result, ...about } }).content] };
         }
         catch (error) {
             return bridgeToolError(error instanceof BridgeError && error.code === BridgeErrorCode.DISCONNECTED

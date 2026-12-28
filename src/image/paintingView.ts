@@ -1,6 +1,7 @@
 import { decodeBridgeCanvas, showImage, type BridgeCanvasPayload } from "./bridgeCanvas.js";
 import { ERASED_COLOR, colorName, differenceOf, neutralBackground, onBackground, silhouetteOf } from "./looks.js";
-import type { ImageBuffer } from "./png.js";
+import { withLabel } from "./pictureLabel.js";
+import { decodePngBase64Sync, encodeRgbaToPngBase64, type ImageBuffer } from "./png.js";
 
 interface Bounds { x: number; y: number; width: number; height: number }
 
@@ -54,10 +55,12 @@ export interface MoreViews {
   silhouette?: boolean;
   /** The drawing as it was, to show what is different. */
   before?: ImageBuffer;
+  /** Written under the picture of the whole. */
+  label?: string;
 }
 
 /** The whole drawing, and from close the part that changed, unless that is nearly all of it. */
-export function paintingView(canvas: BridgeCanvasPayload | ImageBuffer, changed?: Bounds, { silhouette, before }: MoreViews = {}): { images: any[]; view: object } {
+export function paintingView(canvas: BridgeCanvasPayload | ImageBuffer, changed?: Bounds, { silhouette, before, label }: MoreViews = {}): { images: any[]; view: object } {
   const image = "data" in canvas ? canvas : decodeBridgeCanvas(canvas);
   const background = neutralBackground(image), shown = onBackground(image, background);
   const images: any[] = [];
@@ -84,6 +87,10 @@ export function paintingView(canvas: BridgeCanvasPayload | ImageBuffer, changed?
   const view: Record<string, unknown> = { background: colorName(background) };
   const isPart = changed !== undefined && changed.width > 0 && changed.height > 0 && isSmall(changed);
   view.whole = picture(shown, WHOLE_SIDE, isPart);
+  if (label) {
+    const { data, width, height } = withLabel(decodePngBase64Sync(images[0].data), label);
+    images[0].data = encodeRgbaToPngBase64(data, width, height).base64;
+  }
   const close = isPart ? part(shown, changed) : null;
   if (close) view.changedPart = close;
   if (silhouette) view.silhouette = picture(silhouetteOf(image), PART_SIDE, isPart);

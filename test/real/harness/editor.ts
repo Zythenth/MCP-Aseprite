@@ -11,6 +11,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { PNG } from "pngjs";
+import { readLabel } from "../../harness/readLabel.js";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 
@@ -360,11 +361,14 @@ export class RealEditor {
     const text = raw.content.filter((item: any) => item.type === "text").map((item: any) => item.text).join("\n");
     let json: any;
     try { json = JSON.parse(text); } catch { json = undefined; }
+    const images = raw.content.filter((item: any) => item.type === "image");
+    // The number of a result is only in its picture.
+    if (json?.intervention && images.length > 0) json.intervention.resultId = readLabel(images[0].data);
     return {
       isError: Boolean(raw.isError),
       json,
       text,
-      images: raw.content.filter((item: any) => item.type === "image"),
+      images,
       ms: performance.now() - startedAt,
     };
   }

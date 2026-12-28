@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { contractOf } from "../bridge/contracts/commands.js";
-import { paintingView } from "../image/paintingView.js";
 import { LIVE_PAINTING_STAGES } from "./livePaintingState.js";
+import { showPainted } from "./paintingResult.js";
 import { toolParameters } from "./parameters.js";
 import { isAboutNoSprite, isReadOnlyTool, toolClass, toolHints, toolNeedsDocument } from "./toolClasses.js";
 function failure(code, error, details) {
@@ -32,12 +32,12 @@ function withFields(result, document, warnings, active = null) {
     return { ...result, content: [...content, { type: "text", text: JSON.stringify({ ...about, ...(warnings.length > 0 ? { warnings } : {}) }) }] };
 }
 /** The picture that the next decision is made from goes with every intervention. */
-function withPainting(result, { intervention, bounds, preview }) {
+function withPainting(result, painted) {
     if (result?.isError || !Array.isArray(result?.content))
         return result;
-    const { images, view } = preview ? paintingView(preview, bounds) : { images: [], view: undefined };
+    const { images, about } = showPainted(painted);
     const others = result.content.filter((item) => item.type !== "image");
-    return withFields({ ...result, content: [...images, ...others] }, null, [], { intervention, view });
+    return withFields({ ...result, content: [...images, ...others] }, null, [], about);
 }
 /** The MCP library closes the connection of a client that gets more than 10 MB in one answer. */
 const MAX_ANSWER_BYTES = 8 * 1024 * 1024;

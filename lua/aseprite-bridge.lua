@@ -1695,7 +1695,7 @@ end
 -- Command Contract
 -- ------------------------------------------------------------------------------
 -- BEGIN GENERATED CONTRACT (npm run generate:contract; do not edit by hand)
-local BRIDGE_VERSION, BRIDGE_BUILD = "0.1.0", "c9d623257426"
+local BRIDGE_VERSION, BRIDGE_BUILD = "0.1.0", "b864d11b6c72"
 local COMMAND_CONTRACT = {
   aseprite_status = { access = "read", readOnly = true, params = { } },
   get_sprite_info = { access = "read", readOnly = true, params = { } },
@@ -1748,7 +1748,7 @@ local COMMAND_CONTRACT = {
   set_cel_opacity = { access = "structure", needsDocument = true, params = { layerName = "string", layerIndex = "int", frameNumber = "int", returnPreview = "bool", opacity = "int!" } },
   link_cel = { access = "structure", needsDocument = true, params = { sourceLayerName = "string", sourceLayerIndex = "int", sourceFrame = "int!", targetLayerName = "string", targetLayerIndex = "int", targetFrame = "int!", replaceExisting = "bool", returnPreview = "bool" } },
   unlink_cel = { access = "structure", needsDocument = true, params = { layerName = "string", layerIndex = "int", frameNumber = "int", returnPreview = "bool" } },
-  copy_cel = { access = "structure", needsDocument = true, params = { sourceLayerName = "string", sourceLayerIndex = "int", sourceFrame = "int!", targetLayerName = "string", targetLayerIndex = "int", targetFrame = "int!", replaceExisting = "bool", returnPreview = "bool", intention = "string" } },
+  copy_cel = { access = "structure", needsDocument = true, params = { sourceLayerName = "string", sourceLayerIndex = "int", sourceFrame = "int!", targetLayerName = "string", targetLayerIndex = "int", targetFrame = "int!", replaceExisting = "bool", returnPreview = "bool", authorization = "string", intention = "string", pass = "string" } },
   move_cel = { access = "structure", needsDocument = true, params = { sourceLayerName = "string", sourceLayerIndex = "int", sourceFrame = "int!", targetLayerName = "string", targetLayerIndex = "int", targetFrame = "int!", replaceExisting = "bool", returnPreview = "bool", intention = "string" } },
   list_slices = { access = "read", readOnly = true, params = { withKeys = "bool" } },
   get_slice = { access = "read", readOnly = true, params = { name = "string!" } },
@@ -1981,7 +1981,7 @@ local cycle = {
   -- Pixels changed by one intervention; by one fill, which covers a shape in a single decision; and the
   -- size of the box around loose pixels, because a few pixels all over the drawing are many decisions.
   limits = { pixels = 64, fill = 4096, area = 576 },
-  given = {}, last = {}, current = nil
+  given = {}, current = nil
 }
 local MAX_INTERVENTIONS = 500
 
@@ -2001,15 +2001,25 @@ function cycle.settings()
   return cycle.on and table.concat({ cycle.limits.pixels, cycle.limits.fill, cycle.limits.area }, ",") or "off"
 end
 
+-- Refuses an area of one color made of many loose pieces, as a selection can be: each piece is a decision.
+function cycle.checkPieces(runs, rows)
+  local limit = rows + cycle.limits.pixels
+  if cycle.current and runs > limit then
+    fail("INTERVENTION_TOO_LARGE", "Nothing was done: what is selected there is in " .. runs .. " separate pieces of a row, and one fill of these " .. rows .. " rows may have up to "
+      .. limit .. ". Select one part of the drawing, without holes. The authorization still counts.", { pieces = runs, limit = limit })
+  end
+end
+
 -- Refuses what is too much for one intervention. `area` is the box around the pixels, when they are loose.
-function cycle.check(count, large, area)
+function cycle.check(count, large, area, what)
   if not cycle.current then return end
+  what = what or "pixels"
   local limit = large and cycle.limits.fill or cycle.limits.pixels
   if count > limit then
-    fail("INTERVENTION_TOO_LARGE", "Nothing was done: this changes " .. count .. " pixels, and one " .. (large and "fill" or "intervention") .. " may change up to "
-      .. limit .. ". Paint a part of it, look at the result, and decide the next one from there. The authorization still counts.", { pixels = count, limit = limit })
+    fail("INTERVENTION_TOO_LARGE", "Nothing was done: this changes " .. count .. " " .. what .. ", and one " .. (large and "fill" or "intervention") .. " may change up to "
+      .. limit .. ". Paint a part of it, look at the result, and decide the next one from there. The authorization still counts.", { [what] = count, limit = limit })
   elseif area and area > cycle.limits.area then
-    fail("INTERVENTION_TOO_LARGE", "Nothing was done: these pixels are spread over a box of " .. area .. " pixels, and the box of one intervention may have up to "
+    fail("INTERVENTION_TOO_LARGE", "Nothing was done: these " .. what .. " are spread over a box of " .. area .. " " .. what .. ", and the box of one intervention may have up to "
       .. cycle.limits.area .. ". Work on one part of the drawing at a time. The authorization still counts.", { area = area, limit = cycle.limits.area })
   end
 end
@@ -2208,6 +2218,7 @@ local function paintEdit(params, spr, layer, frame, cel, edit)
   if cycle.current then
     local entry = cycle.current
     cycle.check(edit.count, entry.access == "fill" or params.filled == true, LOOSE_PIXELS[entry.command] and bounds.width * bounds.height or nil)
+    if params.withinSelection then cycle.checkPieces(#edit.runs, bounds.height) end
   end
   -- In a history of several branches, the steps that are joined in the end would stay in it.
   if edit.count > 1 and (params.intervalMs or 0) > 0 and documents.request and not state.isExecutingMcp and not app.preferences.undo.allow_nonlinear_history then
@@ -4281,6 +4292,8 @@ handlers.set_tiles = function(params)
   end
   local tileSize = layer.tileset.grid.tileSize
   cycle.check(changed * tileSize.width * tileSize.height, true)
+  -- A tile is placed by one decision, however small it is.
+  if changed > 0 then cycle.check(changed, false, (maxX - minX + 1) * (maxY - minY + 1), "tiles") end
   if changed == 0 then return wroteTo(spr, layer, frame, { success = true, changed = false, tilesChanged = 0, bounds = { x = 0, y = 0, width = 0, height = 0 } }) end
   executeMcpMutation(function()
     if cel then
@@ -5974,12 +5987,25 @@ function documents.beforeUserCommand(event)
   end
 end
 
--- What was given with the last picture to each conversation: { authorization, document, revision, layer, frame, hash }.
-local function hashOf(text)
+-- A number for what a picture shows. What is under a pixel that is not seen does not count. Of a large
+-- one, the file is what is compared, because going over its pixels would hold the editor.
+local function hashOf(image)
+  local seen = image.width * image.height <= 1048576
+  local text = seen and image.bytes or pngBase64Of(function(path) image:saveAs(path) end)
   local hash = -3750763034362895579
   local whole = #text // 8 * 8
-  for at = 1, whole, 8 do hash = (hash ~ string.unpack("<i8", text, at)) * 1099511628211 end
-  for at = whole + 1, #text do hash = (hash ~ text:byte(at)) * 1099511628211 end
+  for at = 1, whole, 8 do
+    local two = string.unpack("<i8", text, at)
+    if seen then
+      if two & 0xff000000 == 0 then two = two & ~0xffffffff end
+      if two >> 56 == 0 then two = two & 0xffffffff end
+    end
+    hash = (hash ~ two) * 1099511628211
+  end
+  for at = whole + 1, #text, 4 do
+    local one = seen and string.unpack("<I4", text, at) or text:byte(at)
+    hash = (hash ~ (seen and one >> 24 == 0 and 0 or one)) * 1099511628211
+  end
   return string.format("%016x", hash)
 end
 
@@ -5992,9 +6018,12 @@ local function said(text, least)
   return type(text) == "string" and #text:gsub("%s", "") >= least
 end
 
--- A new cel full of a color is a painting like any other.
+-- A new cel full of a color is a painting like any other. So is a copy to another layer: a stamp on many
+-- layers would draw anything without a look. To another frame of its layer, it is animation.
 function cycle.accessOf(command, params)
   if command == "create_cel" and params.color and parseHexRgba(params.color).a > 0 then return "fill" end
+  if command == "copy_cel" and app.sprite
+    and resolveAnyLayer(app.sprite, params, "sourceLayerName", "sourceLayerIndex") ~= resolveAnyLayer(app.sprite, params, "targetLayerName", "targetLayerIndex") then return "fill" end
   return COMMAND_CONTRACT[command].access
 end
 
@@ -6036,14 +6065,17 @@ function cycle.begin(command, params, access)
   if not said(params.intention, 3) then fail("INTENTION_REQUIRED", "Nothing was done: say in 'intention' what this intervention is for. The authorization still counts.") end
 
   if command ~= "set_tile_pixels" then
-    local spr = document.sprite
-    if params.layerName == nil and params.layerIndex == nil then params.layerName = given.layer end
-    if params.frameNumber == nil then params.frameNumber = given.frame end
-    if layerId(resolveAnyLayer(spr, params)) ~= given.layer or params.frameNumber ~= given.frame then
+    local name, index, number = "layerName", "layerIndex", "frameNumber"
+    if command == "copy_cel" then name, index, number = "targetLayerName", "targetLayerIndex", "targetFrame" end
+    if params[name] == nil and params[index] == nil then params[name] = given.layer end
+    if params[number] == nil then params[number] = given.frame end
+    if layerId(resolveAnyLayer(document.sprite, params, name, index)) ~= given.layer or params[number] ~= given.frame then
       again("the authorization is for layer '" .. given.layerName .. "' and frame " .. given.frame .. ".")
     end
   end
   cycle.given[documents.client] = nil
+  -- What is undone leaves the history with the next change.
+  cycle.settle(document)
   return {
     command = command, access = access, client = documents.client, document = document, given = given, mark = documents.mark(document),
     intention = params.intention, pass = params.pass
@@ -6064,16 +6096,42 @@ function cycle.finish(entry, ok, result)
       layer = entry.given.layerName, frameNumber = entry.given.frame, pixelsChanged = result.pixelsChanged, tilesChanged = result.tilesChanged,
       bounds = result.bounds, at = os.time()
     }
-    list[#list + 1] = note
+    local steps, position = documents.steps(document)
+    while position > 1 and steps[position].client ~= entry.client do position = position - 1 end
+    list[#list + 1] = { note = note, client = entry.client, mark = entry.mark, serial = steps[position] and steps[position].serial }
     if #list > MAX_INTERVENTIONS then table.remove(list, 1) end
-    cycle.last[entry.client] = { document = document, note = note, mark = entry.mark }
     -- Only who got this answer can say something about its picture.
-    note.resultId = string.format("%08x", math.random(0, 0xffffffff))
+    note.resultId = string.format("%05d", math.random(0, 99999))
     result.intervention = { number = note.number, resultId = note.resultId,
-      next = "Look at this picture. Then call observe_painting with this resultId, what you see in the picture and your decision, or undo_intervention." }
+      next = "Look at the picture. Then call observe_painting with the resultId, which is the number written under it, what you see there and your decision, or undo_intervention." }
     if not result.preview then addPreview(result, document.sprite, math.min(entry.given.frame, #document.sprite.frames)) end
+    if hashOf(renderFrameImage(document.sprite, math.min(entry.given.frame, #document.sprite.frames))) == entry.given.hash then
+      result.intervention.hidden = true
+      result.warnings = result.warnings or listOf()
+      table.insert(result.warnings, "Nothing of this shows in the picture: something covers it, or it is transparent. Decide with what the picture shows, or take it back.")
+    end
   elseif document.revision == entry.given.revision and (ok or result.code ~= "PAINTING_STOPPED") and not cycle.given[entry.client] then
     cycle.given[entry.client] = entry.given
+  end
+end
+
+-- Finds out which interventions are in the sprite now, by the undo history. Those that left the history
+-- stay as they were. What was taken back and came back by redoing is a result that nobody evaluated.
+function cycle.settle(document)
+  local steps, position = documents.steps(document)
+  local there = {}
+  for index, step in ipairs(steps) do there[step.serial] = index <= position end
+  for _, record in ipairs(document.interventions or {}) do
+    if there[record.serial] ~= nil then record.away = not there[record.serial] end
+    if record.note.decision == "undo" and not record.away then record.note.decision, record.note.evaluation = nil, nil end
+  end
+end
+
+-- The last intervention of this conversation, or the last one that still has to be evaluated.
+function cycle.lastOf(document, client, owed)
+  for index = #(document.interventions or {}), 1, -1 do
+    local record = document.interventions[index]
+    if record.client == client and (not owed or not record.note.decision) then return record end
   end
 end
 
@@ -6082,17 +6140,34 @@ handlers.observe_painting = function(params)
   local document = documents.active()
   if not document then error("No active sprite open in Aseprite.") end
   if documents.painting then fail("PAINTING", "A painting is going on. Wait for it to end, and look at the result.") end
-  local spr, last = document.sprite, cycle.last[documents.client]
+  cycle.settle(document)
+  local spr, owed = document.sprite, cycle.lastOf(document, documents.client, true)
   local layer, frame = resolveTargetLayer(spr, params), resolveTargetFrame(spr, params.frameNumber)
-  if last and last.document == document and not last.note.decision then
-    if params.resultId ~= last.note.resultId or not said(params.evaluation, 10) or not params.decision then
-      fail("EVALUATION_REQUIRED", "Say first what you see in the result of intervention " .. last.note.number .. ": its 'resultId', which came with its picture, what the picture shows, in 'evaluation', "
-        .. "and what you decided, in 'decision': continue, or correct. To take it back, use undo_intervention.", { intervention = last.note.number })
+  local shown = layer
+  while cycle.on and shown ~= spr do
+    if not shown.isVisible then
+      fail("LAYER_HIDDEN", "Nothing was done: '" .. shown.name .. "' is hidden, so no picture would show what is painted on '" .. layer.name .. "'. Show it with set_layer_visibility, or choose another layer.")
     end
-    last.note.evaluation, last.note.decision = params.evaluation, params.decision
+    shown = shown.parent
   end
-  local result = addPicture({}, renderFrameImage(spr, frame.frameNumber))
-  local hash = hashOf(result.rgbaBase64 or result.pngBase64)
+  local function again(why)
+    local note = owed.note
+    fail("EVALUATION_REQUIRED", why .. " Here is the picture of intervention " .. note.number .. " again. Send its 'resultId', which is the number written under it, what the picture shows, in 'evaluation', "
+      .. "and what you decided, in 'decision': continue, or correct. To take it back, use undo_intervention.",
+      { intervention = note.number, resultId = note.resultId, bounds = note.bounds, frameNumber = math.min(note.frameNumber, #spr.frames) })
+  end
+  if owed then
+    if not params.resultId or not said(params.evaluation, 10) or not params.decision then again("Say first what you see in your last result.") end
+    if params.resultId ~= owed.note.resultId then again("'" .. params.resultId .. "' is not the number of this result.") end
+    for _, other in ipairs(document.interventions) do
+      if other.note.evaluation == params.evaluation then again("That is word for word what was said of intervention " .. other.note.number .. ". Say what this one shows.") end
+    end
+    owed.note.evaluation, owed.note.decision = params.evaluation, params.decision
+    owed = cycle.lastOf(document, documents.client, true)
+    if owed then again("There is one more that nobody evaluated.") end
+  end
+  local picture = renderFrameImage(spr, frame.frameNumber)
+  local result, hash = addPicture({}, picture), hashOf(picture)
   local authorization = string.format("%08x%08x", math.random(0, 0xffffffff), math.random(0, 0xffffffff))
   local given = { authorization = authorization, document = document.id, revision = document.revision, layer = layerId(layer), layerName = layer.name, frame = frame.frameNumber, hash = hash }
   cycle.given[documents.client] = given
@@ -6100,20 +6175,22 @@ handlers.observe_painting = function(params)
   result.layer, result.layerId, result.frameNumber, result.hash = layer.name, given.layer, given.frame, hash
   result.steps, result.limits = cycle.on, cycle.on and cycle.limits or nil
   local recent = document.interventions and document.interventions[#document.interventions]
+  recent = recent and recent.note
   if recent and recent.frameNumber == given.frame and recent.bounds then result.lastChange = { number = recent.number, bounds = recent.bounds } end
   return result
 end
 
 -- Takes back the last intervention of this conversation, and shows the sprite without it.
 handlers.undo_intervention = function(params)
-  local document, last = documents.active(), cycle.last[documents.client]
-  if not document or not last or last.document ~= document then error("There is no intervention of yours to undo in this sprite.") end
+  local document = documents.active()
+  if document then cycle.settle(document) end
+  local last = document and cycle.lastOf(document, documents.client)
+  if not last or last.note.decision == "undo" then error("There is no intervention of yours to undo in this sprite.") end
   if params.evaluation and params.resultId ~= last.note.resultId then
-    fail("EVALUATION_REQUIRED", "Nothing was undone: an evaluation needs the 'resultId' that came with the picture of intervention " .. last.note.number .. ". Send both, or none.")
+    fail("EVALUATION_REQUIRED", "Nothing was undone: an evaluation needs the 'resultId', the number written under the picture of intervention " .. last.note.number .. ". Send both, or none.")
   end
   local result = handlers.undo({ mark = last.mark })
-  last.note.undone, last.note.decision, last.note.evaluation = true, "undo", params.evaluation
-  cycle.last[documents.client] = nil
+  last.note.decision, last.note.evaluation, last.away = "undo", params.evaluation, true
   result.intervention = { number = last.note.number, next = "Look at the sprite with observe_painting before the next one." }
   addPreview(result, document.sprite, math.min(last.note.frameNumber, #document.sprite.frames))
   return result
@@ -6122,8 +6199,14 @@ end
 handlers.get_painting_log = function(params)
   local document = documents.active()
   if not document then error("No active sprite open in Aseprite.") end
+  cycle.settle(document)
   local all, list = document.interventions or {}, listOf()
-  for index = math.max(1, #all - (params.limit or 50) + 1), #all do table.insert(list, all[index]) end
+  for index = math.max(1, #all - (params.limit or 50) + 1), #all do
+    local entry = {}
+    for name, value in pairs(all[index].note) do if name ~= "resultId" then entry[name] = value end end
+    if all[index].away then entry.undone = true end
+    table.insert(list, entry)
+  end
   return { success = true, steps = cycle.on, limits = cycle.limits, total = document.interventionCount or 0, interventions = list }
 end
 

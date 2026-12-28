@@ -10,7 +10,7 @@ export const PAINTING_POLICY = {
             "Plan: from that picture, choose one thing to do, small enough to judge by itself, such as the back of the head or the shadow under the arm.",
             "Paint: send it with paint_intervention, the authorization and its intention. Any other painting tool also takes them. The limits are the ones in the answer of observe_painting. Cover a large mass with one filled shape or one fill, alone.",
             "Observe the result: look at the picture that comes back, before anything else is sent.",
-            "Evaluate: the next observe_painting asks for the resultId that came with that picture and, in evaluation, for what it shows. Say what is there, right or wrong, and not what was meant.",
+            "Evaluate: the next observe_painting asks for the resultId, which is the number written under that picture, and, in evaluation, for what it shows. Say what is there, right or wrong, and not what was meant.",
             "Decide: continue, or correct, with decision. When it made the drawing worse, use undo_intervention.",
         ],
         rules: [
@@ -28,7 +28,7 @@ export const PAINTING_POLICY = {
             "Planejar: a partir dessa imagem, escolha uma coisa só, pequena o bastante para ser julgada sozinha, como a nuca ou a sombra debaixo do braço.",
             "Pintar: envie com `paint_intervention`, a autorização e a intenção. Qualquer outra ferramenta de pintura também as aceita. Os limites são os da resposta de `observe_painting`. Cubra uma massa grande com uma forma preenchida ou um balde de tinta, sozinhos.",
             "Observar o resultado: olhe a imagem que volta antes de enviar qualquer outra coisa.",
-            "Avaliar: a próxima `observe_painting` pede o `resultId` que veio com essa imagem e, em `evaluation`, o que ela mostra. Diga o que está lá, certo ou errado, e não o que se pretendia.",
+            "Avaliar: a próxima `observe_painting` pede o `resultId`, que é o número escrito embaixo dessa imagem, e, em `evaluation`, o que ela mostra. Diga o que está lá, certo ou errado, e não o que se pretendia.",
             "Decidir: seguir ou corrigir, em `decision`. Quando o desenho piorou, use `undo_intervention`.",
         ],
         rules: [

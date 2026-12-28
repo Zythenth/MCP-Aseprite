@@ -14,12 +14,12 @@ export declare const transparencySummarySchema: z.ZodObject<{
     transparentPixels: z.ZodNumber;
     translucentPixels: z.ZodNumber;
 }, "strict", z.ZodTypeAny, {
-    hasTransparency: boolean;
     transparentPixels: number;
+    hasTransparency: boolean;
     translucentPixels: number;
 }, {
-    hasTransparency: boolean;
     transparentPixels: number;
+    hasTransparency: boolean;
     translucentPixels: number;
 }>;
 export declare const findingInputSchema: z.ZodObject<{
@@ -57,12 +57,12 @@ export declare const findingInputSchema: z.ZodObject<{
     suggestion: z.ZodString;
 }, "strict", z.ZodTypeAny, {
     id: string;
+    severity: "low" | "medium" | "high" | "critical";
     description: string;
     frameOrRange: string | number | {
         from: number;
         to: number;
     };
-    severity: "low" | "medium" | "high" | "critical";
     evidence: string;
     suggestion: string;
     category: string;
@@ -74,12 +74,12 @@ export declare const findingInputSchema: z.ZodObject<{
     } | undefined;
 }, {
     id: string;
+    severity: "low" | "medium" | "high" | "critical";
     description: string;
     frameOrRange: string | number | {
         from: number;
         to: number;
     };
-    severity: "low" | "medium" | "high" | "critical";
     evidence: string;
     suggestion: string;
     category: string;

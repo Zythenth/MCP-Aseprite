@@ -6,6 +6,7 @@ import { BridgeError, BridgeErrorCode, type AsepriteStatusResult } from "../../b
 import { BridgeState } from "../../bridge/state.js";
 import { config } from "../../config.js";
 import { logger } from "../../logger.js";
+import { showPainted } from "../paintingResult.js";
 import { bridgeToolError, bridgeToolResult } from "./common.js";
 
 const textResult = (value: unknown, isError = false) => ({ content: [{ type: "text" as const, text: JSON.stringify(value) }], ...(isError ? { isError } : {}) });
@@ -40,7 +41,9 @@ export function registerStatusTool(server: McpServer, dispatcher: CommandDispatc
     async ({ operationId }) => {
       try {
         const { startedAt: _startedAt, ...operation } = await dispatcher.send<any>("get_operation", { operation: operationId });
-        return bridgeToolResult(operation);
+        if (!operation.result?.intervention) return bridgeToolResult(operation);
+        const { preview: _preview, ...result } = operation.result, { images, about } = showPainted(operation.result);
+        return { content: [...images, ...bridgeToolResult({ ...operation, result: { ...result, ...about } }).content] };
       } catch (error) {
         return bridgeToolError(error instanceof BridgeError && error.code === BridgeErrorCode.DISCONNECTED
           ? new BridgeError("Aseprite is still reconnecting. Ask again in some seconds, and do not repeat the change until this answers.", error.code) : error);

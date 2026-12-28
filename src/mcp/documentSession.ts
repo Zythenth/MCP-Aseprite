@@ -10,7 +10,7 @@ import { contractOf } from "../bridge/contracts/commands.js";
 import type { CommandDispatcher } from "../bridge/dispatcher.js";
 import { runOperation } from "../bridge/operations.js";
 import type { BridgeDocumentRef } from "../bridge/protocol.js";
-import type { BridgeCanvasPayload } from "../image/bridgeCanvas.js";
+import type { PaintedPart } from "./paintingResult.js";
 
 /** Documents remembered; more than that were surely closed. */
 const MAX_REMEMBERED = 100;
@@ -26,12 +26,6 @@ export interface Permit {
   pass?: string;
 }
 
-export interface Painted {
-  intervention: object;
-  bounds?: { x: number; y: number; width: number; height: number };
-  preview?: BridgeCanvasPayload;
-}
-
 interface Call {
   document: Seen | null;
   /** A tool that changes something keeps the layer and the frame that the client knows. */
@@ -39,7 +33,7 @@ interface Call {
   /** What the client said for painting in steps. */
   readonly permit?: Permit;
   /** What came back from an intervention: the picture of its result, and where it was. */
-  painted?: Painted;
+  painted?: PaintedPart;
   /** Ends when the client gives up on the request. */
   readonly signal?: AbortSignal;
   /** The user was drawing while it ran. */
@@ -112,7 +106,7 @@ export class DocumentSession {
   }
 
   /** Runs a tool. `document` is null for tools that only read: they are about the active sprite. */
-  public async run<T>(document: BridgeDocumentRef | null, action: () => Promise<T>, signal?: AbortSignal, permit?: Permit): Promise<{ result: T; document: BridgeDocumentRef | null; userDrawing?: boolean; painted?: Painted }> {
+  public async run<T>(document: BridgeDocumentRef | null, action: () => Promise<T>, signal?: AbortSignal, permit?: Permit): Promise<{ result: T; document: BridgeDocumentRef | null; userDrawing?: boolean; painted?: PaintedPart }> {
     const call: Call = { document, changes: document !== null, signal, permit };
     const result = await this.calls.run(call, action);
     return { result, document: call.document, userDrawing: call.userDrawing, painted: call.painted };

@@ -94,7 +94,7 @@ export function registerCelTools(server: McpServer, dispatcher: CommandDispatche
     catch (error) { return bridgeToolError(error); }
   });
 
-  server.tool("copy_cel", "Copies a cel independently to another image layer/frame, preserving its position and opacity.", {
+  server.tool("copy_cel", "Copies a cel, with its position and opacity, to another frame. To another layer it paints, and needs an authorization.", {
     sourceLayerName: layerName("Source layer").optional(),
     sourceLayerIndex: layerIndex("Source layer").optional(),
     sourceFrame: z.number().int().positive(),

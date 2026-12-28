@@ -1,5 +1,7 @@
 import { decodeBridgeCanvas, showImage } from "./bridgeCanvas.js";
 import { ERASED_COLOR, colorName, differenceOf, neutralBackground, onBackground, silhouetteOf } from "./looks.js";
+import { withLabel } from "./pictureLabel.js";
+import { decodePngBase64Sync, encodeRgbaToPngBase64 } from "./png.js";
 /** Side of the pictures, in pixels. Models pay for them by area, and this is enough to tell one pixel from the next. */
 const WHOLE_SIDE = 256;
 const PART_SIDE = 192;
@@ -43,7 +45,7 @@ function reduced(image, by) {
     return { width, height, data };
 }
 /** The whole drawing, and from close the part that changed, unless that is nearly all of it. */
-export function paintingView(canvas, changed, { silhouette, before } = {}) {
+export function paintingView(canvas, changed, { silhouette, before, label } = {}) {
     const image = "data" in canvas ? canvas : decodeBridgeCanvas(canvas);
     const background = neutralBackground(image), shown = onBackground(image, background);
     const images = [];
@@ -70,6 +72,10 @@ export function paintingView(canvas, changed, { silhouette, before } = {}) {
     const view = { background: colorName(background) };
     const isPart = changed !== undefined && changed.width > 0 && changed.height > 0 && isSmall(changed);
     view.whole = picture(shown, WHOLE_SIDE, isPart);
+    if (label) {
+        const { data, width, height } = withLabel(decodePngBase64Sync(images[0].data), label);
+        images[0].data = encodeRgbaToPngBase64(data, width, height).base64;
+    }
     const close = isPart ? part(shown, changed) : null;
     if (close)
         view.changedPart = close;

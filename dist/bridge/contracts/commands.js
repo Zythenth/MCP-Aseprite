@@ -159,7 +159,7 @@ export const COMMAND_CONTRACTS = {
     set_cel_opacity: command("structure", { ...target, opacity: "int!" }, { ...edited, ...written, opacity: "int!" }),
     link_cel: command("structure", cels, { ...celTransfer, linked: "bool!" }),
     unlink_cel: command("structure", target, { ...edited, ...written, linked: "bool!" }),
-    copy_cel: command("structure", { ...cels, ...why }, { ...celTransfer, copied: "bool!" }),
+    copy_cel: command("structure", { ...cels, ...permit }, { ...celTransfer, copied: "bool!", intervention: "object", warnings: "array" }),
     move_cel: command("structure", { ...cels, ...why }, { ...celTransfer, moved: "bool!" }),
     // --- Slices and selection
     /** With `withKeys`, each slice also has where it is from each frame on, as a person can set by hand in the editor. */
