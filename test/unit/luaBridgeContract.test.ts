@@ -76,7 +76,7 @@ describe("Lua Bridge Contract Parity Tests (100% Parity)", () => {
 
       expect(luaContent).toContain("local RECONNECT_FALLBACK_DELAY_SECONDS = 6");
       expect(luaContent).toContain("local function scheduleReconnectFallback");
-      expect(luaContent).toMatch(/Timer\{[\s\S]*?interval\s*=\s*delay or RECONNECT_FALLBACK_DELAY_SECONDS/);
+      expect(luaContent).toMatch(/Timer\{[\s\S]*?interval\s*=\s*delay or state\.reconnectTries <= QUICK_RECONNECTS and QUICK_RECONNECT_DELAY_SECONDS or RECONNECT_FALLBACK_DELAY_SECONDS/);
       expect(luaContent).toContain("state.connectionGeneration ~= generation");
       expect(luaContent).toContain("stopReconnectFallback()");
       expect(luaContent).toContain("state.reconnectEnabled = false");

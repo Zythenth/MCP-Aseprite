@@ -133,7 +133,7 @@ Só para quem não pode usar a extensão. O `install.ps1` instala a extensão e 
 4. No Aseprite, clique em **File > Scripts > Rescan Scripts Folder**;
 5. Execute **File > Scripts > aseprite-bridge**.
 
-O diálogo do bridge exibirá o estado da conexão (`Connecting...`, `Connected` ou `Disconnected (Reconnecting...)`). Ele tenta se conectar ao servidor em `127.0.0.1:PORT` e reconecta automaticamente. Se a retomada nativa do WebSocket não abrir uma sessão em até seis segundos, o bridge substitui a conexão automaticamente; não é necessário clicar em **Reconnect**.
+O diálogo do bridge exibirá o estado da conexão (`Connecting...`, `Connected` ou `Disconnected (Reconnecting...)`). Ele tenta se conectar ao servidor em `127.0.0.1:PORT` e reconecta automaticamente. Quando o servidor cai e volta, o bridge tenta de novo a cada segundo por dez vezes, e depois a cada seis segundos; não é necessário clicar em **Reconnect**.
 
 Inspeções de canvas e previews retornados pelas ferramentas de pintura são transportados em memória e não precisam gravar PNG temporário. Na primeira exportação ou preview temporal que precise gravar GIF/PNG, o Aseprite ainda pode pedir autorização de arquivo. Depois de conferir que o caminho exibido é o da extensão instalada (`aseprite-mcp-bridge.lua`), marque **Give full trust to this script** e confirme **Give Script Full Access** para não repetir a confirmação a cada saída. Não conceda essa confiança a outro script ou a uma cópia cuja origem você não verificou.
 

@@ -140,8 +140,13 @@ describe.skipIf(!hasRealEditor)("connection of the real editor", () => {
     editor.daemon!.kill("SIGKILL");
     await new Promise((resolve) => editor!.daemon!.once("exit", resolve));
     await editor.startDaemon();
+    const since = Date.now();
     await editor.waitConnected();
+    const took = Date.now() - since;
+    console.log(`The extension came back ${took} ms after the daemon.`);
     expect((await editor.ok("aseprite_status")).hasActiveSprite).toBe(true);
+    // It tries every second. On Windows a try with nobody there takes two seconds more.
+    expect(took).toBeLessThan(3_000 * SLACK);
   });
 
   it("closing the window does not end the bridge, and the menu brings it back in a corner", async () => {
@@ -200,7 +205,12 @@ describe.skipIf(!hasRealEditor)("connection of the real editor", () => {
     } finally { fs.rmSync(other, { force: true }); }
   });
 
-  // On Windows the extension says that it cannot, and the unit tests check that.
+  it("the packaged extension starts its daemon when the name of the user has accents, spaces and parentheses", async () => {
+    editor = await RealEditor.start({ packaged: true, userName: "João (Conceição) ", withDaemon: false, withServer: false, env: { ASEPRITE_MCP_DAEMON_IDLE_MS: "8000" } });
+    await expect.poll(() => editor!.lua("return _G.__ASEPRITE_MCP_BRIDGE.statusText"), { timeout: 20_000 }).toMatch(/^Connected/);
+  });
+
+  // On Windows the extension says that it cannot, when the accents are not in the name of the user, and the unit tests check that.
   it.skipIf(process.platform === "win32")("the packaged extension starts its daemon from a folder with accents, spaces, parentheses and quotes", async () => {
     editor = await RealEditor.start({ packaged: true, extensionFolder: "Ação do João (x86) $HOME `id` & 'teste'", withDaemon: false, withServer: false, env: { ASEPRITE_MCP_DAEMON_IDLE_MS: "8000" } });
     await expect.poll(() => editor!.lua("return _G.__ASEPRITE_MCP_BRIDGE.statusText"), { timeout: 20_000 }).toMatch(/^Connected/);

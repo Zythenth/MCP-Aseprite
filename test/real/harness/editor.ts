@@ -64,6 +64,8 @@ export interface SpriteDump {
 export interface EditorOptions {
   /** Name of the folder of the extension. */
   extensionFolder?: string;
+  /** Name of the user, in the path of the folder that has everything of the editor. */
+  userName?: string;
   /** Another daemon, as when an old one is still running. */
   daemonPath?: string;
   /** Lua bridge under test; MCP_TEST_BRIDGE overrides the default to compare versions. */
@@ -126,7 +128,7 @@ export class RealEditor {
   private readonly dumpSource = fs.readFileSync(path.join(HERE, "dump.lua"), "utf8");
 
   private constructor(private readonly options: EditorOptions) {
-    this.home = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "ase-real-home-")));
+    this.home = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), `ase-real-home-${options.userName ?? ""}`)));
     this.workspace = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "ase-real-work-")));
     makeUserFolder(this.home);
     this.probeDir = path.join(this.home, "probe");
@@ -135,7 +137,7 @@ export class RealEditor {
 
   /** Where the editor of this test keeps its preferences and extensions. */
   private get config(): string {
-    return path.join(this.home, ".config/aseprite");
+    return path.join(this.home, process.platform === "win32" && this.options.userName ? "AppData/Roaming/Aseprite" : ".config/aseprite");
   }
 
   public static async start(options: EditorOptions = {}): Promise<RealEditor> {

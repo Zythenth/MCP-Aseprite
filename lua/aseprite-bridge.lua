@@ -173,6 +173,8 @@ local MAX_SHAPE_COORDINATE = 1000000
 local MAX_TILESET_PIXELS = 16777216
 local MAX_CHANGE_JOURNAL_ENTRIES = 128
 local RECONNECT_FALLBACK_DELAY_SECONDS = 6
+-- A daemon that fell is usually back within two seconds, and asking a port of this computer costs nothing.
+local QUICK_RECONNECTS, QUICK_RECONNECT_DELAY_SECONDS = 10, 1
 local JSON_NULL = {}
 
 -- An empty Lua table is both an empty list and an empty object; this mark says which one it is.
@@ -1695,7 +1697,7 @@ end
 -- Command Contract
 -- ------------------------------------------------------------------------------
 -- BEGIN GENERATED CONTRACT (npm run generate:contract; do not edit by hand)
-local BRIDGE_VERSION, BRIDGE_BUILD = "0.1.0", "2a0e8bf9a997"
+local BRIDGE_VERSION, BRIDGE_BUILD = "0.1.0", "ff80fda1c7f9"
 local COMMAND_CONTRACT = {
   aseprite_status = { access = "read", readOnly = true, params = { } },
   get_sprite_info = { access = "read", readOnly = true, params = { } },
@@ -5714,7 +5716,7 @@ function documents.startPainting(params, spr, layer, frame, cel, edit)
     params = params, sprite = spr, layer = layer, frame = frame, cel = cel, edit = edit, steps = steps,
     command = state.runningCommand, client = documents.client, request = documents.request,
     width = spr.width, height = spr.height, colorMode = spr.colorMode, recent = {}, tail = {}, ticks = 0,
-    painted = 0, perTick = math.ceil(edit.count / ticks), index = 1, offset = 0,
+    painted = 0, perTick = math.ceil(edit.count / ticks), index = 1, offset = 0, planned = ticks * params.intervalMs, since = os.time(),
     mark = documents.mark(documents.of(spr)), approximations = approximations
   }
   -- The cel gets its final size first. The pixels come after it.
@@ -5927,7 +5929,8 @@ end
 
 function documents.paintTick()
   local painting = documents.painting
-  if not painting or painting.paused or painting.busy then return end
+  if not painting or painting.busy then return end
+  if painting.paused then painting.waiting = painting.waiting or os.time() return end
   painting.busy = true
   local ok, problem = pcall(function()
     local open = false
@@ -5936,7 +5939,8 @@ function documents.paintTick()
       return documents.endPainting(false, { code = "DOCUMENT_CLOSED", message = "The sprite was closed while it was being painted." })
     end
     -- A stroke of the user would take in what is painted during it.
-    if app.sprite and documents.userIsDrawing(app.sprite) then return end
+    if app.sprite and documents.userIsDrawing(app.sprite) then painting.waiting = painting.waiting or os.time() return end
+    if painting.waiting then painting.since, painting.waiting = painting.since + os.time() - painting.waiting, nil end
     local spr = painting.sprite
     if spr.width ~= painting.width or spr.height ~= painting.height or spr.colorMode ~= painting.colorMode then
       painting.stop = "The size or the color mode of the sprite changed in the middle of the painting."
@@ -5944,8 +5948,10 @@ function documents.paintTick()
     if painting.stop then return documents.cancelPainting(painting.stop) end
     -- In a tab that is not shown there is nobody to see it.
     if painting.painted >= painting.edit.count or app.sprite ~= spr then return documents.finishPainting() end
+    -- On a busy computer the ticks come late. More than a second behind, it paints more in each one.
+    local due = painting.edit.count * (os.time() - painting.since - 1) * 1000 // painting.planned
     asPainter(painting, function()
-      paintNext(painting, painting.perTick)
+      paintNext(painting, math.max(painting.perTick, due - painting.painted))
       painting.ticks = painting.ticks + 1
       if painting.ticks % TICKS_TO_JOIN == 0 then
         joinRecent(painting)
@@ -6703,9 +6709,10 @@ local function scheduleReconnectFallback(generation, delay)
   end
 
   stopReconnectFallback()
+  state.reconnectTries = (state.reconnectTries or 0) + 1
   local timer
   timer = Timer{
-    interval = delay or RECONNECT_FALLBACK_DELAY_SECONDS,
+    interval = delay or state.reconnectTries <= QUICK_RECONNECTS and QUICK_RECONNECT_DELAY_SECONDS or RECONNECT_FALLBACK_DELAY_SECONDS,
     ontick = function()
       pcall(function() timer:stop() end)
       if state.reconnectTimer == timer then
@@ -6734,7 +6741,7 @@ end
 -- onreceive: Aseprite dispatches that callback from the socket's UI timer.
 -- Deferring the stop by one UI tick shuts down that native retry loop safely,
 -- then the guarded fallback below owns the next attempt.
-local function deferSocketStopAndScheduleReconnect(generation)
+local function deferSocketStopAndScheduleReconnect(generation, delay)
   if not state.reconnectEnabled or state.connectionGeneration ~= generation or state.socketStopTimer then
     return
   end
@@ -6756,7 +6763,7 @@ local function deferSocketStopAndScheduleReconnect(generation)
       if activeWs then
         pcall(function() activeWs:close() end)
       end
-      scheduleReconnectFallback(generation)
+      scheduleReconnectFallback(generation, delay)
     end
   }
   state.socketStopTimer = timer
@@ -6787,8 +6794,9 @@ local function startBridgeHealthCheck()
       -- Closing or renaming a sprite sends no event of its own.
       if state.runningCommands == 0 then documents.report() end
       if not state.authenticated then
+        -- It may only be slow to connect: it gets the longest time.
         if not state.reconnectTimer and not state.socketStopTimer then
-          scheduleReconnectFallback(state.connectionGeneration)
+          scheduleReconnectFallback(state.connectionGeneration, RECONNECT_FALLBACK_DELAY_SECONDS)
         end
         return
       end
@@ -6837,7 +6845,8 @@ initWebSocket = function()
     window.tell(status)
     state.wsOpen = false
     state.authenticated = false
-    deferSocketStopAndScheduleReconnect(generation)
+    -- Who refused once will hardly accept a second later.
+    deferSocketStopAndScheduleReconnect(generation, RECONNECT_FALLBACK_DELAY_SECONDS)
   end
 
   window.tell("Connecting to " .. BRIDGE_HOST .. ":" .. PORT .. "...")
@@ -6921,6 +6930,7 @@ initWebSocket = function()
             if not sent then giveUp("Handshake failed (check server logs)") end
           elseif req.event == "hello_ack" and daemonVerified and details.sessionId == state.sessionId then
             state.authenticated = true
+            state.reconnectTries = 0
             state.reported = {}
             documents.report()
             local syncStatus = details.resyncRequired and "resync required" or "in sync"
