@@ -10,7 +10,7 @@ export interface EvidenceImage extends ImageBuffer {
 export declare function joinRegions(regions: readonly PixelRegion[]): PixelRegion;
 /**
  * Enlarges the same area of one or more frames, side by side on a neutral gray.
- * The panel that carries the finding gets a colored frame outside the art, so no pixel is covered.
+ * The panels that carry the finding get a colored frame outside the art, so no pixel is covered.
  */
-export declare function composeEvidence(images: readonly ImageBuffer[], region: PixelRegion, markedPanel?: number): EvidenceImage;
+export declare function composeEvidence(images: readonly ImageBuffer[], region: PixelRegion, markedPanels?: readonly number[]): EvidenceImage;
 //# sourceMappingURL=evidence.d.ts.map

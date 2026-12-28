@@ -29,7 +29,7 @@ export function buildTuningSet(): CaseBook {
   book.soundSequence("proportion", "sentry-walk", sentryWalk());
   book.soundSequence("proportion", "hound-run", houndRun());
   book.soundSequence("proportion", "slime-squash-and-stretch", slimeBounce());
-  book.soundSequence("proportion", "spinning-coin", [8, 6, 3, 1, 3, 6].map((radius) => new Canvas(24, 24).ellipse(11.5, 11.5, radius, 8, (x) => x < 11 ? rgb("#F7D774") : rgb("#B98A2F")).outlined(INK)));
+  book.soundSequence("proportion", "spinning-coin", [9, 7, 5, 2, 5, 7].map((radius) => new Canvas(24, 24).ellipse(11.5, 11.5, radius, 9, (x) => x < 11 ? rgb("#F7D774") : rgb("#B98A2F")).outlined(INK)));
   book.soundSequence("proportion", "porter-front-walk", porterWalk());
   book.soundSequence("proportion", "slime-soft-idle", [0, 0, 1, 1, 1, 0].map((value) => slime(value)));
   book.soundSequence("proportion", "sentry-crouch", [0, 1, 2, 3, 3, 3, 2, 1].map((bob) => sentry(2, { bob })), { loop: false });

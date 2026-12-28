@@ -8,9 +8,10 @@ describe("evidence crops", () => {
   it("copies every pixel of the area without covering any", () => {
     const image = sentry(0);
     const evidence = composeEvidence([image], { x: 10, y: 5, width: 6, height: 6 });
-    expect(evidence.crop).toEqual({ x: 7, y: 2, width: 12, height: 12 });
-    for (let y = 0; y < 12; y++) for (let x = 0; x < 12; x++) {
-      const source = ((2 + y) * 32 + 7 + x) * 4;
+    // A small finding is shown with enough of the figure around it.
+    expect(evidence.crop).toEqual({ x: 1, y: 0, width: 24, height: 20 });
+    for (let y = 0; y < 20; y++) for (let x = 0; x < 24; x++) {
+      const source = (y * 32 + 1 + x) * 4;
       if (image.data[source + 3] === 0) continue;
       const target = ((6 + y * evidence.scale) * evidence.width + 6 + x * evidence.scale) * 4;
       expect([...evidence.data.subarray(target, target + 3)]).toEqual([...image.data.subarray(source, source + 3)]);

@@ -34,6 +34,7 @@ function observeSequence(entry: SequenceCase): Observation[] {
     height: first.height,
     playback: resolveAnimationPlayback(inspection, { tagName: "case" }),
     frameBuffers: entry.frames,
+    locomotion: entry.locomotion,
   });
   return report.findings.map((finding) => ({ rule: finding.ruleId, severity: finding.severity, frames: finding.affectedFrames }));
 }

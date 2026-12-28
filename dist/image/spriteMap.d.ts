@@ -39,6 +39,7 @@ export declare class SpriteMap {
     color(index: number): ColorEntry | undefined;
     lightness(index: number): number;
     private collect;
+    visible(): number[];
     /** Neighbors that share an edge and are inside the canvas. */
     edges(index: number): number[];
     /** Neighbors that share an edge or a corner and are inside the canvas. */
@@ -49,7 +50,7 @@ export declare class SpriteMap {
     /** Splits pixels into groups whose members are at most `reach` pixels apart. */
     group(pixels: Iterable<number>, reach?: number): PixelGroup[];
     /** Connected shapes, the largest first. */
-    shapes(): PixelGroup[];
+    shapes(accept?: (index: number) => boolean): PixelGroup[];
 }
 /** Colors that read as light being given off, not as a material: very bright, or bright and vivid. */
 export declare function looksEmissive(color: ColorEntry): boolean;

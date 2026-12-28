@@ -52,6 +52,13 @@ export class SpriteMap {
         }
         return result;
     }
+    visible() {
+        const result = [];
+        for (let index = 0; index < this.ids.length; index++)
+            if (this.ids[index] !== 0)
+                result.push(index);
+        return result;
+    }
     /** Neighbors that share an edge and are inside the canvas. */
     edges(index) { return this.collect(index, EDGES); }
     /** Neighbors that share an edge or a corner and are inside the canvas. */
@@ -100,12 +107,28 @@ export class SpriteMap {
         return groups;
     }
     /** Connected shapes, the largest first. */
-    shapes() {
-        const visible = [];
-        for (let index = 0; index < this.ids.length; index++)
-            if (this.solid(index))
-                visible.push(index);
-        return this.group(visible).sort((a, b) => b.pixels.length - a.pixels.length);
+    shapes(accept = () => true) {
+        const pending = Uint8Array.from(this.ids, (id, index) => id !== 0 && accept(index) ? 1 : 0);
+        const shapes = [];
+        for (let start = 0; start < pending.length; start++) {
+            if (pending[start] === 0)
+                continue;
+            pending[start] = 0;
+            const pixels = [start];
+            for (let cursor = 0; cursor < pixels.length; cursor++) {
+                const x = pixels[cursor] % this.width, y = (pixels[cursor] - x) / this.width;
+                for (let ny = Math.max(0, y - 1); ny <= Math.min(this.height - 1, y + 1); ny++)
+                    for (let nx = Math.max(0, x - 1); nx <= Math.min(this.width - 1, x + 1); nx++) {
+                        const near = ny * this.width + nx;
+                        if (pending[near] === 1) {
+                            pending[near] = 0;
+                            pixels.push(near);
+                        }
+                    }
+            }
+            shapes.push({ pixels, region: this.regionOf(pixels) });
+        }
+        return shapes.sort((a, b) => b.pixels.length - a.pixels.length);
     }
 }
 /** Colors that read as light being given off, not as a material: very bright, or bright and vivid. */

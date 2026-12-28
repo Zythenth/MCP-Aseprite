@@ -1,4 +1,6 @@
 import type { ImageBuffer } from "./png.js";
+import { type LocomotionInput } from "./motionRules.js";
+import type { PixelRegion } from "./spriteMap.js";
 import type { AnimationLayerInspection, AnimationPlayback } from "../mcp/animationSelection.js";
 export type TemporalFindingSeverity = "warning" | "info";
 export type TemporalFindingConfidence = "high" | "medium" | "low";
@@ -36,10 +38,15 @@ export interface TemporalAnalysisFinding {
     confidence: TemporalFindingConfidence;
     method: string;
     limitation: string;
+    /** Frames with the problem. */
     affectedFrames: number[];
+    /** Frames that were fine and served as comparison. */
+    comparedFrames?: number[];
     observedMetrics: Record<string, unknown>;
     description: string;
     suggestion: string;
+    /** Area to look at, in canvas pixels. Missing when the finding is about timing or the whole canvas. */
+    region?: PixelRegion;
 }
 export interface PairwiseStepMetric {
     stepIndex: number;
@@ -94,6 +101,8 @@ export interface PureTemporalAnalysisInput {
     inspectionLayers?: AnimationLayerInspection[];
     rigidRegions?: RigidRegionInput[];
     contactPoints?: ContactPointInput[];
+    /** Needed to judge planted feet. Without it, foot sliding is reported as not evaluated. */
+    locomotion?: LocomotionInput;
     thresholds?: TemporalAnalysisThresholds;
 }
 export interface TemporalAnalysisResult {
@@ -109,8 +118,15 @@ export interface TemporalAnalysisResult {
         truncated: boolean;
         warningCount: number;
         infoCount: number;
+        /** Rules that ran and found nothing. */
         passedRules: string[];
+        /** Rules that ran and found something. */
         flaggedRules: string[];
+        /** Rules that had nothing to work with, and why. They are not approvals. */
+        notEvaluatedRules: Array<{
+            rule: string;
+            reason: string;
+        }>;
     };
     findings: TemporalAnalysisFinding[];
     metrics: {
@@ -140,7 +156,7 @@ export declare const MAX_RIGID_REGIONS = 16;
 export declare const MAX_CONTACT_POINTS = 16;
 export declare const MAX_CONTACT_POSITIONS_PER_POINT = 64;
 export declare const MAX_FINDINGS_LIMIT = 128;
-export declare const ALL_TEMPORAL_RULES: readonly ["unexpected_duplicate_frame", "adjacent_pixel_diff_spike", "bounds_change_spike", "visual_center_jump", "occupied_area_spike", "isolated_pixel_flicker", "palette_variation", "rigid_region_instability", "contact_point_displacement", "loop_continuity_mismatch", "duration_inconsistency", "anomalous_cel_position_jump"];
+export declare const ALL_TEMPORAL_RULES: readonly ["unexpected_duplicate_frame", "adjacent_pixel_diff_spike", "bounds_change_spike", "visual_center_jump", "occupied_area_spike", "isolated_pixel_flicker", "palette_variation", "rigid_region_instability", "contact_point_displacement", "loop_continuity_mismatch", "duration_inconsistency", "anomalous_cel_position_jump", "body_jitter", "proportion_change", "missing_part", "part_color_change", "body_gap", "outline_loss", "blended_frame", "facing_flip", "foot_sliding"];
 export declare function computeCanonicalTemporalHash(width: number, height: number, frameNumbers: number[], durationsMs: number[], frames: ImageBuffer[]): string;
 export declare function analyzeAnimationTemporalPure(input: PureTemporalAnalysisInput): TemporalAnalysisResult;
 //# sourceMappingURL=temporalAnalysis.d.ts.map
