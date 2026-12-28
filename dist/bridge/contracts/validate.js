@@ -1,4 +1,9 @@
 import { contractOf } from "./commands.js";
+/**
+ * The only color format of the bridge and of every tool. It is published in the tool
+ * schemas, where a regular expression has no flags.
+ */
+export const HEX_COLOR = /^#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/;
 const isObject = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
 const isInteger = (value) => Number.isSafeInteger(value);
 const hasIntegers = (value, names) => isObject(value) && names.every((name) => isInteger(value[name]));
@@ -8,8 +13,10 @@ function matches(type, value) {
     switch (type) {
         case "int": return isInteger(value);
         case "number": return typeof value === "number" && Number.isFinite(value);
-        case "string": return typeof value === "string";
-        case "color": return typeof value === "string";
+        case "string":
+        case "path:read":
+        case "path:write": return typeof value === "string";
+        case "color": return typeof value === "string" && HEX_COLOR.test(value);
         case "bool": return typeof value === "boolean";
         case "array": return Array.isArray(value);
         case "object": return isObject(value);
@@ -23,18 +30,19 @@ function matches(type, value) {
 export function closestName(name, known) {
     const plain = (value) => value.toLowerCase().replace(/[^a-z0-9]/g, "");
     const wanted = plain(name);
-    const related = known.find((item) => plain(item) === wanted)
-        ?? known.find((item) => plain(item).startsWith(wanted) || wanted.startsWith(plain(item)))
-        ?? known.find((item) => plain(item).includes(wanted) || wanted.includes(plain(item)));
-    if (related)
-        return related;
+    const same = known.find((item) => plain(item) === wanted);
+    if (same)
+        return same;
     let best;
     for (const item of known) {
         const distance = editDistance(wanted, plain(item));
         if (!best || distance < best.distance)
             best = { name: item, distance };
     }
-    return best && best.distance <= Math.max(1, Math.floor(wanted.length / 3)) ? best.name : undefined;
+    if (best && best.distance <= Math.max(1, Math.floor(wanted.length / 3)))
+        return best.name;
+    const contains = (whole, part) => part.length >= 3 && whole.includes(part);
+    return known.find((item) => contains(plain(item), wanted) || contains(wanted, plain(item)));
 }
 function editDistance(left, right) {
     let previous = Array.from({ length: right.length + 1 }, (_, index) => index);

@@ -1,0 +1,123 @@
+import { randomBytes } from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
+import { checkWrittenFile } from "./fileIntegrity.js";
+export class FileWriteError extends Error {
+    code;
+    constructor(code, message) {
+        super(message);
+        this.code = code;
+    }
+}
+const reasonOf = (error) => error instanceof Error ? error.message : String(error);
+/**
+ * Beside the target, so that the final rename never crosses disks. It does not use the name of the
+ * target, which may already be as long as the disk allows, and it never ends in a digit: the
+ * editor takes numbered images for a sequence.
+ */
+function temporaryBeside(target) {
+    return path.join(path.dirname(target), `.mcp-${randomBytes(8).toString("hex")}.tmp${path.extname(target)}`);
+}
+function requireSafeFolder(target) {
+    const folder = path.dirname(target);
+    // A folder swapped for a link after the check would take the file somewhere else.
+    if (fs.realpathSync(folder) !== folder)
+        throw new FileWriteError("TARGET_CHANGED", `The folder of '${target}' changed while the file was being written.`);
+    const existing = fs.lstatSync(target, { throwIfNoEntry: false });
+    if (existing && !existing.isFile())
+        throw new FileWriteError("TARGET_CHANGED", `'${target}' is no longer a regular file.`);
+}
+function flush(file) {
+    const descriptor = fs.openSync(file, "r+");
+    try {
+        fs.fsyncSync(descriptor);
+    }
+    finally {
+        fs.closeSync(descriptor);
+    }
+}
+/** On Windows another program, such as an antivirus, may hold a new file for a moment. */
+async function whileBusy(action) {
+    for (let attempt = 1;; attempt++) {
+        try {
+            return action();
+        }
+        catch (error) {
+            if (attempt === 6 || !["EPERM", "EACCES", "EBUSY"].includes(error.code))
+                throw error;
+            await new Promise((resolve) => setTimeout(resolve, attempt * 40));
+        }
+    }
+}
+/** Puts the finished file in place in one step. The previous file is whole until that moment. */
+async function publish(temporary, target) {
+    requireSafeFolder(target.path);
+    const existing = fs.statSync(target.path, { throwIfNoEntry: false });
+    if (!target.overwrite) {
+        try {
+            fs.linkSync(temporary, target.path);
+            return;
+        }
+        catch (error) {
+            if (error.code === "EEXIST" || existing)
+                throw new FileWriteError("FILE_EXISTS", `File already exists and overwrite is false: '${target.path}'`);
+            // Some disks have no hard links; the check above is the best they allow.
+        }
+    }
+    else if (existing) {
+        fs.chmodSync(temporary, existing.mode);
+    }
+    await whileBusy(() => fs.renameSync(temporary, target.path));
+}
+/**
+ * Writes files through temporary ones. `write` receives one temporary path for each target and
+ * says what each file must contain. Every file is read back and checked before any target
+ * changes, so a full disk, a cut file or an error in the middle leaves the previous files as
+ * they were.
+ */
+export async function writeFilesSafely(targets, write, expected = () => ({})) {
+    for (const target of targets) {
+        try {
+            fs.accessSync(path.dirname(target.path), fs.constants.W_OK);
+        }
+        catch {
+            throw new FileWriteError("NOT_WRITABLE", `Nothing was written: the folder '${path.dirname(target.path)}' does not allow writing.`);
+        }
+    }
+    const temporaries = targets.map((target) => temporaryBeside(target.path));
+    const published = [];
+    try {
+        const result = await write(temporaries);
+        const files = targets.map((target, index) => {
+            try {
+                const summary = checkWrittenFile(temporaries[index], expected(result, index));
+                flush(temporaries[index]);
+                return summary;
+            }
+            catch (error) {
+                throw new FileWriteError("WRITE_INCOMPLETE", `Could not write '${target.path}': ${reasonOf(error)}. Check the free disk space and the permissions of the folder. The previous file, if any, was not changed.`);
+            }
+        });
+        for (const [index, target] of targets.entries()) {
+            await publish(temporaries[index], target);
+            if (!target.overwrite)
+                published.push(target.path);
+        }
+        return { result, files };
+    }
+    catch (error) {
+        // Only files that did not exist before are removed here.
+        for (const file of published)
+            fs.rmSync(file, { force: true });
+        throw error;
+    }
+    finally {
+        for (const temporary of temporaries)
+            fs.rmSync(temporary, { force: true });
+    }
+}
+/** A text file, with the same guarantees. */
+export async function writeTextSafely(target, text) {
+    await writeFilesSafely([target], async ([temporary]) => { fs.writeFileSync(temporary, text, "utf8"); });
+}
+//# sourceMappingURL=safeWrite.js.map

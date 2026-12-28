@@ -88,7 +88,7 @@ describe("Batch Limit Unit Tests (MAX_PIXELS_BATCH = 100,000)", () => {
       const singlePoint = { x: 0, y: 0 };
       const batch100k = new Array(100000).fill(singlePoint);
 
-      const res = await harness.callTool("erase_pixels", { points: batch100k });
+      const res = await harness.callTool("erase_pixels", { pixels: batch100k });
       expect(res.isError).toBeFalsy();
       await harness.teardown();
     });
@@ -99,7 +99,7 @@ describe("Batch Limit Unit Tests (MAX_PIXELS_BATCH = 100,000)", () => {
       const singlePoint = { x: 0, y: 0 };
       const batch100kPlus1 = new Array(100001).fill(singlePoint);
 
-      const res = await harness.callTool("erase_pixels", { points: batch100kPlus1 });
+      const res = await harness.callTool("erase_pixels", { pixels: batch100kPlus1 });
       expect(res.isError).toBe(true);
       expect((res.content[0] as any).text).toContain("100000");
       await harness.teardown();
@@ -132,7 +132,7 @@ describe("Batch Limit Unit Tests (MAX_PIXELS_BATCH = 100,000)", () => {
       const editingSrc = fs.readFileSync(editingPath, "utf-8");
       expect(editingSrc).toMatch(/import\s*{[^}]*MAX_PIXELS_BATCH[^}]*}\s*from/);
       expect(editingSrc).toMatch(/pixels:\s*z\.array[\s\S]*?\.max\(MAX_PIXELS_BATCH\)/);
-      expect(editingSrc).toMatch(/points:\s*z\.array[\s\S]*?\.max\(MAX_PIXELS_BATCH\)/);
+      expect(editingSrc.match(/pixels:\s*z\.array[\s\S]*?\.max\(MAX_PIXELS_BATCH\)/g)).toHaveLength(2);
     });
   });
 });

@@ -45,7 +45,7 @@ export declare const batchOperationSchema: z.ZodDiscriminatedUnion<"op", [z.ZodO
     layerName: z.ZodOptional<z.ZodString>;
     layerIndex: z.ZodOptional<z.ZodNumber>;
     op: z.ZodLiteral<"erase_pixels">;
-    points: z.ZodArray<z.ZodObject<{
+    pixels: z.ZodArray<z.ZodObject<{
         x: z.ZodNumber;
         y: z.ZodNumber;
     }, "strip", z.ZodTypeAny, {
@@ -56,7 +56,7 @@ export declare const batchOperationSchema: z.ZodDiscriminatedUnion<"op", [z.ZodO
         y: number;
     }>, "many">;
 }, "strip", z.ZodTypeAny, {
-    points: {
+    pixels: {
         x: number;
         y: number;
     }[];
@@ -65,7 +65,7 @@ export declare const batchOperationSchema: z.ZodDiscriminatedUnion<"op", [z.ZodO
     layerName?: string | undefined;
     layerIndex?: number | undefined;
 }, {
-    points: {
+    pixels: {
         x: number;
         y: number;
     }[];
@@ -169,7 +169,7 @@ export declare const batchOperationsArraySchema: z.ZodArray<z.ZodDiscriminatedUn
     layerName: z.ZodOptional<z.ZodString>;
     layerIndex: z.ZodOptional<z.ZodNumber>;
     op: z.ZodLiteral<"erase_pixels">;
-    points: z.ZodArray<z.ZodObject<{
+    pixels: z.ZodArray<z.ZodObject<{
         x: z.ZodNumber;
         y: z.ZodNumber;
     }, "strip", z.ZodTypeAny, {
@@ -180,7 +180,7 @@ export declare const batchOperationsArraySchema: z.ZodArray<z.ZodDiscriminatedUn
         y: number;
     }>, "many">;
 }, "strip", z.ZodTypeAny, {
-    points: {
+    pixels: {
         x: number;
         y: number;
     }[];
@@ -189,7 +189,7 @@ export declare const batchOperationsArraySchema: z.ZodArray<z.ZodDiscriminatedUn
     layerName?: string | undefined;
     layerIndex?: number | undefined;
 }, {
-    points: {
+    pixels: {
         x: number;
         y: number;
     }[];

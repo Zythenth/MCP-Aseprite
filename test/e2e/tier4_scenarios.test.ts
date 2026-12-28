@@ -115,19 +115,19 @@ describe("Tier 4: Real-World Application Scenarios", () => {
     // 4. Pass 1: Silhouette / Form on Base layer
     await client.callTool({
       name: "draw_rectangle",
-      arguments: { layerName: "Base", x: 4, y: 4, width: 8, height: 10, color: "#FFAA77FF", fill: true },
+      arguments: { layerName: "Base", x: 4, y: 4, width: 8, height: 10, color: "#FFAA77FF", filled: true },
     });
 
     // 5. Pass 2: Color blocking on Armor layer
     await client.callTool({
       name: "draw_rectangle",
-      arguments: { layerName: "Armor", x: 5, y: 7, width: 6, height: 6, color: "#3366CCFF", fill: true },
+      arguments: { layerName: "Armor", x: 5, y: 7, width: 6, height: 6, color: "#3366CCFF", filled: true },
     });
 
     // 6. Pass 3: Detail & Weapon on Weapon layer
     await client.callTool({
       name: "draw_line",
-      arguments: { layerName: "Weapon", x0: 12, y0: 3, x1: 12, y1: 13, color: "#DDDDDDFF" },
+      arguments: { layerName: "Weapon", x1: 12, y1: 3, x2: 12, y2: 13, color: "#DDDDDDFF" },
     });
     await client.callTool({
       name: "set_pixel",
@@ -235,7 +235,7 @@ describe("Tier 4: Real-World Application Scenarios", () => {
       arguments: {
         outputDirectory: tempDir,
         baseName: "warrior_slash",
-        pivotSlice: "pivot_anchor",
+        pivotSliceName: "pivot_anchor",
       },
     });
     expect(clobberRes.isError).toBe(true);
@@ -258,12 +258,12 @@ describe("Tier 4: Real-World Application Scenarios", () => {
     // 3. Paint on frame 1 of Static_BG, and link to frames 2, 3, 4
     await client.callTool({
       name: "draw_rectangle",
-      arguments: { layerName: "Static_BG", frameNumber: 1, x: 0, y: 28, width: 32, height: 4, color: "#444444FF", fill: true },
+      arguments: { layerName: "Static_BG", frameNumber: 1, x: 0, y: 28, width: 32, height: 4, color: "#444444FF", filled: true },
     });
     for (let f = 2; f <= 4; f++) {
       await client.callTool({
         name: "link_cel",
-        arguments: { layerName: "Static_BG", sourceFrame: 1, targetFrame: f },
+        arguments: { sourceLayerName: "Static_BG", targetLayerName: "Static_BG", sourceFrame: 1, targetFrame: f },
       });
     }
 
@@ -271,7 +271,7 @@ describe("Tier 4: Real-World Application Scenarios", () => {
     for (let f = 1; f <= 4; f++) {
       await client.callTool({
         name: "draw_rectangle",
-        arguments: { layerName: "Dynamic_Player", frameNumber: f, x: 4 * f, y: 16, width: 6, height: 12, color: "#FF2222FF", fill: true },
+        arguments: { layerName: "Dynamic_Player", frameNumber: f, x: 4 * f, y: 16, width: 6, height: 12, color: "#FF2222FF", filled: true },
       });
     }
 
@@ -302,7 +302,7 @@ describe("Tier 4: Real-World Application Scenarios", () => {
     // 7. Render filmstrip showing complete timeline
     const filmstripRes: any = await client.callTool({
       name: "get_filmstrip",
-      arguments: { scale: 1, direction: "horizontal" },
+      arguments: { scale: 1 },
     });
     expect(filmstripRes.isError).toBeFalsy();
     expect(hasImage(filmstripRes)).toBe(true);
@@ -310,7 +310,7 @@ describe("Tier 4: Real-World Application Scenarios", () => {
     // 8. Render onion skin for middle frame 3
     const onionRes: any = await client.callTool({
       name: "get_onion_skin",
-      arguments: { frameNumber: 3, prevFrames: 1, nextFrames: 1 },
+      arguments: { frameNumber: 3, before: 1, after: 1 },
     });
     expect(onionRes.isError).toBeFalsy();
     expect(hasImage(onionRes)).toBe(true);

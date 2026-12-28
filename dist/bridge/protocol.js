@@ -6,8 +6,8 @@
 export const DEFAULT_BRIDGE_PORT = 32123;
 export const DEFAULT_BRIDGE_HOST = "127.0.0.1";
 export const DEFAULT_COMMAND_TIMEOUT_MS = 8000;
-export const BRIDGE_PROTOCOL_VERSION = "1.2.0";
-export const SHARED_BRIDGE_PROTOCOL_VERSION = "1.0.0";
+export const BRIDGE_PROTOCOL_VERSION = "2.0.0";
+export const SHARED_BRIDGE_PROTOCOL_VERSION = "2.0.0";
 export function isBridgeProtocolCompatible(version) {
     if (typeof version !== "string")
         return false;
@@ -27,6 +27,8 @@ export var BridgeErrorCode;
     BridgeErrorCode["TIMEOUT"] = "TIMEOUT";
     BridgeErrorCode["DISCONNECTED"] = "DISCONNECTED";
     BridgeErrorCode["UNKNOWN_COMMAND"] = "UNKNOWN_COMMAND";
+    BridgeErrorCode["READ_ONLY"] = "READ_ONLY";
+    BridgeErrorCode["PATH_NOT_ALLOWED"] = "PATH_NOT_ALLOWED";
     BridgeErrorCode["CONFIRMATION_REQUIRED"] = "CONFIRMATION_REQUIRED";
     BridgeErrorCode["CANNOT_DELETE_LAST_LAYER"] = "CANNOT_DELETE_LAST_LAYER";
     BridgeErrorCode["CANNOT_DELETE_LAST_FRAME"] = "CANNOT_DELETE_LAST_FRAME";

@@ -659,12 +659,12 @@ describe("Tier 1: Feature Coverage", () => {
       expect(statusAfter.activeFrame).toBe(2); // active frame unchanged!
 
       const f1Grid = extractTextContent<PixelGridResult>(
-        await harness.callTool("get_pixel_grid", { frameIndex: 1 })
+        await harness.callTool("get_pixel_grid", { frameNumber: 1 })
       );
       assertPixelInGrid(f1Grid, 5, 5, "#00FF00FF");
 
       const f2Grid = extractTextContent<PixelGridResult>(
-        await harness.callTool("get_pixel_grid", { frameIndex: 2 })
+        await harness.callTool("get_pixel_grid", { frameNumber: 2 })
       );
       assertPixelInGrid(f2Grid, 5, 5, "#00000000");
     });

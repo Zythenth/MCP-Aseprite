@@ -3,6 +3,7 @@
  * Local WebSocket server strictly bound to 127.0.0.1:32123
  * Manages socket lifecycle, loopback IP security checks, and keepalive heartbeat.
  */
+import { daemonAccessRules } from "./accessRules.js";
 import type { CommandDispatcher } from "./dispatcher.js";
 import type { BridgeState } from "./state.js";
 export interface WsServerOptions {
@@ -10,16 +11,22 @@ export interface WsServerOptions {
     port?: number;
     pingIntervalMs?: number;
     maxPayload?: number;
+    /** Replaces the token of the current user, for tests. A connection without the token is never accepted. */
     token?: string;
     handshakeTimeoutMs?: number;
     allowRemote?: boolean;
     allowedRemoteIps?: string[];
+    /** Limits for every connection. By default, the ones in the environment of the daemon. */
+    accessLimits?: ReturnType<typeof daemonAccessRules>;
 }
 export declare class BridgeWebSocketServer {
     private static readonly MAX_PENDING_HANDSHAKES;
     private static readonly MAX_PEER_CONNECTIONS;
-    private static readonly BUSY_BRIDGE_REJECTION_GRACE_MS;
+    private static readonly REJECTION_GRACE_MS;
+    /** Room for every handshake and peer, and a few more that are leaving. */
+    private static readonly MAX_TCP_CONNECTIONS;
     private wss;
+    private http;
     private activeSocket;
     private readonly peerSockets;
     private readonly pendingHandshakes;
@@ -28,24 +35,34 @@ export declare class BridgeWebSocketServer {
     private readonly port;
     private readonly pingIntervalMs;
     private readonly maxPayload;
-    private readonly token?;
+    private readonly resolveToken;
     private readonly handshakeTimeoutMs;
     private readonly allowRemote;
     private readonly allowedRemoteIps;
+    private readonly accessLimits;
+    private readonly peerAccess;
     private readonly dispatcher;
     private readonly state;
     constructor(dispatcher: CommandDispatcher, state: BridgeState, options?: WsServerOptions);
     start(): Promise<void>;
+    /**
+     * Browsers always send the origin of the page, which is never a ws:// address. The WebSocket client of
+     * the editor sends the address of this server as its origin; other programs send none.
+     */
+    private isBrowserRequest;
     private isLoopbackAddress;
     private handleConnection;
-    private parseHandshake;
-    private parsePeerHello;
+    /** Read for each connection. An unreadable file refuses that connection and leaves the others alone. */
+    private currentToken;
+    /** First message: who wants to connect. Nothing in it is trusted yet. */
+    private parseHello;
+    /** Second message: the proof of the token for the role announced in the hello, and who is connecting. */
+    private parseAuthentication;
+    private parseEnvelope;
     private handlePeerRequest;
     private sendPeerResponse;
     private broadcastBridgeEvent;
     private broadcastPeerStatus;
-    private parseHello;
-    private tokensMatch;
     private startHeartbeat;
     close(): Promise<void>;
     isConnected(): boolean;

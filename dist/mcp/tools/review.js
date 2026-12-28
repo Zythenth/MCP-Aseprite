@@ -19,7 +19,7 @@ export function registerReviewTools(server, dispatcher, state, reviews) {
         try {
             const sessionId = requireSession(state);
             const result = await dispatcher.send("get_canvas", {
-                frameIndex: params.frameNumber,
+                frameNumber: params.frameNumber,
                 layerName: params.layerName,
             }, 10_000);
             if (typeof result.revision === "number")
@@ -59,7 +59,7 @@ export function registerReviewTools(server, dispatcher, state, reviews) {
             if (checkpoint.sessionId !== sessionId)
                 throw new Error("Checkpoint belongs to a different Aseprite bridge session.");
             const result = await dispatcher.send("get_canvas", {
-                frameIndex: checkpoint.frameNumber,
+                frameNumber: checkpoint.frameNumber,
                 layerName: checkpoint.layerName,
             }, 10_000);
             if (typeof result.revision === "number")

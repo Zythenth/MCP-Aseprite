@@ -1,10 +1,11 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { WebSocket } from "ws";
-import { randomUUID } from "node:crypto";
 import { BridgeWebSocketServer } from "../../src/bridge/wsServer.js";
 import { CommandDispatcher } from "../../src/bridge/dispatcher.js";
 import { BridgeState } from "../../src/bridge/state.js";
-import { BRIDGE_PROTOCOL_VERSION, BridgeErrorCode, BridgeError } from "../../src/bridge/protocol.js";
+import { BridgeErrorCode, BridgeError } from "../../src/bridge/protocol.js";
+import { readBridgeToken } from "../../src/bridge/token.js";
+import { RawConnection, bridgeIdentity, connectBridge } from "../harness/rawConnection.js";
 
 describe("Bridge stress", () => {
   let dispatcher: CommandDispatcher;
@@ -12,34 +13,10 @@ describe("Bridge stress", () => {
   let wsServer: BridgeWebSocketServer;
   let clientSockets: WebSocket[] = [];
 
-  const createClient = (port?: number, token?: string): Promise<WebSocket> => {
-    return new Promise((resolve, reject) => {
-      const targetPort = port ?? wsServer.getPort();
-      const ws = new WebSocket(`ws://127.0.0.1:${targetPort}`);
-      clientSockets.push(ws);
-      const onMessage = (raw: WebSocket.RawData) => {
-        const message = JSON.parse(raw.toString());
-        if (message.event !== "hello_ack") return;
-        ws.off("message", onMessage);
-        resolve(ws);
-      };
-      ws.on("message", onMessage);
-      ws.on("open", () => {
-        ws.send(JSON.stringify({
-          event: "hello",
-          data: {
-            bridgeProtocolVersion: BRIDGE_PROTOCOL_VERSION,
-            asepriteVersion: "stress-test",
-            apiVersion: 0,
-            sessionId: randomUUID(),
-            revision: 1,
-            token,
-            capabilities: { stressTest: true },
-          },
-        }));
-      });
-      ws.on("error", (err) => reject(err));
-    });
+  const createClient = async (port = wsServer.getPort()): Promise<WebSocket> => {
+    const ws = await connectBridge(port);
+    clientSockets.push(ws);
+    return ws;
   };
 
   beforeEach(async () => {
@@ -242,12 +219,12 @@ describe("Bridge stress", () => {
   it("STRESS-7: Closing wsServer cleanly aborts in-flight commands and resets state", async () => {
     await createClient();
 
-    const p = dispatcher.send("in_flight_during_close", {}, 8000);
+    const p = expect(dispatcher.send("in_flight_during_close", {}, 8000)).rejects.toThrow(/aborted|Server stopping/);
     expect(dispatcher.getPendingCount()).toBe(1);
 
     await wsServer.close();
 
-    await expect(p).rejects.toThrow(/aborted|Server stopping/);
+    await p;
     expect(dispatcher.getPendingCount()).toBe(0);
     expect(dispatcher.isConnected()).toBe(false);
     expect(wsServer.isConnected()).toBe(false);
@@ -351,41 +328,14 @@ describe("Bridge stress", () => {
     const p1 = dispatcher.send("slow_cmd_on_ws1", {}, 5000);
     expect(dispatcher.getPendingCount()).toBe(1);
 
-    // 3. A second Aseprite client identifies itself, but must be rejected with
-    // code 1008. Shared MCP peers use a different peer_hello handshake.
-    const client2ClosePromise = new Promise<{ code: number; reason: string; rejection?: unknown }>((resolve) => {
-      let rejection: unknown;
-      const ws2 = new WebSocket(`ws://127.0.0.1:${wsServer.getPort()}`);
-      clientSockets.push(ws2);
-      ws2.on("open", () => {
-        ws2.send(JSON.stringify({
-          event: "hello",
-          data: {
-            bridgeProtocolVersion: BRIDGE_PROTOCOL_VERSION,
-            asepriteVersion: "stress-test-duplicate",
-            apiVersion: 0,
-            sessionId: randomUUID(),
-            revision: 1,
-            capabilities: { stressTest: true },
-          },
-        }));
-      });
-      ws2.on("message", (raw) => {
-        rejection = JSON.parse(raw.toString("utf-8"));
-      });
-      ws2.on("close", (code, reason) => {
-        resolve({ code, reason: reason.toString("utf-8"), rejection });
-      });
-      ws2.on("error", () => {});
-    });
-
-    const closeResult = await client2ClosePromise;
-    expect(closeResult.code).toBe(1008);
-    expect(closeResult.reason).toContain("Another Aseprite bridge is already connected");
-    expect(closeResult.rejection).toEqual({
+    // 3. A second Aseprite proves the token too, but the place is taken.
+    const second = await RawConnection.open(wsServer.getPort());
+    clientSockets.push(second.socket);
+    expect(await second.authenticate("bridge", readBridgeToken()!, bridgeIdentity())).toEqual({
       event: "hello_rejected",
       data: { code: "BRIDGE_BUSY", retryAfterMs: 1000 },
     });
+    expect(await second.closed).toEqual({ code: 1008, reason: "Another Aseprite bridge is already connected" });
 
     // 4. Established Client 1 connection and its in-flight command remain completely usable
     expect(wsServer.isConnected()).toBe(true);

@@ -81,40 +81,15 @@ export interface MockFrame {
     frameNumber: number;
     duration: number;
 }
-export interface PixelDelta {
-    layerIndex: number;
-    frameNumber: number;
-    x: number;
-    y: number;
-    prevColor: number;
-    newColor: number;
-}
-export interface CelSnapshotEntry {
-    key: string;
-    cel: MockCel | null;
-}
-export interface FrameDurationSnapshot {
-    frameNumber: number;
-    duration: number;
-}
 export interface MockTransaction {
     id: string;
     name: string;
     revisionBefore: number;
     revisionAfter: number;
-    pixelDeltas: PixelDelta[];
-    batchData?: {
-        celsBefore: CelSnapshotEntry[];
-        celsAfter: CelSnapshotEntry[];
-        frameDurationsBefore: FrameDurationSnapshot[];
-        frameDurationsAfter: FrameDurationSnapshot[];
-    };
-    structure?: {
-        before: MockDocumentSnapshot;
-        after: MockDocumentSnapshot;
-    };
+    before: MockDocumentSnapshot;
+    after: MockDocumentSnapshot;
 }
-/** Everything an undo step may restore, apart from the pixels that pixel deltas already cover. */
+/** The whole document. Pixel arrays are shared, because edits replace them instead of changing them. */
 export interface MockDocumentSnapshot {
     width: number;
     height: number;
@@ -170,14 +145,25 @@ export declare class MockAsepriteEngine {
     tilesets: MockTileset[];
     tilemaps: Map<string, MockTilemapCel>;
     mockExistingFiles: Set<string>;
+    /** Identifies the open document, like Sprite.id in the editor. */
+    spriteId: number;
+    private savedRevision;
+    private lastCopy;
     private commandDepth;
+    /** Colors that the running command could not write as asked, in the color mode of the sprite. */
+    private approximatedColors;
     private snapshotBefore;
     private savedDocuments;
     constructor(width?: number, height?: number);
     reset(width?: number, height?: number): void;
-    getOrCreateCel(layerIndex: number, frameNumber: number): MockCel;
     getCelPixel(cel: MockCel, canvasX: number, canvasY: number): number;
-    setCelPixel(cel: MockCel, canvasX: number, canvasY: number, color: number): void;
+    /** The color that the sprite can hold: a palette entry, a gray, or the color itself. */
+    private encodeColor;
+    /** The points that would really change: the last color asked for each one, inside the canvas. */
+    private planPixelEdit;
+    /** Grows the cel to hold the edit, never shrinks it, and changes every cel linked to it. */
+    private applyPixelEdit;
+    private pushUndo;
     private getLayerPixel;
     /** A layer inside a hidden group does not show, even when its own eye is open. */
     private isShown;
@@ -194,6 +180,9 @@ export declare class MockAsepriteEngine {
     /** Numbers the frames from 1 in their current order and moves the cels along with them. */
     private reindexFrames;
     private takeSnapshot;
+    private refuseExistingFile;
+    private writeFile;
+    private sheet;
     private keepSavedCopy;
     private restoreSnapshot;
     getCompositeBuffer(frameNumber?: number): Uint32Array;
@@ -202,13 +191,22 @@ export declare class MockAsepriteEngine {
     exportFramePngBase64(frameNumber?: number, targetLayer?: MockLayer): string;
     private frameBuffer;
     resolveTargetLayer(params: Record<string, any>, forWriting?: boolean): MockLayer;
+    /** A lock protects everything below it, so a locked group protects its layers too. */
+    private requireUnlocked;
+    /** For commands that consume a group or the whole sprite, with everything inside. */
+    private requireNothingLocked;
+    private requirePixelLayer;
+    private resolvePixelLayer;
     resolveTargetFrame(rawFrame: any): MockFrame;
     resolveAnyLayer(params: Record<string, any>, nameKey?: string, indexKey?: string): MockLayer;
+    private refusal;
     private recordChange;
     private finishMutation;
     private selectionBounds;
     getStatus(): AsepriteStatusResult;
     executeCommand(command: string, params: Record<string, any>): any;
+    /** Paints the points of a shape that fall inside the canvas, however large the shape is. */
+    private paintShape;
     private runCommand;
 }
 //# sourceMappingURL=mockEngine.d.ts.map

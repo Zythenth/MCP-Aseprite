@@ -3,9 +3,10 @@ import path from "node:path";
 import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CommandDispatcher } from "../../bridge/dispatcher.js";
-import { getAllowedRoots, isPathWithinRoots, resolveProjectRoot, validateDirectoryPath, validateExportPngPath } from "../../security/fileAccess.js";
+import { getAllowedRoots, isPathWithinRoots, resolveProjectPath, resolveProjectRoot, validateDirectoryPath, validateExportPngPath } from "../../security/fileAccess.js";
 import type { AnimationInspection } from "../animationSelection.js";
 import { bridgeToolError } from "./common.js";
+import { exportFromEditor } from "../editorFiles.js";
 
 const MAX_BATCH_FILES = 256;
 
@@ -30,6 +31,11 @@ function safeRelativeStem(inputDirectory: string, sourcePath: string): string {
   const noExtension = relative.slice(0, -path.extname(relative).length);
   if (!noExtension || noExtension.startsWith("..") || path.isAbsolute(noExtension)) throw new Error(`Invalid batch source path: ${sourcePath}`);
   return noExtension;
+}
+
+/** The name of an open document can go through a link, or point to a file that is gone. */
+function realPathOf(file: string): string {
+  try { return fs.realpathSync(file); } catch { return path.resolve(file); }
 }
 
 export function registerBatchExportTools(server: McpServer, dispatcher: CommandDispatcher): void {
@@ -57,6 +63,9 @@ export function registerBatchExportTools(server: McpServer, dispatcher: CommandD
         if (originalStatus.hasActiveSprite && !originalPath) {
           throw new Error("Batch export refuses to replace an unsaved active document. Save it first, then retry.");
         }
+        if (originalPath && !isPathWithinRoots(realPathOf(originalPath), roots)) {
+          throw new Error("The active document is outside the allowed folders, so it could not be opened again after the batch. Close it or allow its folder, then retry.");
+        }
         const sources = await findSpriteFiles(inputDirectory);
         if (!sources.length) throw new Error("No .ase or .aseprite files found in inputDirectory.");
         const planned: Array<{ sourcePath: string; scale: number; outputPath: string }> = [];
@@ -81,21 +90,21 @@ export function registerBatchExportTools(server: McpServer, dispatcher: CommandD
             const info = await dispatcher.send<{ frames?: Array<{ frameNumber: number }> }>("get_sprite_info", {}, 10_000);
             const frameNumbers = info.frames?.map((frame) => frame.frameNumber) ?? [1];
             for (const item of planned.filter((candidate) => candidate.sourcePath === sourcePath)) {
-              await fs.promises.mkdir(path.dirname(item.outputPath), { recursive: true });
+              const folder = resolveProjectPath(path.dirname(item.outputPath), roots, projectRoot);
+              await fs.promises.mkdir(folder, { recursive: true });
               const validatedPath = validateExportPngPath(item.outputPath, args.overwrite, roots, true, projectRoot);
+              const target = { path: validatedPath, overwrite: args.overwrite };
               if (args.format === "png") {
-                await dispatcher.send("export_png", { outputPath: validatedPath, frameNumber: frameNumbers[0], scale: item.scale, overwrite: args.overwrite }, 20_000);
+                await exportFromEditor(dispatcher, [{ command: "export_png", params: { frameNumber: frameNumbers[0], scale: item.scale }, target, timeoutMs: 30_000 }]);
               } else {
                 const inspection = await dispatcher.send<AnimationInspection>("inspect_animation", {}, 10_000);
-                await dispatcher.send("export_sprite_sheet", {
-                  outputPath: validatedPath,
+                await exportFromEditor(dispatcher, [{ command: "export_sprite_sheet", target, timeoutMs: 60_000, params: {
                   frameNumbers: inspection.frames.map((frame) => frame.frameNumber),
                   layout: "grid",
                   columns: Math.min(args.columns ?? inspection.frames.length, inspection.frames.length),
                   spacing: args.spacing,
                   scale: item.scale,
-                  overwrite: args.overwrite,
-                }, 30_000);
+                } }]);
               }
               completed.push({ sourcePath, outputPath: validatedPath, scale: item.scale, frames: frameNumbers.length });
             }

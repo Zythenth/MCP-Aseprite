@@ -52,7 +52,7 @@ describe("visual tools with in-memory bridge canvas", () => {
 
   it("renders the coordinate-grid preview from the same in-memory RGBA response", async () => {
     const result = await tools.get("get_pixel_grid_preview")!.handler({
-      frameIndex: 3,
+      frameNumber: 3,
       scale: 4,
       showGrid: true,
       showCoordinates: true,

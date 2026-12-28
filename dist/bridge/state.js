@@ -151,8 +151,7 @@ export class BridgeState extends EventEmitter {
                 activeFrame: status.activeFrame,
             }
             : null;
-        if (status.connected)
-            this.setConnectionIssue(null);
+        this.setConnectionIssue(status.connected ? null : status.connectionIssue ?? null);
         if (wasConnected !== status.connected) {
             this.emit("connection_change", {
                 connected: status.connected,
@@ -233,6 +232,7 @@ export class BridgeState extends EventEmitter {
             previousSessionId: this._previousSessionId,
             compatible: this.isCompatible(),
             capabilities: { ...this._capabilities },
+            connectionIssue: this._connectionIssue,
             sync: {
                 revision: this._revision,
                 sessionId: this._sessionId,

@@ -1,9 +1,10 @@
 // test/unit/fileAccess.test.ts
-import { describe, it, expect, afterEach } from "vitest";
+import { describe, it, expect, afterEach, vi } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import {
+  isSystemFolder,
   resolveAllowedRoots,
   isPathWithinRoots,
   validateOpenPath,
@@ -40,11 +41,31 @@ describe("File Access Security Policy (fileAccess.ts)", () => {
   });
 
   describe("resolveAllowedRoots", () => {
+    it("allows nothing by default when the client started the server at the root of a disk or in a system folder", () => {
+      const cwd = vi.spyOn(process, "cwd").mockReturnValue(path.parse(process.cwd()).root);
+      try {
+        const roots = resolveAllowedRoots();
+        expect(roots).toEqual([]);
+        expect(() => resolveProjectPath("art.png", roots, "")).toThrow(/Set ASEPRITE_ALLOWED_PATHS/);
+        expect(() => resolveProjectRoot(undefined, roots)).toThrow(/Set ASEPRITE_ALLOWED_PATHS/);
+      } finally { cwd.mockRestore(); }
+      const windows = { SystemRoot: "C:\\Windows", ProgramFiles: "C:\\Program Files" };
+      for (const folder of ["C:\\", "D:\\", "\\\\server\\share\\", "C:\\WINDOWS\\system32", "c:\\program files\\Client"]) expect(isSystemFolder(folder, "win32", windows), folder).toBe(true);
+      for (const folder of ["C:\\Users\\ana\\Sprites", "D:\\Windows Art"]) expect(isSystemFolder(folder, "win32", windows), folder).toBe(false);
+      for (const folder of ["/", "/usr", "/usr/lib/client", "/etc", "/Applications/Client.app"]) expect(isSystemFolder(folder, "linux"), folder).toBe(true);
+      for (const folder of ["/home/ana/sprites", "/Users/ana/Library/Art", "/usrlocal", "/tmp/work"]) expect(isSystemFolder(folder, "linux"), folder).toBe(false);
+    });
+
     it("defaults to realpath of process.cwd() when undefined or empty/whitespace string", () => {
       const realCwd = fs.realpathSync(process.cwd());
       expect(resolveAllowedRoots(undefined)).toEqual([realCwd]);
       expect(resolveAllowedRoots("")).toEqual([realCwd]);
       expect(resolveAllowedRoots("   ")).toEqual([realCwd]);
+    });
+
+    it.skipIf(process.platform === "win32")("refuses the whole computer, with the reason", () => {
+      expect(() => resolveAllowedRoots("/")).toThrow(/whole computer/);
+      expect(() => resolveAllowedRoots(`${makeTempDir()}${path.delimiter}/tmp/..`)).toThrow(/whole computer/);
     });
 
     it("accepts an explicit valid directory and returns its realpath", () => {

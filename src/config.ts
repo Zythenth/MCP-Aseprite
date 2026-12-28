@@ -125,6 +125,8 @@ export function isPrivateIpv4(value: string): boolean {
 export function parseBridgeHost(value: string | undefined, remoteMode: boolean, token?: string): string {
   if (!value || value.trim() === "") return DEFAULT_HOST;
   const host = value.trim();
+  // "localhost" can be two addresses, and another program could hold the other one.
+  if (host === "localhost") return DEFAULT_HOST;
   if (isLoopbackHost(host)) return host;
   if (!remoteMode) throw new Error("Non-loopback ASEPRITE_HOST requires ASEPRITE_REMOTE_MODE=true.");
   if (!isPrivateIpv4(host)) throw new Error("Remote ASEPRITE_HOST must be a private IPv4 address; public, wildcard, and DNS binds are refused.");
@@ -205,7 +207,8 @@ export const COMMAND_TIMEOUT_MS = parseCommandTimeout(
   DEFAULT_COMMAND_TIMEOUT_MS
 );
 export const ALLOWED_PATHS = getAllowedRoots();
-export const PROJECT_ROOT = resolveProjectRoot(process.env.ASEPRITE_PROJECT_ROOT, ALLOWED_PATHS);
+/** Empty while no folder is allowed: the server starts, and the file tools explain what to set. */
+export const PROJECT_ROOT = ALLOWED_PATHS.length > 0 ? resolveProjectRoot(process.env.ASEPRITE_PROJECT_ROOT, ALLOWED_PATHS) : "";
 export const READ_ONLY = parseBooleanEnv("ASEPRITE_READ_ONLY", process.env.ASEPRITE_READ_ONLY);
 export const ENABLED_TOOLSETS = parseToolsets(process.env.ASEPRITE_TOOLSETS);
 
@@ -214,7 +217,6 @@ export const config = {
   host: HOST,
   commandTimeoutMs: COMMAND_TIMEOUT_MS,
   heavyCommandTimeoutMs: HEAVY_COMMAND_TIMEOUT_MS,
-  bridgeToken: BRIDGE_TOKEN,
   remoteMode: REMOTE_MODE,
   remotePeers: REMOTE_PEERS,
   readOnly: READ_ONLY,

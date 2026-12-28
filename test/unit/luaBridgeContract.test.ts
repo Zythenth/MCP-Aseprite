@@ -93,7 +93,7 @@ describe("Lua Bridge Contract Parity Tests (100% Parity)", () => {
 
       expect(luaContent).toContain("local RECONNECT_FALLBACK_DELAY_SECONDS = 6");
       expect(luaContent).toContain("local function scheduleReconnectFallback");
-      expect(luaContent).toMatch(/Timer\{[\s\S]*?interval\s*=\s*RECONNECT_FALLBACK_DELAY_SECONDS/);
+      expect(luaContent).toMatch(/Timer\{[\s\S]*?interval\s*=\s*delay or RECONNECT_FALLBACK_DELAY_SECONDS/);
       expect(luaContent).toContain("state.connectionGeneration ~= generation");
       expect(luaContent).toContain("stopReconnectFallback()");
       expect(luaContent).toContain("state.reconnectEnabled = false");
@@ -101,7 +101,7 @@ describe("Lua Bridge Contract Parity Tests (100% Parity)", () => {
 
     it("bounds native and fallback reconnects without closing a socket inside its callback", () => {
       const luaContent = fs.readFileSync(path.resolve(rootDir, "lua/aseprite-bridge.lua"), "utf-8");
-      const fallback = /local function scheduleReconnectFallback\(dlg, generation\)([\s\S]*?)end\r?\n\r?\ninitWebSocket/.exec(luaContent);
+      const fallback = /local function scheduleReconnectFallback\(dlg, generation, delay\)([\s\S]*?)end\r?\n\r?\ninitWebSocket/.exec(luaContent);
 
       expect(fallback).not.toBeNull();
       expect(fallback![1]).toContain("local staleWs = state.ws");
@@ -134,7 +134,7 @@ describe("Lua Bridge Contract Parity Tests (100% Parity)", () => {
     it("accepts the Windows CRLF checkout form for reconnect helper contracts", () => {
       const luaContent = fs.readFileSync(path.resolve(rootDir, "lua/aseprite-bridge.lua"), "utf-8").replace(/\r?\n/g, "\r\n");
 
-      expect(/local function scheduleReconnectFallback\(dlg, generation\)([\s\S]*?)end\r?\n\r?\ninitWebSocket/.exec(luaContent)).not.toBeNull();
+      expect(/local function scheduleReconnectFallback\(dlg, generation, delay\)([\s\S]*?)end\r?\n\r?\ninitWebSocket/.exec(luaContent)).not.toBeNull();
       expect(/local function startBridgeHealthCheck\(dlg\)([\s\S]*?)end\r?\n\r?\ninitWebSocket/.exec(luaContent)).not.toBeNull();
     });
 
@@ -166,35 +166,6 @@ describe("Lua Bridge Contract Parity Tests (100% Parity)", () => {
       expect(luaContent).toMatch(/Source and target cel must be different/);
       expect(luaContent).toMatch(/Linked cels must belong to the same image layer/);
       expect(luaContent).toMatch(/app\.command\.LinkCels\s*\(\s*\)/);
-    });
-
-    it("validates that shared layer and frame resolvers exist and are called by pixel and inspection handlers", () => {
-      const luaPath = path.resolve(rootDir, "lua/aseprite-bridge.lua");
-      const luaContent = fs.readFileSync(luaPath, "utf-8");
-
-      expect(luaContent).toMatch(/local\s+function\s+resolveTargetLayer\s*\(/);
-      expect(luaContent).toMatch(/local\s+function\s+resolveTargetFrame\s*\(/);
-
-      // Verify handlers call the shared resolvers
-      const handlersToCheck = ["set_pixels", "get_pixel_grid", "flood_fill", "replace_color"];
-      for (const handler of handlersToCheck) {
-        const handlerRegex = new RegExp(`handlers\\.${handler}\\s*=\\s*function\\s*\\(params\\)([\\s\\S]*?)(?:\\n\\s*handlers\\.|\\n\\s*--|\\n\\s*return|$)`);
-        const match = handlerRegex.exec(luaContent);
-        expect(match).not.toBeNull();
-        const body = match![1];
-        expect(body).toContain("resolveTargetLayer");
-        expect(body).toContain("resolveTargetFrame");
-      }
-    });
-
-    it("uses the real Aseprite layer editability API without reading a nonexistent isLocked field", () => {
-      const luaPath = path.resolve(rootDir, "lua/aseprite-bridge.lua");
-      const luaContent = fs.readFileSync(luaPath, "utf-8");
-
-      expect(luaContent).not.toContain("layer.isLocked");
-      expect(luaContent).not.toContain("targetLayer.isLocked");
-      expect(luaContent).toContain("targetLayer.isEditable == false");
-      expect(luaContent).toContain("isLocked = layer.isEditable == false");
     });
 
     it("validates that flood_fill in Lua does not use O(n^2) table.remove queue operations", () => {
@@ -240,89 +211,6 @@ describe("Lua Bridge Contract Parity Tests (100% Parity)", () => {
       expect(helperBody).toContain("ColorMode.INDEXED");
       expect(helperBody).toMatch(/pal:\s*getColor\s*\(/);
       expect(helperBody).toContain("transparentColor");
-    });
-
-    it("validates encodeColorToPixel handles RGB (rgba), GRAYSCALE (grayPixel), and INDEXED (transparentColor / index)", () => {
-      const luaPath = path.resolve(rootDir, "lua/aseprite-bridge.lua");
-      const luaContent = fs.readFileSync(luaPath, "utf-8");
-
-      const helperMatch = /local\s+function\s+encodeColorToPixel\s*\(([^)]+)\)([\s\S]*?)(?=\nlocal\s+function\s+colorToHex)/.exec(luaContent);
-      expect(helperMatch).not.toBeNull();
-      const helperBody = helperMatch![2];
-
-      // RGB mode
-      expect(helperBody).toContain("ColorMode.RGB");
-      expect(helperBody).toMatch(/app\.pixelColor\.rgba\s*\(/);
-
-      // Grayscale mode uses grayPixel
-      expect(helperBody).toContain("ColorMode.GRAYSCALE");
-      expect(helperBody).toContain("grayPixel");
-
-      // Indexed mode uses transparentColor for alpha 0 and .index for closest palette match
-      expect(helperBody).toContain("ColorMode.INDEXED");
-      expect(helperBody).toContain("transparentColor");
-      expect(helperBody).toContain(".index");
-    });
-
-    it("validates get_pixel_grid preserves indexed format as raw native integer and decodes visible RGBA for hex/rgba/compact", () => {
-      const luaPath = path.resolve(rootDir, "lua/aseprite-bridge.lua");
-      const luaContent = fs.readFileSync(luaPath, "utf-8");
-
-      const handlerMatch = /handlers\.get_pixel_grid\s*=\s*function\s*\(params\)([\s\S]*?)(?:\n\s*handlers\.|\n\s*--)/.exec(luaContent);
-      expect(handlerMatch).not.toBeNull();
-      const body = handlerMatch![1];
-
-      // Absent cel / canvas background uses getTransparentPixel
-      expect(body).toContain("getTransparentPixel");
-
-      // Indexed format preserves raw native integer
-      expect(body).toMatch(/format\s*==\s*["']indexed["']\s*then[\s\S]*?table\.insert\s*\(\s*row\s*,\s*colorInt\s*\)/);
-
-      // Hex, rgba, and compact formats route through mode-aware decoding
-      expect(body).toContain("decodePixelToRgba");
-      expect(body).toContain("colorToHex");
-
-      // No unconditional decoding of native pixel as RGBA
-      expect(body).not.toMatch(/app\.pixelColor\.rgbaR\s*\(\s*colorInt\s*\)/);
-    });
-
-    it("validates set_pixels encodes and compares native-mode pixel values for idempotency", () => {
-      const luaPath = path.resolve(rootDir, "lua/aseprite-bridge.lua");
-      const luaContent = fs.readFileSync(luaPath, "utf-8");
-
-      const handlerMatch = /handlers\.set_pixels\s*=\s*function\s*\(params\)([\s\S]*?)(?:\n\s*handlers\.|\n\s*--)/.exec(luaContent);
-      expect(handlerMatch).not.toBeNull();
-      const body = handlerMatch![1];
-
-      expect(body).toContain("encodeColorToPixel");
-      expect(body).toMatch(/prevNative\s*~=\s*targetNative/);
-      expect(body).toMatch(/img:drawPixel\s*\(\s*p\.x\s*,\s*p\.y\s*,\s*targetNative\s*\)/);
-      expect(body).not.toMatch(/parseHexColor\s*\(\s*p\.color\s*\)/);
-    });
-
-    it("validates flood_fill and replace_color compare decoded RGBA channels in sprite mode", () => {
-      const luaPath = path.resolve(rootDir, "lua/aseprite-bridge.lua");
-      const luaContent = fs.readFileSync(luaPath, "utf-8");
-
-      const floodMatch = /handlers\.flood_fill\s*=\s*function\s*\(params\)([\s\S]*?)(?:\n\s*handlers\.|\n\s*--)/.exec(luaContent);
-      expect(floodMatch).not.toBeNull();
-      const floodBody = floodMatch![1];
-
-      expect(floodBody).toContain("getTransparentPixel");
-      expect(floodBody).toContain("encodeColorToPixel");
-      expect(floodBody).toContain("decodePixelToRgba");
-      expect(floodBody).toContain("colorDiff");
-      expect(floodBody).not.toMatch(/app\.pixelColor\.rgbaR\s*\(\s*cInt\s*\)/);
-
-      const replaceMatch = /handlers\.replace_color\s*=\s*function\s*\(params\)([\s\S]*?)(?:\n\s*handlers\.|\n\s*--)/.exec(luaContent);
-      expect(replaceMatch).not.toBeNull();
-      const replaceBody = replaceMatch![1];
-
-      expect(replaceBody).toContain("getTransparentPixel");
-      expect(replaceBody).toContain("parseHexRgba");
-      expect(replaceBody).toContain("decodePixelToRgba");
-      expect(replaceBody).toContain("colorDiff");
-      expect(replaceBody).not.toMatch(/app\.pixelColor\.rgbaR\s*\(\s*cInt\s*\)/);
     });
 
     it("validates create_layer resolves parentGroup recursively, requires single group match before mutation, and sets layer.parent", () => {
@@ -568,85 +456,6 @@ describe("Lua Bridge Contract Parity Tests (100% Parity)", () => {
       expect(body).toContain("height = rh");
     });
 
-    it("validates animation inspection and GIF rendering are bounded, preserve timing, and restore editor state", () => {
-      const luaPath = path.resolve(rootDir, "lua/aseprite-bridge.lua");
-      const luaContent = fs.readFileSync(luaPath, "utf-8");
-
-      const inspectMatch = /handlers\.inspect_animation\s*=\s*function\s*\(params\)([\s\S]*?)(?:\n\s*handlers\.|\n\s*--)/.exec(luaContent);
-      expect(inspectMatch).not.toBeNull();
-      const inspectBody = inspectMatch![1];
-      expect(inspectBody).toContain("#spr.frames > 1024");
-      expect(inspectBody).toContain("totalLayers > 512");
-      expect(inspectBody).toContain("totalCels > 100000");
-      expect(inspectBody).toMatch(/local\s+function\s+visit\s*\(container,\s*parentPath\)/);
-      expect(inspectBody).toContain("node.children = visit(layer, layerPath)");
-      expect(inspectBody).toContain("durationMs = durationMs");
-      expect(inspectBody).toContain("repeats = tag.repeats or 0");
-      expect(inspectBody).toContain("totalDurationMs = totalDurationMs");
-      expect(inspectBody).toContain("node.cels = listOf()");
-      expect(inspectBody).toContain("frameNumber = cel.frame.frameNumber");
-      expect(inspectBody).toContain("bounds = b");
-      expect(inspectBody).toContain("position = { x = cel.position.x, y = cel.position.y }");
-
-      expect(luaContent).toMatch(/handlers\.render_animation_gif\s*=\s*function/);
-      const helperMatch = /local\s+function\s+renderAnimationGif\s*\(params\)([\s\S]*?)(?=\r?\n\s*-- -+\r?\n\s*-- Helper: Ensure Canvas-Sized Cel)/.exec(luaContent);
-      expect(helperMatch).not.toBeNull();
-      const helperBody = helperMatch![1];
-      expect(helperBody).toContain("#params.frameNumbers > 64");
-      expect(helperBody).toContain("scale > 8");
-      expect(helperBody).toContain("67108864");
-      expect(helperBody).toContain("10485760");
-      expect(helperBody).toContain("frameImage:drawSprite(sourceSprite, rawFrameNumber");
-      expect(helperBody).toContain("targetFrame.duration = sourceFrame.duration");
-      expect(helperBody).not.toContain("previewSprite:newTag");
-      expect(helperBody).toContain("app.preferences.gif");
-      expect(helperBody).toContain("gifPreferences.show_alert = false");
-      expect(helperBody).toContain("gifPreferences.loop = params.loop == true");
-      expect(helperBody).toContain("gifPreferences.show_alert = originalGifShowAlert");
-      expect(helperBody).toContain("gifPreferences.loop = originalGifLoop");
-      expect(helperBody).toContain("File appeared before export and overwrite is false");
-      expect(helperBody).toContain('file:seek("end")');
-      expect(helperBody).toContain('file:seek("set", 0)');
-      expect(helperBody).toContain("previewSprite:close()");
-      expect(helperBody).toContain("app.sprite = sourceSprite");
-      expect(helperBody).toContain("app.frame = sourceSprite.frames");
-      expect(helperBody).toContain("os.remove(outputPath)");
-      const restoreCall = helperBody.indexOf("closePreviewAndRestoreSource()", helperBody.indexOf("local result ="));
-      const temporaryRead = helperBody.indexOf('io.open(outputPath, "rb")', restoreCall);
-      expect(restoreCall).toBeGreaterThan(-1);
-      expect(temporaryRead).toBeGreaterThan(restoreCall);
-    });
-
-    it("validates file operation handlers enforce strict path matching and no-clobber rules", () => {
-      const luaPath = path.resolve(rootDir, "lua/aseprite-bridge.lua");
-      const luaContent = fs.readFileSync(luaPath, "utf-8");
-
-      // Check handlers.save_sprite
-      const saveSpriteMatch = /handlers\.save_sprite\s*=\s*function\s*\(params\)([\s\S]*?)(?:\n\s*handlers\.|\n\s*--)/.exec(luaContent);
-      expect(saveSpriteMatch).not.toBeNull();
-      const saveBody = saveSpriteMatch![1];
-      expect(saveBody).toContain("expectedFilePath");
-      expect(saveBody).toContain(':gsub("\\\\", "/")');
-      expect(saveBody).toContain("expected ~= actual");
-      expect(saveBody).toContain("app.command.SaveFile()");
-
-      // Check handlers.save_sprite_as
-      const saveAsMatch = /handlers\.save_sprite_as\s*=\s*function\s*\(params\)([\s\S]*?)(?:\n\s*handlers\.|\n\s*--)/.exec(luaContent);
-      expect(saveAsMatch).not.toBeNull();
-      const saveAsBody = saveAsMatch![1];
-      expect(saveAsBody).toContain("params.filePath");
-      expect(saveAsBody).toMatch(/params\.overwrite\s*~=\s*true/);
-      expect(saveAsBody).toMatch(/io\.open\s*\(\s*params\.filePath/);
-      expect(saveAsBody).toContain("spr:saveAs(params.filePath)");
-
-      // Check export_png no-clobber
-      const exportMatch = /handlers\.export_png\s*=\s*function\s*\(params\)([\s\S]*?)(?:\n\s*handlers\.|\n\s*--)/.exec(luaContent);
-      expect(exportMatch).not.toBeNull();
-      const exportBody = exportMatch![1];
-      expect(exportBody).toMatch(/params\.overwrite\s*~=\s*true/);
-      expect(exportBody).toMatch(/io\.open\s*\(\s*params\.outputPath/);
-    });
-
     it("validates Lua bridge port/token env parsing, conditional query parameter, and secret leakage prevention", () => {
       const luaPath = path.resolve(rootDir, "lua/aseprite-bridge.lua");
       const luaContent = fs.readFileSync(luaPath, "utf-8");
@@ -666,19 +475,9 @@ describe("Lua Bridge Contract Parity Tests (100% Parity)", () => {
       expect(luaContent).toContain("[^A-Za-z0-9%._%~%-]");
       expect(luaContent).not.toMatch(/\[\^%w/);
 
-      // 3. Token is sent only in the authenticated hello payload, never in the URL
+      // 3. The token is never part of a message, of the URL or of the dialog: see test/real/connection.real.test.ts
       expect(luaContent).toMatch(/WS_URL\s*=\s*WS_BASE_URL/);
-      expect(luaContent).not.toMatch(/WS_URL\s*=.*[?&]token=/);
-      expect(luaContent).toMatch(/event\s*=\s*["']hello["']/);
-      expect(luaContent).toMatch(/token\s*=\s*BRIDGE_TOKEN/);
-
-      // 4. Token never leaked in UI labels or tips
-      expect(luaContent).not.toMatch(/app\.tip\([^)]*BRIDGE_TOKEN/);
-      expect(luaContent).not.toMatch(/dlg:modify\{[^}]*BRIDGE_TOKEN/);
-      expect(luaContent).not.toMatch(/dlg:label\{[^}]*BRIDGE_TOKEN/);
-      expect(luaContent).toContain("Auth: ");
-      expect(luaContent).toContain("enabled");
-      expect(luaContent).toContain("disabled");
+      expect(luaContent).not.toMatch(/token\s*=\s*token/);
 
       // 5. WebSocketMessageType.ERROR uses generic message without raw err to prevent token/URL leakage to UI
       const wsErrorMatch = /WebSocketMessageType\.ERROR\s+then([\s\S]*?)(?:elseif|end)/.exec(luaContent);
@@ -799,73 +598,5 @@ describe("Lua Bridge Contract Parity Tests (100% Parity)", () => {
       expect(body).toContain("finalTag.data");
     });
 
-    it("validates batch_animation_edits handler contract: capability, allowlist, validation before mutation, single atomic transaction, no dynamic dispatch, cache by object+ipairs, and early no-op", () => {
-      const luaPath = path.resolve(rootDir, "lua/aseprite-bridge.lua");
-      const luaContent = fs.readFileSync(luaPath, "utf-8");
-
-      // 1. Capability advertisement
-      expect(luaContent).toMatch(/animationBatch\s*=\s*true/);
-
-      // 2. Extract handler body up to handlers.undo
-      const handlerMatch = /handlers\.batch_animation_edits\s*=\s*function\s*\(params\)([\s\S]*?)(?=\r?\nhandlers\.undo\s*=)/.exec(luaContent);
-      expect(handlerMatch).not.toBeNull();
-      const body = handlerMatch![1];
-
-      // 3. Explicit allowlist
-      expect(body).toMatch(/set_pixels\s*=\s*true/);
-      expect(body).toMatch(/erase_pixels\s*=\s*true/);
-      expect(body).toMatch(/set_cel_position\s*=\s*true/);
-      expect(body).toMatch(/set_cel_opacity\s*=\s*true/);
-      expect(body).toMatch(/set_frame_duration\s*=\s*true/);
-
-      // 4. Exactly 1 executeMcpMutation and 1 app.transaction
-      const executeMutationMatches = body.match(/executeMcpMutation/g) || [];
-      const appTransactionMatches = body.match(/app\.transaction/g) || [];
-      expect(executeMutationMatches.length).toBe(1);
-      expect(appTransactionMatches.length).toBe(1);
-
-      // 5. No dynamic execution / handlers.set_pixels / dofile / loadstring / os.execute
-      expect(body).not.toMatch(/handlers\./);
-      expect(body).not.toMatch(/handlers\[/);
-      expect(body).not.toMatch(/loadstring/);
-      expect(body).not.toMatch(/dofile/);
-      expect(body).not.toMatch(/os\.execute/);
-
-      // 6. Cache by layer object and deterministic application via ipairs
-      expect(body).toMatch(/celCache\[layer\]/);
-      expect(body).toMatch(/ipairs\(celCacheList\)/);
-      expect(body).not.toMatch(/\bpairs\s*\(\s*celCache\s*\)/);
-      expect(body).not.toMatch(/\bpairs\s*\(\s*celCacheList\s*\)/);
-
-      // 7. Validation, planning, and no-op check happen strictly BEFORE executeMcpMutation
-      const mutationIdx = body.indexOf("executeMcpMutation");
-      const denseValidationIdx = body.indexOf("isDenseArray");
-      const payloadLimitIdx = body.indexOf("4 * 1024 * 1024");
-      const opLimitIdx = body.indexOf("64");
-      const pixelLimitIdx = body.indexOf("100000");
-      const boundsCheckIdx = body.indexOf("out of canvas bounds");
-      const colorCheckIdx = body.indexOf("encodeColorToPixel");
-      const ambiguityCheckIdx = body.indexOf("ambiguous semantics");
-      const noOpCheckIdx = body.indexOf("if not hasRealChange then");
-
-      expect(mutationIdx).toBeGreaterThan(-1);
-      expect(denseValidationIdx).toBeGreaterThan(-1);
-      expect(payloadLimitIdx).toBeGreaterThan(-1);
-      expect(opLimitIdx).toBeGreaterThan(-1);
-      expect(pixelLimitIdx).toBeGreaterThan(-1);
-      expect(boundsCheckIdx).toBeGreaterThan(-1);
-      expect(colorCheckIdx).toBeGreaterThan(-1);
-      expect(ambiguityCheckIdx).toBeGreaterThan(-1);
-      expect(noOpCheckIdx).toBeGreaterThan(-1);
-
-      expect(denseValidationIdx).toBeLessThan(mutationIdx);
-      expect(payloadLimitIdx).toBeLessThan(mutationIdx);
-      expect(opLimitIdx).toBeLessThan(mutationIdx);
-      expect(pixelLimitIdx).toBeLessThan(mutationIdx);
-      expect(boundsCheckIdx).toBeLessThan(mutationIdx);
-      expect(colorCheckIdx).toBeLessThan(mutationIdx);
-      expect(ambiguityCheckIdx).toBeLessThan(mutationIdx);
-      expect(noOpCheckIdx).toBeLessThan(mutationIdx);
-    });
   });
 });

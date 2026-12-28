@@ -9,6 +9,7 @@ import {
   MAX_ANIMATION_BATCH_PAYLOAD_BYTES,
 } from "../../config.js";
 import { bridgeToolError, bridgeToolResult, requireBridgeCapability } from "./common.js";
+import { hexColor } from "../parameters.js";
 
 const layerSelector = {
   layerName: z.string().min(1).max(128).optional().describe("Target layer name; mutually exclusive with layerIndex"),
@@ -26,7 +27,7 @@ export const batchOperationSchema = z.discriminatedUnion("op", [
       z.object({
         x: z.number().int().describe("X coordinate in canvas space (0-indexed)"),
         y: z.number().int().describe("Y coordinate in canvas space (0-indexed)"),
-        color: z.string().describe("Hex color e.g. #FF0000FF, #363636FF, or #00000000"),
+        color: hexColor().describe("Hex color e.g. #FF0000FF, #363636FF, or #00000000"),
       })
     ).min(1).max(MAX_PIXELS_BATCH).describe("Batch of pixel coordinates and hex colors to paint"),
     ...layerSelector,
@@ -34,7 +35,7 @@ export const batchOperationSchema = z.discriminatedUnion("op", [
   }),
   z.object({
     op: z.literal("erase_pixels"),
-    points: z.array(
+    pixels: z.array(
       z.object({
         x: z.number().int().describe("X coordinate in canvas space"),
         y: z.number().int().describe("Y coordinate in canvas space"),
@@ -111,7 +112,7 @@ export function registerBatchTools(
           if (op.op === "set_pixels") {
             totalPixelsOrPoints += op.pixels.length;
           } else if (op.op === "erase_pixels") {
-            totalPixelsOrPoints += op.points.length;
+            totalPixelsOrPoints += op.pixels.length;
           }
 
           if ("frameNumber" in op && typeof op.frameNumber === "number") {
@@ -131,7 +132,10 @@ export function registerBatchTools(
           );
         }
 
-        const res = await dispatcher.send<any>("batch_animation_edits", params, 30000);
+        const res = await dispatcher.send<any>("batch_animation_edits", {
+          ...params,
+          operations: ops.map((op) => op.op === "erase_pixels" ? { ...op, pixels: undefined, points: op.pixels } : op),
+        }, 30000);
         return bridgeToolResult(res, stateTracker, params.returnPreview);
       } catch (error) {
         return bridgeToolError(error);

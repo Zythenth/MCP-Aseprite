@@ -6,6 +6,7 @@
 
 import { randomUUID } from "node:crypto";
 import type { BridgeState } from "../bridge/state.js";
+import { parseHexColor, rgbaToHex } from "../image/pixelArt.js";
 
 export const ANIMATION_WORKFLOW_22_CATEGORIES = [
   "silhouette",
@@ -613,7 +614,7 @@ export class AnimationWorkflowState {
       );
     }
 
-    const normalizeColors = (colors: string[]) => colors.map((c) => c.toUpperCase()).sort();
+    const normalizeColors = (colors: string[]) => colors.map((color) => rgbaToHex(parseHexColor(color))).sort();
     const analysisColors = normalizeColors(analysis.observedPalette);
     const refColors = normalizeColors(ref.observedPalette);
     if (

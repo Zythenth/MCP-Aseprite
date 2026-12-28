@@ -3,6 +3,7 @@ import { z } from "zod";
 import type { CommandDispatcher } from "../../bridge/dispatcher.js";
 import type { BridgeState } from "../../bridge/state.js";
 import { bridgeToolError, bridgeToolResult, confirmationError, requireBridgeCapability } from "./common.js";
+import { hexColor } from "../parameters.js";
 
 const layerSelector = {
   layerName: z.string().min(1).max(128).optional().describe("Target layer name; mutually exclusive with layerIndex"),
@@ -29,7 +30,7 @@ export function registerCelTools(server: McpServer, dispatcher: CommandDispatche
     y: z.number().int().optional().default(0),
     width: z.number().int().min(1).max(4096).optional(),
     height: z.number().int().min(1).max(4096).optional(),
-    color: z.string().regex(/^#[0-9a-f]{6}([0-9a-f]{2})?$/i).optional().default("#00000000"),
+    color: hexColor().optional().default("#00000000"),
     returnPreview: z.boolean().optional().default(false),
   }, async (params) => {
     try { return bridgeToolResult(await dispatcher.send("create_cel", params, 10000), state, params.returnPreview); }
@@ -47,7 +48,7 @@ export function registerCelTools(server: McpServer, dispatcher: CommandDispatche
     catch (error) { return bridgeToolError(error); }
   });
 
-  server.tool("set_cel_position", "Moves a cel using either absolute x/y coordinates or relative dx/dy offsets.", {
+  server.tool("set_cel_position", "Moves a cel. x/y place the top-left corner of its image, which changes when something is painted outside it; to shift the drawing, prefer the relative dx/dy.", {
     ...layerSelector,
     ...frameSelector,
     x: z.number().int().optional(),

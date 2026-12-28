@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { createMcpServer } from "../../src/mcp/server.js";
@@ -7,6 +7,7 @@ import { BridgeState } from "../../src/bridge/state.js";
 import { BridgeWebSocketServer } from "../../src/bridge/wsServer.js";
 import { startMockBridge, stopMockBridge, type MockBridgeInstance } from "../../src/mock/index.js";
 import fs from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
 
 function text(result: any): any {
@@ -38,6 +39,7 @@ describe("pixel-motion MCP tools", () => {
   });
 
   afterEach(async () => {
+    vi.unstubAllEnvs();
     if (mockBridge) await mockBridge.stop();
     await stopMockBridge();
     await wsServer.close();
@@ -53,15 +55,15 @@ describe("pixel-motion MCP tools", () => {
     expect(created.isError, JSON.stringify(created.content)).toBeUndefined();
     const targetPaint: any = await client.callTool({ name: "set_pixels", arguments: { frameNumber: 2, pixels: [{ x: 5, y: 1, color: "#FF0000FF" }, { x: 6, y: 1, color: "#FF0000FF" }] } });
     expect(targetPaint.isError, JSON.stringify(targetPaint.content)).toBeUndefined();
-    const initialTarget: any = await client.callTool({ name: "get_pixel_grid", arguments: { frameIndex: 2, format: "hex" } });
+    const initialTarget: any = await client.callTool({ name: "get_pixel_grid", arguments: { frameNumber: 2, format: "hex" } });
     expect(text(initialTarget).grid[1][5]).toBe("#FF0000FF");
     const tween: any = await client.callTool({ name: "create_pixel_art_tween", arguments: { fromFrame: 1, toFrame: 2, inBetweenFrames: 1, easing: "linear" } });
     expect(tween.isError).toBeUndefined();
     expect(text(tween)).toMatchObject({ targetFrameAfterInsertion: 3, reviewRequired: true, generatedFrames: [{ frameNumber: 2, movedClusters: 1 }] });
-    const tweenGrid: any = await client.callTool({ name: "get_pixel_grid", arguments: { frameIndex: 2, format: "hex" } });
+    const tweenGrid: any = await client.callTool({ name: "get_pixel_grid", arguments: { frameNumber: 2, format: "hex" } });
     expect(text(tweenGrid).grid[1][3]).toBe("#FF0000FF");
     expect(text(tweenGrid).grid[1][4]).toBe("#FF0000FF");
-    const targetGrid: any = await client.callTool({ name: "get_pixel_grid", arguments: { frameIndex: 3, format: "hex" } });
+    const targetGrid: any = await client.callTool({ name: "get_pixel_grid", arguments: { frameNumber: 3, format: "hex" } });
     expect(text(targetGrid).grid[1][5]).toBe("#FF0000FF");
     expect(text(targetGrid).grid[1][6]).toBe("#FF0000FF");
   });
@@ -73,16 +75,20 @@ describe("pixel-motion MCP tools", () => {
     const smear: any = await client.callTool({ name: "create_smear_frame", arguments: { fromFrame: 1, toFrame: 2, stretch: 4 } });
     expect(smear.isError).toBeUndefined();
     expect(text(smear)).toMatchObject({ frameNumber: 2, targetFrameAfterInsertion: 3, motion: { x: 5, y: 0 }, keyframesPreserved: true });
-    const smearGrid: any = await client.callTool({ name: "get_pixel_grid", arguments: { frameIndex: 2, format: "hex" } });
+    const smearGrid: any = await client.callTool({ name: "get_pixel_grid", arguments: { frameNumber: 2, format: "hex" } });
     expect(text(smearGrid).grid[2].filter((color: string) => color === "#00FFFFFF").length).toBeGreaterThan(1);
-    const targetGrid: any = await client.callTool({ name: "get_pixel_grid", arguments: { frameIndex: 3, format: "hex" } });
+    const targetGrid: any = await client.callTool({ name: "get_pixel_grid", arguments: { frameNumber: 3, format: "hex" } });
     expect(text(targetGrid).grid[2][6]).toBe("#00FFFFFF");
   });
 
   it("requires a current native human approval receipt before a final export", async () => {
+    const directory = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "approval-gate-")));
+    temporaryDirectories.push(directory);
+    vi.stubEnv("ASEPRITE_ALLOWED_PATHS", directory);
+    const outputPath = path.join(directory, "approval-gate.gif");
     const blocked: any = await client.callTool({
       name: "export_animation",
-      arguments: { format: "gif", outputPath: "approval-gate.gif", final: true },
+      arguments: { format: "gif", outputPath, final: true },
     });
     expect(blocked.isError).toBe(true);
     expect(text(blocked).error).toContain("humanApprovalId");
@@ -98,7 +104,7 @@ describe("pixel-motion MCP tools", () => {
       name: "export_animation",
       arguments: {
         format: "gif",
-        outputPath: "approval-gate.gif",
+        outputPath,
         final: true,
         humanApprovalId: text(approval).approvalId,
       },

@@ -75,7 +75,7 @@ if ($PSBoundParameters.ContainsKey('Port')) {
 
 # BridgeToken resolution logic:
 # 1) If -BridgeToken was explicitly passed:
-#    - If empty or whitespace, treat as disabled and remove ASEPRITE_BRIDGE_TOKEN for process.
+#    - If empty or whitespace, remove ASEPRITE_BRIDGE_TOKEN for process; the token file of the user is used.
 #    - If non-empty, trim and validate 16..128 URL-safe characters, then set ASEPRITE_BRIDGE_TOKEN.
 # 2) If omitted, preserve any existing ASEPRITE_BRIDGE_TOKEN.
 if ($PSBoundParameters.ContainsKey('BridgeToken')) {

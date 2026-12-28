@@ -6,8 +6,8 @@
 export declare const DEFAULT_BRIDGE_PORT = 32123;
 export declare const DEFAULT_BRIDGE_HOST = "127.0.0.1";
 export declare const DEFAULT_COMMAND_TIMEOUT_MS = 8000;
-export declare const BRIDGE_PROTOCOL_VERSION = "1.2.0";
-export declare const SHARED_BRIDGE_PROTOCOL_VERSION = "1.0.0";
+export declare const BRIDGE_PROTOCOL_VERSION = "2.0.0";
+export declare const SHARED_BRIDGE_PROTOCOL_VERSION = "2.0.0";
 export declare function isBridgeProtocolCompatible(version: unknown): version is string;
 export declare enum BridgeErrorCode {
     NO_ACTIVE_SPRITE = "NO_ACTIVE_SPRITE",
@@ -20,6 +20,8 @@ export declare enum BridgeErrorCode {
     TIMEOUT = "TIMEOUT",
     DISCONNECTED = "DISCONNECTED",
     UNKNOWN_COMMAND = "UNKNOWN_COMMAND",
+    READ_ONLY = "READ_ONLY",
+    PATH_NOT_ALLOWED = "PATH_NOT_ALLOWED",
     CONFIRMATION_REQUIRED = "CONFIRMATION_REQUIRED",
     CANNOT_DELETE_LAST_LAYER = "CANNOT_DELETE_LAST_LAYER",
     CANNOT_DELETE_LAST_FRAME = "CANNOT_DELETE_LAST_FRAME"
@@ -29,6 +31,11 @@ export interface BridgeRequestMessage {
     command: string;
     params: Record<string, unknown>;
     timeoutMs?: number;
+    /** Added by the daemon, never by a client: the bridge checks the same rules again. */
+    access?: {
+        readOnly: boolean;
+        folders: string[];
+    };
 }
 export interface BridgeResponseError {
     code: string;
@@ -56,18 +63,48 @@ export interface BridgeEventData {
     };
     [key: string]: unknown;
 }
+/** "bridge" is the Aseprite extension, which runs commands; "client" is an MCP server, which sends them. */
+export type BridgeRole = "bridge" | "client";
+export interface BridgeHelloMessage {
+    event: "hello";
+    data: {
+        bridgeProtocolVersion: string;
+        role: BridgeRole;
+        nonce: string;
+    };
+}
+export interface BridgeChallengeMessage {
+    event: "challenge";
+    data: {
+        bridgeProtocolVersion: string;
+        nonce: string;
+        proof: string;
+    };
+}
+export interface BridgeAuthenticateMessage<T extends object> {
+    event: "authenticate";
+    data: T & {
+        proof: string;
+    };
+}
+/** What an authenticated extension says about itself. */
 export interface BridgeHelloData {
     bridgeProtocolVersion: string;
     asepriteVersion: string;
     apiVersion: number;
     sessionId: string;
     revision: number;
-    token?: string;
     capabilities: Record<string, boolean>;
 }
-export interface BridgeHelloMessage {
-    event: "hello";
-    data: BridgeHelloData;
+/** What an authenticated MCP server says about itself. */
+export interface BridgePeerData {
+    sharedBridgeProtocolVersion: string;
+    clientId: string;
+    /** The rules that this server follows. Without them it may not touch files. */
+    access?: {
+        readOnly: boolean;
+        folders: string[];
+    };
 }
 export interface BridgeHelloAckMessage {
     event: "hello_ack";
@@ -80,17 +117,8 @@ export interface BridgeHelloAckMessage {
 export interface BridgeHelloRejectedMessage {
     event: "hello_rejected";
     data: {
-        code: "BRIDGE_BUSY";
+        code: "BRIDGE_BUSY" | "INCOMPATIBLE_PROTOCOL" | "AUTHENTICATION_FAILED" | "TOKEN_UNAVAILABLE" | "INVALID_HANDSHAKE";
         retryAfterMs: number;
-    };
-}
-export interface BridgePeerHelloMessage {
-    event: "peer_hello";
-    data: {
-        bridgeProtocolVersion: string;
-        sharedBridgeProtocolVersion: string;
-        clientId: string;
-        token?: string;
     };
 }
 export interface BridgePeerAckMessage {
@@ -149,6 +177,8 @@ export interface BridgeStatusResult {
     previousSessionId?: string | null;
     compatible?: boolean;
     capabilities?: Record<string, boolean>;
+    /** Why the extension is not connected, when the daemon knows it. */
+    connectionIssue?: string | null;
     sync?: {
         revision: number;
         sessionId: string | null;

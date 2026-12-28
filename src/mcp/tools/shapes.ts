@@ -4,6 +4,7 @@ import { z } from "zod";
 import { CommandDispatcher } from "../../bridge/dispatcher.js";
 import { BridgeState } from "../../bridge/state.js";
 import { bridgeToolError, bridgeToolResult } from "./common.js";
+import { hexColor } from "../parameters.js";
 
 export function registerShapeTools(
   server: McpServer,
@@ -19,7 +20,7 @@ export function registerShapeTools(
       y1: z.number().int().describe("Start Y coordinate"),
       x2: z.number().int().describe("End X coordinate"),
       y2: z.number().int().describe("End Y coordinate"),
-      color: z.string().describe("Hex color string e.g. #FF0000FF"),
+      color: hexColor().describe("Hex color string e.g. #FF0000FF"),
       thickness: z.number().int().min(1).max(32).optional().default(1).describe("Line thickness in pixels"),
       layerName: z.string().optional(),
       layerIndex: z.number().int().min(0).optional(),
@@ -45,7 +46,7 @@ export function registerShapeTools(
       y: z.number().int().describe("Top-left Y"),
       width: z.number().int().positive().describe("Width in pixels"),
       height: z.number().int().positive().describe("Height in pixels"),
-      color: z.string().describe("Hex color"),
+      color: hexColor().describe("Hex color"),
       filled: z.boolean().optional().default(false).describe("Whether to fill interior"),
       layerName: z.string().optional(),
       layerIndex: z.number().int().min(0).optional(),
@@ -71,7 +72,7 @@ export function registerShapeTools(
       y: z.number().int().describe("Bounding box top-left Y"),
       width: z.number().int().positive().describe("Bounding box width"),
       height: z.number().int().positive().describe("Bounding box height"),
-      color: z.string().describe("Hex color"),
+      color: hexColor().describe("Hex color"),
       filled: z.boolean().optional().default(false).describe("Whether to fill interior"),
       layerName: z.string().optional(),
       layerIndex: z.number().int().min(0).optional(),
@@ -95,7 +96,7 @@ export function registerShapeTools(
     {
       x: z.number().int().describe("Seed point X"),
       y: z.number().int().describe("Seed point Y"),
-      color: z.string().describe("New fill color (hex)"),
+      color: hexColor().describe("New fill color (hex)"),
       tolerance: z.number().int().min(0).max(255).optional().default(0).describe("Color tolerance (0-255)"),
       layerName: z.string().optional(),
       layerIndex: z.number().int().min(0).optional(),
@@ -117,8 +118,8 @@ export function registerShapeTools(
     "replace_color",
     "Replaces all occurrences of fromColor with toColor across the cel or sprite in a single undo transaction.",
     {
-      fromColor: z.string().describe("Source color to replace (hex)"),
-      toColor: z.string().describe("Replacement color (hex)"),
+      fromColor: hexColor().describe("Source color to replace (hex)"),
+      toColor: hexColor().describe("Replacement color (hex)"),
       tolerance: z.number().int().min(0).max(255).optional().default(0),
       layerName: z.string().optional(),
       frameNumber: z.number().int().positive().optional(),

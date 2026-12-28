@@ -4,6 +4,7 @@ import type { CommandDispatcher } from "../../bridge/dispatcher.js";
 import type { BridgeState } from "../../bridge/state.js";
 import { MAX_PIXELS_BATCH, MAX_TILESET_PIXELS } from "../../config.js";
 import { bridgeToolError, bridgeToolResult, confirmationError } from "./common.js";
+import { hexColor } from "../parameters.js";
 
 const tilemapSelector = {
   layerName: z.string().min(1).max(128).optional(),
@@ -48,11 +49,11 @@ export function registerTileTools(server: McpServer, dispatcher: CommandDispatch
     catch (error) { return bridgeToolError(error); }
   });
 
-  server.tool("set_tile_pixels", "Atomically paints pixels in one reusable tile image.", {
+  server.tool("set_tile_pixels", "Atomically paints pixels in one reusable tile image. Every tilemap that uses the tile changes, locked layers included.", {
     tilesetIndex: z.number().int().min(0), tileIndex: z.number().int().min(1),
     pixels: z.array(z.object({
       x: z.number().int().min(0), y: z.number().int().min(0),
-      color: z.string().regex(/^#[0-9a-f]{6}([0-9a-f]{2})?$/i),
+      color: hexColor(),
     })).min(1).max(MAX_PIXELS_BATCH),
     returnPreview: z.boolean().optional().default(false),
   }, async (params) => {

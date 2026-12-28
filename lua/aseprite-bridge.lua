@@ -5,7 +5,7 @@
 -- ==============================================================================
 
 local DEFAULT_PORT = 32123
-local BRIDGE_PROTOCOL_VERSION = "1.2.0"
+local BRIDGE_PROTOCOL_VERSION = "2.0.0"
 
 local function parseEnvPort()
   local function getTrimmed(varName)
@@ -30,9 +30,14 @@ end
 
 local PORT, PORT_FALLBACK = parseEnvPort()
 
-local function parseEnvToken()
-  local raw = os.getenv("ASEPRITE_BRIDGE_TOKEN")
-  if not raw then return nil end
+-- ------------------------------------------------------------------------------
+-- Access token and handshake. The token never leaves this file: each side proves
+-- that it knows it with an HMAC over the role, the port and both nonces.
+-- src/bridge/token.ts and src/bridge/handshake.ts build the same path and proof.
+-- ------------------------------------------------------------------------------
+local access = { nonceCount = 0 }
+
+local function parseToken(raw)
   local trimmed = raw:match("^%s*(.-)%s*$")
   if not trimmed or #trimmed < 16 or #trimmed > 128 then
     return nil
@@ -43,8 +48,96 @@ local function parseEnvToken()
   return trimmed
 end
 
-local BRIDGE_TOKEN = parseEnvToken()
-local AUTH_ENABLED = (BRIDGE_TOKEN ~= nil and #BRIDGE_TOKEN > 0)
+-- Read again on every connection, so that a token created later is found without a restart.
+function access.readToken()
+  local configured = os.getenv("ASEPRITE_BRIDGE_TOKEN")
+  if configured and configured:match("%S") then
+    return parseToken(configured), "ASEPRITE_BRIDGE_TOKEN is not valid"
+  end
+  local separator = package.config:sub(1, 1)
+  local home = os.getenv(separator == "\\" and "USERPROFILE" or "HOME")
+  if not home or home == "" then return nil, "User folder not found" end
+  -- Called from a Lua function on purpose: the editor asks for permission in the name of the caller,
+  -- and pcall(io.open, ...) would ask again every time, even with full trust in this script.
+  local opened, file = pcall(function()
+    return io.open(home .. separator .. ".aseprite-mcp" .. separator .. "bridge-token", "rb")
+  end)
+  if not opened then return nil, "Allow this script to read the access token" end
+  if not file then return nil, "Access token not created yet (retrying...)" end
+  local content = file:read(256) or ""
+  file:close()
+  return parseToken(content), "The access token file is not valid"
+end
+
+local SHA256_CONSTANTS = {}
+local SHA256_INITIAL = {}
+do
+  -- First 32 bits of the fractional parts of the roots of the first primes.
+  local function fraction(value) return math.floor((value - math.floor(value)) * 4294967296) end
+  local candidate = 2
+  while #SHA256_CONSTANTS < 64 do
+    local prime = true
+    for divisor = 2, math.floor(math.sqrt(candidate)) do
+      if candidate % divisor == 0 then prime = false break end
+    end
+    if prime then
+      if #SHA256_INITIAL < 8 then SHA256_INITIAL[#SHA256_INITIAL + 1] = fraction(math.sqrt(candidate)) end
+      SHA256_CONSTANTS[#SHA256_CONSTANTS + 1] = fraction(candidate ^ (1 / 3))
+    end
+    candidate = candidate + 1
+  end
+end
+
+function access.sha256(message)
+  local function rotate(value, bits) return ((value >> bits) | (value << (32 - bits))) & 0xffffffff end
+  local hash = { table.unpack(SHA256_INITIAL) }
+  local padded = message .. "\128" .. string.rep("\0", (55 - #message) % 64) .. string.pack(">I8", #message * 8)
+  for block = 1, #padded, 64 do
+    local words = { string.unpack(">" .. string.rep("I4", 16), padded, block) }
+    for index = 17, 64 do
+      local near, far = words[index - 15], words[index - 2]
+      local s0 = rotate(near, 7) ~ rotate(near, 18) ~ (near >> 3)
+      local s1 = rotate(far, 17) ~ rotate(far, 19) ~ (far >> 10)
+      words[index] = (words[index - 16] + s0 + words[index - 7] + s1) & 0xffffffff
+    end
+    local a, b, c, d, e, f, g, h = table.unpack(hash)
+    for index = 1, 64 do
+      local s1 = rotate(e, 6) ~ rotate(e, 11) ~ rotate(e, 25)
+      local first = h + s1 + ((e & f) ~ (~e & g)) + SHA256_CONSTANTS[index] + words[index]
+      local s0 = rotate(a, 2) ~ rotate(a, 13) ~ rotate(a, 22)
+      local second = s0 + ((a & b) ~ (a & c) ~ (b & c))
+      h, g, f, e, d, c, b, a = g, f, e, (d + first) & 0xffffffff, c, b, a, (first + second) & 0xffffffff
+    end
+    for index, value in ipairs({ a, b, c, d, e, f, g, h }) do
+      hash[index] = (hash[index] + value) & 0xffffffff
+    end
+  end
+  return string.pack(">I4I4I4I4I4I4I4I4", table.unpack(hash))
+end
+
+function access.hmac(key, message)
+  if #key > 64 then key = access.sha256(key) end
+  key = key .. string.rep("\0", 64 - #key)
+  local function mask(byte) return (key:gsub(".", function(char) return string.char(char:byte() ~ byte) end)) end
+  local digest = access.sha256(mask(0x5c) .. access.sha256(mask(0x36) .. message))
+  return (digest:gsub(".", function(char) return string.format("%02x", char:byte()) end))
+end
+
+-- Lua has no secure random source. What the nonce needs is to be new and impossible to guess,
+-- and an HMAC of ever-changing values with the token as its key is both.
+function access.createNonce(token)
+  access.nonceCount = access.nonceCount + 1
+  return access.hmac(token, table.concat({
+    "nonce", os.time(), os.clock(), access.nonceCount, tostring({}), math.random()
+  }, "\n"))
+end
+
+function access.proof(token, sender, port, connectionNonce, daemonNonce)
+  return access.hmac(token, table.concat({
+    "aseprite-mcp handshake 2", sender, "bridge", port, connectionNonce, daemonNonce
+  }, "\n"))
+end
+
 local function isPrivateIpv4(value)
   local a, b, c, d = value:match("^(%d+)%.(%d+)%.(%d+)%.(%d+)$")
   if not a then return false end
@@ -57,10 +150,13 @@ local function parseBridgeHost()
   local raw = os.getenv("ASEPRITE_HOST")
   if not raw then return "127.0.0.1", false end
   local host = raw:match("^%s*(.-)%s*$")
-  if host == "127.0.0.1" or host == "localhost" or host == "::1" then return host, false end
+  -- "localhost" can be two addresses, and another program could hold the other one.
+  if host == "localhost" then return "127.0.0.1", false end
+  if host == "127.0.0.1" or host == "::1" then return host, false end
   local remoteMode = os.getenv("ASEPRITE_REMOTE_MODE")
   local enabled = remoteMode and (remoteMode:lower() == "1" or remoteMode:lower() == "true" or remoteMode:lower() == "yes" or remoteMode:lower() == "on")
-  if enabled and BRIDGE_TOKEN and #BRIDGE_TOKEN >= 32 and isPrivateIpv4(host) then return host, true end
+  local token = enabled and access.readToken()
+  if token and #token >= 32 and isPrivateIpv4(host) then return host, true end
   return "127.0.0.1", false
 end
 
@@ -69,6 +165,7 @@ local WS_BASE_URL = "ws://" .. BRIDGE_HOST .. ":" .. PORT
 local WS_URL = WS_BASE_URL
 
 local MAX_PIXELS_BATCH = 100000
+local MAX_SHAPE_COORDINATE = 1000000
 local MAX_TILESET_PIXELS = 16777216
 local MAX_CHANGE_JOURNAL_ENTRIES = 128
 local RECONNECT_FALLBACK_DELAY_SECONDS = 6
@@ -590,7 +687,9 @@ local function describeError(raw)
   if type(raw) == "table" and raw.message then
     return { code = raw.code or "EXECUTION_ERROR", message = tostring(raw.message), details = raw.details }
   end
-  local message = tostring(raw):gsub("^.-%.lua:%d+: ", "")
+  -- Errors born inside the editor carry the whole stack, with the paths of this machine.
+  local message = tostring(raw):gsub("%s*stack traceback:.*$", "")
+  message = message:gsub("^[^\n]-%.lua:%d+: ", ""):gsub('^%[string "[^\n]-"%]:%d+: ', "")
   return { code = "EXECUTION_ERROR", message = message }
 end
 
@@ -601,21 +700,13 @@ local function parseHexRgba(hex)
   if type(hex) == "table" and hex.r and hex.g and hex.b then
     return { r = hex.r, g = hex.g, b = hex.b, a = hex.a or 255 }
   end
-  if type(hex) ~= "string" then return { r = 0, g = 0, b = 0, a = 0 } end
-  hex = hex:gsub("^#", "")
-  local r = tonumber(hex:sub(1, 2), 16) or 0
-  local g = tonumber(hex:sub(3, 4), 16) or 0
-  local b = tonumber(hex:sub(5, 6), 16) or 0
-  local a = 255
-  if #hex >= 8 then
-    a = tonumber(hex:sub(7, 8), 16) or 255
+  local digits = type(hex) == "string" and hex:match("^#(%x+)$") or ""
+  if #digits == 3 or #digits == 4 then digits = digits:gsub("%x", "%0%0") end
+  if #digits ~= 6 and #digits ~= 8 then
+    fail("INVALID_COLOR", "Invalid color '" .. tostring(hex) .. "'. Use #RGB, #RGBA, #RRGGBB or #RRGGBBAA.")
   end
-  return { r = r, g = g, b = b, a = a }
-end
-
-local function parseHexColor(hex)
-  local rgba = parseHexRgba(hex)
-  return app.pixelColor.rgba(rgba.r, rgba.g, rgba.b, rgba.a)
+  local function channel(position) return tonumber(digits:sub(position, position + 1), 16) end
+  return { r = channel(1), g = channel(3), b = channel(5), a = #digits == 8 and channel(7) or 255 }
 end
 
 local function rgbaToHex(rgba)
@@ -674,26 +765,51 @@ local function decodePixelToRgba(spr, nativePixel)
   end
 end
 
+-- Colors that the current command could not write as asked, reported with its result.
+local MAX_REPORTED_APPROXIMATIONS = 32
+local approximations = { reported = {}, seen = {}, count = 0 }
+
+local function noteApproximation(spr, rgba, native)
+  local used = decodePixelToRgba(spr, native)
+  if used.r == rgba.r and used.g == rgba.g and used.b == rgba.b and used.a == rgba.a then return native end
+  if used.a == 0 and rgba.a == 0 then return native end
+  local requested = rgbaToHex(rgba)
+  if approximations.seen[requested] then return native end
+  approximations.seen[requested] = true
+  approximations.count = approximations.count + 1
+  if approximations.count <= MAX_REPORTED_APPROXIMATIONS then
+    table.insert(approximations.reported, {
+      requested = requested, used = rgbaToHex(used), index = spr.colorMode == ColorMode.INDEXED and native or nil
+    })
+  end
+  return native
+end
+
+-- The palette entry closest to a visible color. The transparent entry would erase it.
+local function closestPaletteIndex(spr, rgba)
+  local palette, best, bestDistance = spr.palettes[1], nil, math.huge
+  for index = 0, #palette - 1 do
+    if index ~= spr.transparentColor then
+      local color = palette:getColor(index)
+      local dr, dg, db, da = color.red - rgba.r, color.green - rgba.g, color.blue - rgba.b, color.alpha - rgba.a
+      local distance = dr * dr + dg * dg + db * db + da * da
+      if distance < bestDistance then best, bestDistance = index, distance end
+      if distance == 0 then break end
+    end
+  end
+  if not best then fail("NO_PALETTE_COLOR", "The palette has no visible color. Add one with set_palette_color.") end
+  return best
+end
+
 local function encodeColorToPixel(spr, colorInput)
   local rgba = parseHexRgba(colorInput)
-  if not spr then
-    return app.pixelColor.rgba(rgba.r, rgba.g, rgba.b, rgba.a)
-  end
-  if spr.colorMode == ColorMode.RGB then
-    return app.pixelColor.rgba(rgba.r, rgba.g, rgba.b, rgba.a)
+  if spr.colorMode == ColorMode.INDEXED then
+    if rgba.a == 0 then return spr.transparentColor or 0 end
+    return noteApproximation(spr, rgba, closestPaletteIndex(spr, rgba))
   elseif spr.colorMode == ColorMode.GRAYSCALE then
-    local c = Color{ r = rgba.r, g = rgba.g, b = rgba.b, a = rgba.a }
-    return c.grayPixel
-  elseif spr.colorMode == ColorMode.INDEXED then
-    if rgba.a == 0 then
-      return spr.transparentColor or 0
-    else
-      local c = Color{ r = rgba.r, g = rgba.g, b = rgba.b, a = rgba.a }
-      return c.index
-    end
-  else
-    return app.pixelColor.rgba(rgba.r, rgba.g, rgba.b, rgba.a)
+    return noteApproximation(spr, rgba, Color{ r = rgba.r, g = rgba.g, b = rgba.b, a = rgba.a }.grayPixel)
   end
+  return app.pixelColor.rgba(rgba.r, rgba.g, rgba.b, rgba.a)
 end
 
 local function colorToHex(spr, nativePixel)
@@ -731,6 +847,37 @@ end
 -- ------------------------------------------------------------------------------
 -- Helper: Render Composite Frame in Memory
 -- ------------------------------------------------------------------------------
+-- Draws a tilemap cel as pixels, in the color mode of its tiles.
+local function tilemapCelImage(sprite, layer, cel)
+  local tileset, map = layer.tileset, cel.image
+  local size = tileset.grid.tileSize
+  local spec = ImageSpec(sprite.spec)
+  spec.width, spec.height = map.width * size.width, map.height * size.height
+  local drawn = Image(spec)
+  drawn:clear(getTransparentPixel(sprite))
+  for row = 0, map.height - 1 do
+    for column = 0, map.width - 1 do
+      local reference = map:getPixel(column, row)
+      local index, flags = app.pixelColor.tileI(reference), app.pixelColor.tileF(reference)
+      local tile = index > 0 and tileset:getTile(index)
+      if tile then
+        for y = 0, size.height - 1 do
+          for x = 0, size.width - 1 do
+            local sx, sy = x, y
+            if flags & 0x80000000 ~= 0 then sx = size.width - 1 - sx end
+            if flags & 0x40000000 ~= 0 then sy = size.height - 1 - sy end
+            if flags & 0x20000000 ~= 0 then sx, sy = sy, sx end
+            if sx < size.width and sy < size.height then
+              drawn:drawPixel(column * size.width + x, row * size.height + y, tile:getPixel(sx, sy))
+            end
+          end
+        end
+      end
+    end
+  end
+  return drawn
+end
+
 local function renderFrameImage(sprite, frameNumber, targetLayer)
   frameNumber = frameNumber or (app.frame and app.frame.frameNumber) or 1
   local compImg = Image(sprite.spec)
@@ -742,7 +889,8 @@ local function renderFrameImage(sprite, frameNumber, targetLayer)
     if cel and cel.image then
       local opacity = math.floor(((cel.opacity or 255) * (targetLayer.opacity or 255) + 127) / 255)
       local blendMode = targetLayer.blendMode or BlendMode.NORMAL
-      compImg:drawImage(cel.image, cel.position, opacity, blendMode)
+      local image = targetLayer.isTilemap and tilemapCelImage(sprite, targetLayer, cel) or cel.image
+      compImg:drawImage(image, cel.position, opacity, blendMode)
     end
   else
     compImg:drawSprite(sprite, frameNumber, Point(0, 0))
@@ -790,6 +938,15 @@ local function exportImagePngBase64(image, sprite)
   return base64Encode(bytes)
 end
 
+-- GIF counts time in hundredths of a second, and players slow down anything under two of
+-- them. Rounding the elapsed time keeps the whole animation in step with the sprite.
+local function nextGifDuration(clock, durationMs)
+  clock.source = clock.source + durationMs
+  local rounded = math.max(20, math.floor((clock.source - clock.gif) / 10 + 0.5) * 10)
+  clock.gif = clock.gif + rounded
+  return rounded
+end
+
 local function renderAnimationGif(params)
   local sourceSprite = app.sprite
   if not sourceSprite then error("No active sprite.") end
@@ -811,11 +968,8 @@ local function renderAnimationGif(params)
   if temporary then
     outputPath = app.fs.joinPath(app.fs.tempPath,
       string.format("ase_mcp_animation_%d_%d.gif", os.time(), math.random(1000, 9999)))
-  elseif type(outputPath) ~= "string" or #outputPath == 0 then
-    error("outputPath must be a non-empty string when provided.")
-  elseif params.overwrite ~= true then
-    local existing = io.open(outputPath, "rb")
-    if existing then existing:close(); error("File already exists and overwrite is false: " .. tostring(outputPath)) end
+  elseif params.overwrite ~= true and app.fs.isFile(outputPath) then
+    fail("FILE_EXISTS", "File already exists and overwrite is false: " .. outputPath)
   end
 
   local originalFrameNumber = app.frame and app.frame.frameNumber or 1
@@ -844,7 +998,8 @@ local function renderAnimationGif(params)
     local previewLayer = previewSprite.layers[1]
     previewLayer.name = "Animation Preview"
     local durationsMs = {}
-    local totalDurationMs = 0
+    local gifDurationsMs = {}
+    local clock = { source = 0, gif = 0 }
 
     for sequenceIndex, rawFrameNumber in ipairs(params.frameNumbers) do
       if type(rawFrameNumber) ~= "number" or math.floor(rawFrameNumber) ~= rawFrameNumber
@@ -870,16 +1025,14 @@ local function renderAnimationGif(params)
       else
         previewSprite:newCel(previewLayer, targetFrame, frameImage, Point(0, 0))
       end
-      targetFrame.duration = sourceFrame.duration
+      -- A duration that GIF cannot hold would open a warning and leave this document active.
       local durationMs = frameDurationMs(sourceFrame)
+      local gifDurationMs = nextGifDuration(clock, durationMs)
+      targetFrame.duration = gifDurationMs / 1000
       table.insert(durationsMs, durationMs)
-      totalDurationMs = totalDurationMs + durationMs
+      table.insert(gifDurationsMs, gifDurationMs)
     end
 
-    if not temporary and params.overwrite ~= true then
-      local existing = io.open(outputPath, "rb")
-      if existing then existing:close(); error("File appeared before export and overwrite is false: " .. tostring(outputPath)) end
-    end
     -- Sprite:saveAs() always enters the GIF format-options path in GUI builds,
     -- even though the script API requests useUI=false. Suppress that dialog
     -- only for this save and restore the user's preferences immediately.
@@ -900,15 +1053,17 @@ local function renderAnimationGif(params)
 
     local result = {
       success = true,
-      outputPath = temporary and nil or outputPath,
       frameNumbers = params.frameNumbers,
       durationsMs = durationsMs,
-      totalDurationMs = totalDurationMs,
+      totalDurationMs = clock.source,
+      gifDurationsMs = gifDurationsMs,
+      gifTotalDurationMs = clock.gif,
       width = outputWidth,
       height = outputHeight,
       scale = scale,
       loop = params.loop == true
     }
+    if not temporary then result.outputPath = outputPath end
     -- Restore the editor before reading the temporary file. Aseprite can pause
     -- file reads behind its script-security dialog; the source sprite must
     -- remain active even while that dialog is awaiting a user decision.
@@ -938,7 +1093,7 @@ local function renderAnimationGif(params)
 end
 
 -- ------------------------------------------------------------------------------
--- Helper: Ensure Canvas-Sized Cel
+-- Helper: Pixel Edits
 -- ------------------------------------------------------------------------------
 local function celBounds(cel)
   return {
@@ -949,25 +1104,102 @@ local function celBounds(cel)
   }
 end
 
-local function ensureCanvasSizedCel(spr, layer, frame)
-  local cel = layer:cel(frame)
-  if not cel then
-    cel = spr:newCel(layer, frame)
+-- Reads a cel in canvas coordinates. Outside its image a cel is transparent.
+local function celPixelReader(spr, cel)
+  local transparent = getTransparentPixel(spr)
+  if not cel then return function() return transparent end end
+  local image, left, top = cel.image, cel.position.x, cel.position.y
+  if cel.layer.isTilemap then image = tilemapCelImage(spr, cel.layer, cel) end
+  local width, height = image.width, image.height
+  return function(x, y)
+    local cx, cy = x - left, y - top
+    if cx < 0 or cy < 0 or cx >= width or cy >= height then return transparent end
+    return image:getPixel(cx, cy)
   end
+end
 
-  if cel.position.x == 0 and cel.position.y == 0
-     and cel.image.width == spr.width and cel.image.height == spr.height then
-    return cel, cel.image:clone()
+-- The pixels that would really change: the last color asked for each point of the canvas,
+-- without the ones the cel already has. Nothing is touched here.
+local function planPixelEdit(spr, cel, pixels)
+  local read = celPixelReader(spr, cel)
+  local width, height = spr.width, spr.height
+  local wanted, order = {}, {}
+  for _, pixel in ipairs(pixels) do
+    if pixel.x >= 0 and pixel.x < width and pixel.y >= 0 and pixel.y < height then
+      local key = pixel.y * width + pixel.x
+      if wanted[key] == nil then order[#order + 1] = key end
+      wanted[key] = pixel.native
+    end
   end
+  local edit = { changes = {} }
+  for _, key in ipairs(order) do
+    local x, y = key % width, key // width
+    if read(x, y) ~= wanted[key] then
+      edit.changes[#edit.changes + 1] = { x = x, y = y, native = wanted[key] }
+      edit.minX, edit.minY = math.min(edit.minX or x, x), math.min(edit.minY or y, y)
+      edit.maxX, edit.maxY = math.max(edit.maxX or x, x), math.max(edit.maxY or y, y)
+    end
+  end
+  return edit
+end
 
-  local fullImg = Image(spr.spec)
-  local transPixel = getTransparentPixel(spr)
-  fullImg:clear(transPixel)
-  if cel.image then
-    fullImg:drawImage(cel.image, cel.position)
+local function editBounds(edit)
+  if #edit.changes == 0 then return { x = 0, y = 0, width = 0, height = 0 } end
+  return { x = edit.minX, y = edit.minY, width = edit.maxX - edit.minX + 1, height = edit.maxY - edit.minY + 1 }
+end
+
+-- Applies a planned edit inside a transaction. The cel grows to hold the new pixels and
+-- never shrinks, so what it has outside the canvas stays where it was.
+local function applyPixelEdit(spr, layer, frame, cel, edit)
+  local left, top, right, bottom = edit.minX, edit.minY, edit.maxX, edit.maxY
+  local image
+  if cel then
+    local x, y = cel.position.x, cel.position.y
+    left, top = math.min(left, x), math.min(top, y)
+    right, bottom = math.max(right, x + cel.image.width - 1), math.max(bottom, y + cel.image.height - 1)
   end
-  cel.position = Point(0, 0)
-  return cel, fullImg
+  local width, height = right - left + 1, bottom - top + 1
+  if cel and width == cel.image.width and height == cel.image.height then
+    image = cel.image:clone()
+  else
+    image = Image(ImageSpec{
+      width = width, height = height, colorMode = spr.colorMode, transparentColor = spr.transparentColor
+    })
+    image:clear(getTransparentPixel(spr))
+    if cel then image:drawImage(cel.image, Point(cel.position.x - left, cel.position.y - top), 255, BlendMode.SRC) end
+  end
+  for _, change in ipairs(edit.changes) do image:drawPixel(change.x - left, change.y - top, change.native) end
+  if not cel then return spr:newCel(layer, frame, image, Point(left, top)) end
+  cel.image = image
+  if cel.position.x ~= left or cel.position.y ~= top then cel.position = Point(left, top) end
+  return cel
+end
+
+-- What the eraser leaves behind: nothing on a layer, the background color on the background.
+local function erasedPixel(spr, layer)
+  if not layer.isBackground then return getTransparentPixel(spr) end
+  local color = app.bgColor
+  if spr.colorMode == ColorMode.INDEXED then return color.index
+  elseif spr.colorMode == ColorMode.GRAYSCALE then return app.pixelColor.graya(color.gray, 255) end
+  return app.pixelColor.rgba(color.red, color.green, color.blue, 255)
+end
+
+-- Turns the colors of a request into native pixels, reading each distinct color only once.
+local function nativePixels(spr, layer, pixels)
+  local known, converted = {}, {}
+  for index, pixel in ipairs(pixels) do
+    local native = pixel.native
+    if not native then
+      native = known[pixel.color]
+      if not native then
+        native = layer.isBackground and parseHexRgba(pixel.color).a == 0 and erasedPixel(spr, layer)
+          or encodeColorToPixel(spr, pixel.color)
+        known[pixel.color] = native
+      end
+    end
+    converted[index] = { x = pixel.x, y = pixel.y, native = native }
+  end
+  return converted
 end
 
 -- ------------------------------------------------------------------------------
@@ -1056,6 +1288,37 @@ local function collectLayersRecursive(container, collected)
   end
 end
 
+-- app.layer may still name a layer that left the sprite, and touching that one crashes the editor.
+local function activeLayerOf(spr)
+  if not spr or #spr.layers == 0 then return nil end
+  local layer = app.layer
+  if layer and layer.sprite == spr then return layer end
+  return nil
+end
+
+local function activeLayerId()
+  local layer = activeLayerOf(app.sprite)
+  return layer and tostring(layer.id or layer.name or layer) or ""
+end
+
+local function activeLayerName(spr)
+  local layer = activeLayerOf(spr)
+  return layer and layer.name or ""
+end
+
+-- The editor cannot work on a sprite without image layers: the next stroke would crash it.
+local function requireImageLayerWithout(spr, removed)
+  local function hasImageLayer(container)
+    for _, layer in ipairs(container.layers) do
+      if layer ~= removed and (not layer.isGroup or hasImageLayer(layer)) then return true end
+    end
+    return false
+  end
+  if not hasImageLayer(spr) then
+    fail("CANNOT_DELETE_LAST_LAYER", "Cannot delete '" .. removed.name .. "': the sprite would be left without any image layer.")
+  end
+end
+
 local function resolveAnyLayer(spr, params, nameKey, indexKey)
   nameKey = nameKey or "layerName"
   indexKey = indexKey or "layerIndex"
@@ -1085,7 +1348,36 @@ local function resolveAnyLayer(spr, params, nameKey, indexKey)
   if byName and byIndex and byName ~= byIndex then
     error("Conflicting layer selectors.")
   end
-  return byName or byIndex or app.layer or spr.layers[1]
+  return byName or byIndex or activeLayerOf(spr) or spr.layers[1]
+end
+
+-- A lock protects everything below it, so a locked group protects its layers too.
+local function requireUnlocked(spr, layer)
+  local cursor = layer
+  while cursor and cursor ~= spr do
+    if cursor.isEditable == false then
+      fail("LAYER_LOCKED", cursor == layer and "Layer '" .. layer.name .. "' is locked."
+        or "Layer '" .. layer.name .. "' is inside the locked group '" .. cursor.name .. "'.")
+    end
+    cursor = cursor.parent
+  end
+end
+
+-- For commands that consume a group or the whole sprite, with everything inside.
+local function requireNothingLocked(container)
+  for _, layer in ipairs(container.layers or {}) do
+    if layer.isEditable == false then
+      fail("LAYER_LOCKED", "This would erase the locked layer '" .. layer.name .. "'. Nothing was changed.")
+    end
+    if layer.isGroup then requireNothingLocked(layer) end
+  end
+end
+
+-- The image of a tilemap holds tile references: written as colors, they would erase the map.
+local function requirePixelLayer(layer)
+  if layer.isTilemap then
+    fail("TILEMAP_LAYER", "Layer '" .. layer.name .. "' is a tilemap. Use set_tiles to place tiles or set_tile_pixels to paint a tile.")
+  end
 end
 
 local function resolveTargetLayer(spr, params, forWriting)
@@ -1093,7 +1385,7 @@ local function resolveTargetLayer(spr, params, forWriting)
   local targetLayer = resolveAnyLayer(spr, params)
 
   if not targetLayer then
-    error("No target layer available.")
+    fail("NO_LAYER", "The sprite has no layer to work on. Create one with create_layer.")
   end
 
   if targetLayer.isGroup then
@@ -1101,12 +1393,16 @@ local function resolveTargetLayer(spr, params, forWriting)
   end
 
   if forWriting then
-    if targetLayer.isEditable == false then
-      error("Cannot paint on locked or non-editable layer.")
-    end
+    requireUnlocked(spr, targetLayer)
   end
 
   return targetLayer
+end
+
+local function resolvePixelLayer(spr, params)
+  local layer = resolveTargetLayer(spr, params, true)
+  requirePixelLayer(layer)
+  return layer
 end
 
 local function resolveTargetFrame(spr, rawFrame)
@@ -1133,15 +1429,15 @@ end
 -- ------------------------------------------------------------------------------
 -- BEGIN GENERATED CONTRACT (npm run generate:contract; do not edit by hand)
 local COMMAND_CONTRACT = {
-  aseprite_status = { access = "read", params = { } },
-  get_sprite_info = { access = "read", params = { } },
-  get_changes_since = { access = "read", params = { sinceRevision = "any", sessionId = "string" } },
+  aseprite_status = { access = "read", readOnly = true, params = { } },
+  get_sprite_info = { access = "read", readOnly = true, params = { } },
+  get_changes_since = { access = "read", readOnly = true, params = { sinceRevision = "any", sessionId = "string" } },
   new_sprite = { access = "document", params = { width = "int", height = "int", colorMode = "enum:rgb,grayscale,indexed", returnPreview = "bool" } },
-  open_sprite = { access = "document", params = { filePath = "string!" } },
+  open_sprite = { access = "document", readOnly = true, params = { filePath = "path:read!", asAnimation = "bool" } },
   resize_canvas = { access = "document", params = { width = "int!", height = "int!", anchor = "enum:top_left,center,top_right,bottom_left,bottom_right", returnPreview = "bool" } },
-  get_canvas = { access = "read", params = { frameNumber = "int", frameIndex = "int", layerName = "string" } },
-  get_pixel_grid = { access = "read", params = { layerName = "string", layerIndex = "int", frameNumber = "int", frameIndex = "int", format = "enum:hex,rgba,indexed,compact", region = "rect" } },
-  inspect_sprite = { access = "read", params = { layerName = "string", layerIndex = "int", frameNumber = "int", frameIndex = "int", format = "enum:hex,rgba,indexed,compact", region = "rect" } },
+  get_canvas = { access = "read", readOnly = true, params = { frameNumber = "int", layerName = "string" } },
+  get_pixel_grid = { access = "read", readOnly = true, params = { layerName = "string", layerIndex = "int", frameNumber = "int", format = "enum:hex,rgba,indexed,compact", region = "rect" } },
+  inspect_sprite = { access = "read", readOnly = true, params = { layerName = "string", layerIndex = "int", frameNumber = "int", format = "enum:hex,rgba,indexed,compact", region = "rect" } },
   set_pixels = { access = "paint", params = { pixels = "array!", layerName = "string", layerIndex = "int", frameNumber = "int", returnPreview = "bool" } },
   set_pixel = { access = "paint", params = { x = "int!", y = "int!", color = "color!", layerName = "string", layerIndex = "int", frameNumber = "int", returnPreview = "bool" } },
   erase_pixels = { access = "paint", params = { points = "array!", layerName = "string", layerIndex = "int", frameNumber = "int", returnPreview = "bool" } },
@@ -1153,16 +1449,16 @@ local COMMAND_CONTRACT = {
   batch_animation_edits = { access = "composite", params = { operations = "array!", returnPreview = "bool" } },
   undo = { access = "history", params = { returnPreview = "bool" } },
   redo = { access = "history", params = { returnPreview = "bool" } },
-  get_palette = { access = "read", params = { } },
+  get_palette = { access = "read", readOnly = true, params = { } },
   set_palette_color = { access = "structure", params = { index = "int!", color = "color!", returnPreview = "bool" } },
-  find_palette_color = { access = "read", params = { color = "color!", findNearest = "bool" } },
-  list_layers = { access = "read", params = { } },
-  list_layer_tree = { access = "read", params = { } },
+  find_palette_color = { access = "read", readOnly = true, params = { color = "color!", findNearest = "bool" } },
+  list_layers = { access = "read", readOnly = true, params = { } },
+  list_layer_tree = { access = "read", readOnly = true, params = { } },
   create_layer = { access = "structure", params = { name = "string", parentGroup = "string", returnPreview = "bool" } },
   create_group = { access = "structure", params = { name = "string", parentGroup = "string", returnPreview = "bool" } },
   rename_layer = { access = "structure", params = { oldName = "string!", newName = "string!", returnPreview = "bool" } },
   delete_layer = { access = "structure", params = { name = "string!", confirm = "bool", returnPreview = "bool" } },
-  select_layer = { access = "context", params = { name = "string!" } },
+  select_layer = { access = "context", readOnly = true, params = { name = "string!" } },
   set_layer_visibility = { access = "structure", params = { name = "string!", visible = "bool!", returnPreview = "bool" } },
   set_layer_opacity = { access = "structure", params = { name = "string!", opacity = "int!", returnPreview = "bool" } },
   move_layer = { access = "structure", params = { name = "string!", targetIndex = "int!", returnPreview = "bool" } },
@@ -1171,7 +1467,7 @@ local COMMAND_CONTRACT = {
   set_layer_blend_mode = { access = "structure", params = { layerName = "string", layerIndex = "int", blendMode = "string!", returnPreview = "bool" } },
   merge_down_layer = { access = "structure", params = { layerName = "string", layerIndex = "int", confirm = "bool!", returnPreview = "bool" } },
   flatten_layers = { access = "structure", params = { confirm = "bool!", returnPreview = "bool" } },
-  get_cel = { access = "read", params = { layerName = "string", layerIndex = "int", frameNumber = "int" } },
+  get_cel = { access = "read", readOnly = true, params = { layerName = "string", layerIndex = "int", frameNumber = "int" } },
   create_cel = { access = "structure", params = { layerName = "string", layerIndex = "int", frameNumber = "int", returnPreview = "bool", x = "int", y = "int", width = "int", height = "int", color = "color" } },
   delete_cel = { access = "structure", params = { layerName = "string", layerIndex = "int", frameNumber = "int", returnPreview = "bool", confirm = "bool!" } },
   set_cel_position = { access = "structure", params = { layerName = "string", layerIndex = "int", frameNumber = "int", returnPreview = "bool", x = "int", y = "int", dx = "int", dy = "int" } },
@@ -1180,43 +1476,43 @@ local COMMAND_CONTRACT = {
   unlink_cel = { access = "structure", params = { layerName = "string", layerIndex = "int", frameNumber = "int", returnPreview = "bool" } },
   copy_cel = { access = "structure", params = { sourceLayerName = "string", sourceLayerIndex = "int", sourceFrame = "int!", targetLayerName = "string", targetLayerIndex = "int", targetFrame = "int!", replaceExisting = "bool", returnPreview = "bool" } },
   move_cel = { access = "structure", params = { sourceLayerName = "string", sourceLayerIndex = "int", sourceFrame = "int!", targetLayerName = "string", targetLayerIndex = "int", targetFrame = "int!", replaceExisting = "bool", returnPreview = "bool" } },
-  list_slices = { access = "read", params = { } },
-  get_slice = { access = "read", params = { name = "string!" } },
+  list_slices = { access = "read", readOnly = true, params = { } },
+  get_slice = { access = "read", readOnly = true, params = { name = "string!" } },
   create_slice = { access = "structure", params = { name = "string!", bounds = "rect!", center = "rect|null", pivot = "point|null", color = "color", data = "string", returnPreview = "bool" } },
   update_slice = { access = "structure", params = { name = "string!", newName = "string", bounds = "rect", center = "rect|null", pivot = "point|null", color = "color", data = "string", returnPreview = "bool" } },
   delete_slice = { access = "structure", params = { name = "string!", confirm = "bool!", returnPreview = "bool" } },
-  get_selection = { access = "read", params = { } },
+  get_selection = { access = "read", readOnly = true, params = { } },
   set_selection = { access = "context", params = { x = "int!", y = "int!", width = "int!", height = "int!", operation = "enum:replace,add,subtract,intersect", returnPreview = "bool" } },
   clear_selection = { access = "context", params = { returnPreview = "bool" } },
   invert_selection = { access = "context", params = { returnPreview = "bool" } },
-  list_tilesets = { access = "read", params = { } },
+  list_tilesets = { access = "read", readOnly = true, params = { } },
   create_tileset = { access = "structure", params = { name = "string!", tileWidth = "int!", tileHeight = "int!", tileCount = "int", baseIndex = "int", returnPreview = "bool" } },
   delete_tileset = { access = "structure", params = { tilesetIndex = "int!", confirm = "bool!", returnPreview = "bool" } },
-  get_tile = { access = "read", params = { tilesetIndex = "int!", tileIndex = "int!" } },
+  get_tile = { access = "read", readOnly = true, params = { tilesetIndex = "int!", tileIndex = "int!" } },
   set_tile_pixels = { access = "paint", params = { tilesetIndex = "int!", tileIndex = "int!", pixels = "array!", returnPreview = "bool" } },
   create_tilemap_layer = { access = "structure", params = { name = "string!", tilesetIndex = "int!", frameNumber = "int", parentGroup = "string", returnPreview = "bool" } },
-  get_tilemap = { access = "read", params = { layerName = "string", layerIndex = "int", frameNumber = "int" } },
+  get_tilemap = { access = "read", readOnly = true, params = { layerName = "string", layerIndex = "int", frameNumber = "int" } },
   set_tiles = { access = "paint", params = { layerName = "string", layerIndex = "int", frameNumber = "int", returnPreview = "bool", tiles = "array!" } },
-  inspect_animation = { access = "read", params = { } },
-  list_frames = { access = "read", params = { } },
-  select_frame = { access = "context", params = { frameNumber = "int!" } },
+  inspect_animation = { access = "read", readOnly = true, params = { } },
+  list_frames = { access = "read", readOnly = true, params = { } },
+  select_frame = { access = "context", readOnly = true, params = { frameNumber = "int!" } },
   create_frame = { access = "structure", params = { afterFrame = "int", duration = "int", returnPreview = "bool" } },
   duplicate_frame = { access = "structure", params = { frameNumber = "int!", returnPreview = "bool" } },
   delete_frame = { access = "structure", params = { frameNumber = "int!", confirm = "bool", returnPreview = "bool" } },
   set_frame_duration = { access = "structure", params = { frameNumber = "int!", durationMs = "int!", returnPreview = "bool" } },
   set_frame_durations = { access = "structure", params = { durations = "array", fromFrame = "int", toFrame = "int", durationMs = "int", returnPreview = "bool" } },
   move_frame = { access = "structure", params = { fromFrame = "int!", toFrame = "int!", returnPreview = "bool" } },
-  list_tags = { access = "read", params = { } },
+  list_tags = { access = "read", readOnly = true, params = { } },
   create_tag = { access = "structure", params = { name = "string", fromFrame = "int!", toFrame = "int!", color = "color", direction = "enum:forward,reverse,pingpong,pingpong_reverse", repeats = "int", returnPreview = "bool" } },
   update_tag = { access = "structure", params = { name = "string!", newName = "string", fromFrame = "int", toFrame = "int", color = "color", direction = "enum:forward,reverse,pingpong,pingpong_reverse", repeats = "int", returnPreview = "bool" } },
   delete_tag = { access = "structure", params = { name = "string!", confirm = "bool!", returnPreview = "bool" } },
-  save_sprite = { access = "file", params = { expectedFilePath = "string!" } },
-  save_sprite_as = { access = "file", params = { filePath = "string!", overwrite = "bool" } },
-  export_png = { access = "file", params = { outputPath = "string!", frameNumber = "int", scale = "int", overwrite = "bool" } },
-  export_sprite_sheet = { access = "file", params = { outputPath = "string!", frameNumbers = "array", tagName = "string", fromFrame = "int", toFrame = "int", layerNames = "array", layout = "enum:horizontal,vertical,grid", columns = "int", spacing = "int", scale = "int", overwrite = "bool" } },
-  render_animation_gif = { access = "file", params = { frameNumbers = "array!", tagName = "string", scale = "int", loop = "bool", outputPath = "string", overwrite = "bool" } },
-  load_reference_image = { access = "read", params = { filePath = "string!" } },
-  show_human_approval = { access = "read", params = { title = "string", summary = "string", frameNumber = "int" } },
+  save_sprite_copy = { access = "file", params = { filePath = "path:write!", expectedFilePath = "string" } },
+  mark_sprite_saved = { access = "file", params = { filePath = "path:read!", spriteId = "int!", expectedRevision = "int!" } },
+  export_png = { access = "file", params = { outputPath = "path:write!", frameNumber = "int", scale = "int", overwrite = "bool" } },
+  export_sprite_sheet = { access = "file", params = { outputPath = "path:write!", frameNumbers = "array", tagName = "string", fromFrame = "int", toFrame = "int", layerNames = "array", layout = "enum:horizontal,vertical,grid", columns = "int", spacing = "int", scale = "int", overwrite = "bool" } },
+  render_animation_gif = { access = "file", params = { frameNumbers = "array!", tagName = "string", scale = "int", loop = "bool", outputPath = "path:write", overwrite = "bool" } },
+  load_reference_image = { access = "read", readOnly = true, params = { filePath = "path:read!" } },
+  show_human_approval = { access = "read", readOnly = true, params = { title = "string", summary = "string", frameNumber = "int" } },
 }
 -- END GENERATED CONTRACT
 
@@ -1232,7 +1528,7 @@ local function matchesContractType(expected, value)
   if expected == "any" then return true end
   if expected == "int" then return isWholeNumber(value) end
   if expected == "number" then return type(value) == "number" and value == value and math.abs(value) < math.huge end
-  if expected == "string" or expected == "color" then return type(value) == "string" end
+  if expected == "string" or expected == "color" or expected:sub(1, 5) == "path:" then return type(value) == "string" end
   if expected == "bool" then return type(value) == "boolean" end
   if type(value) ~= "table" or value == JSON_NULL then return false end
   if expected == "array" or getmetatable(value) == JSON_LIST then return expected == "array" and getmetatable(value) == JSON_LIST end
@@ -1263,6 +1559,35 @@ local function checkCommandParams(command, params)
   for name, declared in pairs(fields) do
     if declared:sub(-1) == "!" and params[name] == nil then
       fail("INVALID_PARAMS", "Missing parameter '" .. name .. "' for '" .. command .. "'.")
+    end
+  end
+end
+
+-- The daemon already refused what the rules of the connection forbid. Checked again here because
+-- this is the last place before the disk.
+local function requireAccess(command, params, access)
+  local contract = COMMAND_CONTRACT[command]
+  local rules = type(access) == "table" and access or { readOnly = true, folders = {} }
+  local readsOnly = contract.readOnly or (command == "render_animation_gif" and params.outputPath == nil)
+  if rules.readOnly ~= false and not readsOnly then
+    fail("READ_ONLY", "'" .. command .. "' was refused: this connection is read-only.")
+  end
+  local windows = app.fs.pathSeparator == "\\"
+  local function plain(value)
+    value = app.fs.normalizePath(value)
+    return windows and value:gsub("/", "\\"):lower() or value
+  end
+  for name, declared in pairs(contract.params) do
+    if declared:sub(1, 10) == "path:write" and params[name] ~= nil then
+      local target, inside = plain(params[name]), false
+      for _, folder in ipairs(type(rules.folders) == "table" and rules.folders or {}) do
+        local prefix = plain(folder)
+        if prefix:sub(-1) ~= app.fs.pathSeparator then prefix = prefix .. app.fs.pathSeparator end
+        if target:sub(1, #prefix) == prefix then inside = true end
+      end
+      if not inside then
+        fail("PATH_NOT_ALLOWED", "'" .. command .. "' was refused for the path '" .. params[name] .. "': it is outside the allowed folders.")
+      end
     end
   end
 end
@@ -1301,7 +1626,7 @@ handlers.aseprite_status = function(params)
     colorMode = spr and getColorModeString(spr.colorMode) or "",
     layersCount = spr and #spr.layers or 0,
     framesCount = spr and #spr.frames or 0,
-    activeLayer = (spr and app.layer) and app.layer.name or "",
+    activeLayer = activeLayerName(spr),
     activeFrame = (spr and app.frame) and app.frame.frameNumber or 1,
     bridgeTarget = WS_BASE_URL,
     remoteMode = REMOTE_MODE,
@@ -1342,7 +1667,7 @@ handlers.get_sprite_info = function(params)
     colorMode = getColorModeString(spr.colorMode),
     layers = layers,
     frames = frames,
-    activeLayer = app.layer and app.layer.name or "",
+    activeLayer = activeLayerName(app.sprite),
     activeFrame = app.frame and app.frame.frameNumber or 1,
     revision = state.revision
   }
@@ -1351,7 +1676,7 @@ end
 handlers.get_canvas = function(params)
   local spr = app.sprite
   if not spr then error("No active sprite open in Aseprite.") end
-  local targetFrame = resolveTargetFrame(spr, params.frameIndex or params.frameNumber)
+  local targetFrame = resolveTargetFrame(spr, params.frameNumber)
   local frameNum = targetFrame.frameNumber
 
   local targetLayer = nil
@@ -1383,7 +1708,7 @@ handlers.get_pixel_grid = function(params)
   local spr = app.sprite
   if not spr then error("No active sprite open in Aseprite.") end
   local targetLayer = resolveTargetLayer(spr, params, false)
-  local targetFrame = resolveTargetFrame(spr, params.frameIndex or params.frameNumber)
+  local targetFrame = resolveTargetFrame(spr, params.frameNumber)
   local cel = targetLayer:cel(targetFrame)
   local format = params.format or "hex"
   local isIndexed = (spr.colorMode == ColorMode.INDEXED)
@@ -1422,17 +1747,12 @@ handlers.get_pixel_grid = function(params)
   local paletteMap = {}
   local paletteList = {}
 
-  local transPixel = getTransparentPixel(spr)
+  local readPixel = celPixelReader(spr, cel)
 
   for y = ry, ry + rh - 1 do
     local row = {}
     for x = rx, rx + rw - 1 do
-      local colorInt = transPixel
-      if cel and x >= cel.position.x and y >= cel.position.y
-             and x < cel.position.x + cel.image.width
-             and y < cel.position.y + cel.image.height then
-        colorInt = cel.image:getPixel(x - cel.position.x, y - cel.position.y)
-      end
+      local colorInt = readPixel(x, y)
 
       if format == "hex" then
         table.insert(row, colorToHex(spr, colorInt))
@@ -1476,7 +1796,7 @@ handlers.inspect_sprite = function(params)
     width = canvasRes.width,
     height = canvasRes.height,
     rgbaBase64 = canvasRes.rgbaBase64,
-    activeLayer = app.layer and app.layer.name or "",
+    activeLayer = activeLayerName(app.sprite),
     activeFrame = app.frame and app.frame.frameNumber or 1,
     pixelGrid = gridRes,
     revision = state.revision
@@ -1486,7 +1806,7 @@ end
 handlers.set_pixels = function(params)
   local spr = app.sprite
   if not spr then error("No active sprite open in Aseprite.") end
-  local targetLayer = resolveTargetLayer(spr, params, true)
+  local targetLayer = resolvePixelLayer(spr, params)
   local targetFrame = resolveTargetFrame(spr, params.frameNumber)
 
   local pixels = params.pixels
@@ -1495,52 +1815,16 @@ handlers.set_pixels = function(params)
     error("Batch size exceeds MAX_PIXELS_BATCH (" .. tostring(MAX_PIXELS_BATCH) .. ")")
   end
 
-  local minX, minY = spr.width, spr.height
-  local maxX, maxY = 0, 0
-  local modifiedCount = 0
-
-  state.isExecutingMcp = true
-  local ok, err = pcall(function()
-    app.transaction("MCP: set_pixels", function()
-      local cel, img = ensureCanvasSizedCel(spr, targetLayer, targetFrame)
-
-      for _, p in ipairs(pixels) do
-        if p.x >= 0 and p.x < spr.width and p.y >= 0 and p.y < spr.height then
-          local targetNative = encodeColorToPixel(spr, p.color)
-          local prevNative = img:getPixel(p.x, p.y)
-          if prevNative ~= targetNative then
-            img:drawPixel(p.x, p.y, targetNative)
-            modifiedCount = modifiedCount + 1
-            if p.x < minX then minX = p.x end
-            if p.y < minY then minY = p.y end
-            if p.x > maxX then maxX = p.x end
-            if p.y > maxY then maxY = p.y end
-          end
-        end
-      end
-
-      if modifiedCount > 0 then
-        cel.image = img
-        app.refresh()
-      end
-    end)
-  end)
-  state.isExecutingMcp = false
-
-  if not ok then error(err, 0) end
-
-  local bounds
+  local cel = targetLayer:cel(targetFrame)
+  local edit = planPixelEdit(spr, cel, nativePixels(spr, targetLayer, pixels))
+  local bounds, modifiedCount = editBounds(edit), #edit.changes
   if modifiedCount > 0 then
+    executeMcpMutation(function()
+      app.transaction("MCP: set_pixels", function() applyPixelEdit(spr, targetLayer, targetFrame, cel, edit) end)
+      app.refresh()
+    end)
     state.revision = state.revision + 1
-    bounds = {
-      x = minX,
-      y = minY,
-      width = (maxX - minX + 1),
-      height = (maxY - minY + 1)
-    }
     recordPixelChange(state.revision, modifiedCount, bounds)
-  else
-    bounds = { x = 0, y = 0, width = 0, height = 0 }
   end
 
   local res = {
@@ -1564,9 +1848,12 @@ handlers.erase_pixels = function(params)
   if params.points and #params.points > MAX_PIXELS_BATCH then
     error("Batch size exceeds MAX_PIXELS_BATCH (" .. tostring(MAX_PIXELS_BATCH) .. ")")
   end
+  local spr = app.sprite
+  if not spr then error("No active sprite open in Aseprite.") end
+  local erased = erasedPixel(spr, resolvePixelLayer(spr, params))
   local pixels = {}
   for _, pt in ipairs(params.points or {}) do
-    table.insert(pixels, { x = pt.x, y = pt.y, color = "#00000000" })
+    table.insert(pixels, { x = pt.x, y = pt.y, native = erased })
   end
   params.pixels = pixels
   return handlers.set_pixels(params)
@@ -1630,7 +1917,7 @@ handlers.batch_animation_edits = function(params)
     end
 
     if opName == "set_pixels" or opName == "erase_pixels" then
-      local layer = resolveTargetLayer(spr, op, true)
+      local layer = resolvePixelLayer(spr, op)
       local frame = resolveTargetFrame(spr, op.frameNumber)
       local fn = frame.frameNumber
       if not resolvedFramesSet[fn] then
@@ -1664,14 +1951,13 @@ handlers.batch_animation_edits = function(params)
           if type(p.color) ~= "string" then
             error("Pixel color must be a hex string at op " .. idx .. ", pixel " .. pIdx .. ".")
           end
-          local nativeColor = encodeColorToPixel(spr, p.color)
-          table.insert(validatedPixels, { x = p.x, y = p.y, color = nativeColor })
+          table.insert(validatedPixels, { x = p.x, y = p.y, color = p.color })
         end
         table.insert(plans, {
           op = "set_pixels",
           layer = layer,
           frame = frame,
-          pixels = validatedPixels
+          pixels = nativePixels(spr, layer, validatedPixels)
         })
       else
         local ptList = op.points
@@ -1679,7 +1965,7 @@ handlers.batch_animation_edits = function(params)
           error("erase_pixels at index " .. idx .. " requires dense points array between 1 and " .. tostring(MAX_PIXELS_BATCH) .. ".")
         end
         totalPixelsAndPoints = totalPixelsAndPoints + #ptList
-        local transPixel = getTransparentPixel(spr)
+        local erased = erasedPixel(spr, layer)
         local validatedPoints = {}
         for ptIdx = 1, #ptList do
           local pt = ptList[ptIdx]
@@ -1690,13 +1976,13 @@ handlers.batch_animation_edits = function(params)
           if pt.x < 0 or pt.x >= spr.width or pt.y < 0 or pt.y >= spr.height then
             error("Point coordinate (" .. pt.x .. ", " .. pt.y .. ") out of canvas bounds at op " .. idx .. ".")
           end
-          table.insert(validatedPoints, { x = pt.x, y = pt.y, color = transPixel })
+          table.insert(validatedPoints, { x = pt.x, y = pt.y, native = erased })
         end
         table.insert(plans, {
           op = "erase_pixels",
           layer = layer,
           frame = frame,
-          points = validatedPoints
+          pixels = validatedPoints
         })
       end
 
@@ -1798,30 +2084,11 @@ handlers.batch_animation_edits = function(params)
     celCache[layer] = celCache[layer] or {}
     if not celCache[layer][fn] then
       local existingCel = layer:cel(frame)
-      local transPixel = getTransparentPixel(spr)
-      local workingImg = nil
-      if existingCel then
-        if existingCel.position.x == 0 and existingCel.position.y == 0
-           and existingCel.image.width == spr.width and existingCel.image.height == spr.height then
-          workingImg = existingCel.image:clone()
-        else
-          workingImg = Image(spr.spec)
-          workingImg:clear(transPixel)
-          if existingCel.image then
-            workingImg:drawImage(existingCel.image, existingCel.position)
-          end
-        end
-      else
-        workingImg = Image(spr.spec)
-        workingImg:clear(transPixel)
-      end
       local entry = {
         layer = layer,
         frame = frame,
         cel = existingCel,
-        img = workingImg,
-        originalPixels = {},
-        finalPixels = {},
+        pixels = {},
         origPosition = existingCel and { x = existingCel.position.x, y = existingCel.position.y } or nil,
         finalPosition = nil,
         origOpacity = existingCel and existingCel.opacity or nil,
@@ -1843,15 +2110,7 @@ handlers.batch_animation_edits = function(params)
   for _, plan in ipairs(plans) do
     if plan.op == "set_pixels" or plan.op == "erase_pixels" then
       local cacheEntry = getOrCreateCelCache(plan.layer, plan.frame)
-      local items = plan.op == "set_pixels" and plan.pixels or plan.points
-      for _, item in ipairs(items) do
-        local coordKey = item.x .. ":" .. item.y
-        if cacheEntry.originalPixels[coordKey] == nil then
-          cacheEntry.originalPixels[coordKey] = cacheEntry.img:getPixel(item.x, item.y)
-        end
-        cacheEntry.img:drawPixel(item.x, item.y, item.color)
-        cacheEntry.finalPixels[coordKey] = item.color
-      end
+      for _, pixel in ipairs(plan.pixels) do table.insert(cacheEntry.pixels, pixel) end
 
     elseif plan.op == "set_cel_position" then
       local cacheEntry = getOrCreateCelCache(plan.layer, plan.frame)
@@ -1901,25 +2160,14 @@ handlers.batch_animation_edits = function(params)
 
   -- Evaluate cel cache entries deterministically with ipairs
   for _, entry in ipairs(celCacheList) do
-    local celPixelsChanged = 0
-    for coordKey, origColor in pairs(entry.originalPixels) do
-      local finalColor = entry.finalPixels[coordKey]
-      if finalColor ~= origColor then
-        celPixelsChanged = celPixelsChanged + 1
-        local colPos = string.find(coordKey, ":")
-        local px = tonumber(string.sub(coordKey, 1, colPos - 1))
-        local py = tonumber(string.sub(coordKey, colPos + 1))
-        updateBounds(px, py)
-      end
-    end
-
-    if celPixelsChanged > 0 then
+    entry.edit = planPixelEdit(spr, entry.cel, entry.pixels)
+    if #entry.edit.changes > 0 then
       entry.imageChanged = true
-      totalPixelsChanged = totalPixelsChanged + celPixelsChanged
+      totalPixelsChanged = totalPixelsChanged + #entry.edit.changes
       framesTouchedSet[entry.frame.frameNumber] = true
       hasRealChange = true
-    else
-      entry.imageChanged = false
+      local eb = editBounds(entry.edit)
+      updateBounds(eb.x, eb.y, eb.width, eb.height)
     end
 
     if entry.finalPosition and entry.origPosition then
@@ -1994,12 +2242,7 @@ handlers.batch_animation_edits = function(params)
       -- 1. Apply cel image mutations and/or creations via ipairs
       for _, entry in ipairs(celCacheList) do
         if entry.imageChanged then
-          if entry.cel then
-            entry.cel.position = Point(0, 0)
-            entry.cel.image = entry.img
-          else
-            entry.cel = spr:newCel(entry.layer, entry.frame, entry.img, Point(0, 0))
-          end
+          entry.cel = applyPixelEdit(spr, entry.layer, entry.frame, entry.cel, entry.edit)
         end
         if entry.cel then
           if entry.positionChanged then
@@ -2052,77 +2295,94 @@ handlers.redo = function(params)
 end
 
 -- Shape tools
-handlers.draw_line = function(params)
-  local x1, y1, x2, y2 = params.x1, params.y1, params.x2, params.y2
-  local color = params.color
-  local thickness = params.thickness or 1
-  local pixels = {}
-  local dx = math.abs(x2 - x1)
-  local dy = math.abs(y2 - y1)
-  local sx = x1 < x2 and 1 or -1
-  local sy = y1 < y2 and 1 or -1
-  local err = dx - dy
-  local x, y = x1, y1
-
-  while true do
-    for tx = 0, thickness - 1 do
-      for ty = 0, thickness - 1 do
-        table.insert(pixels, { x = x + tx, y = y + ty, color = color })
-      end
+-- Shapes only build the points that fall inside the canvas, however large they are.
+local function shapePoints(params, names)
+  local spr = app.sprite
+  if not spr then error("No active sprite open in Aseprite.") end
+  for _, name in ipairs(names) do
+    if math.abs(params[name]) > MAX_SHAPE_COORDINATE then
+      fail("INVALID_PARAMS", "'" .. name .. "' must be between -" .. MAX_SHAPE_COORDINATE .. " and " .. MAX_SHAPE_COORDINATE .. ".")
     end
-    if x == x2 and y == y2 then break end
-    local e2 = 2 * err
-    if e2 > -dy then err = err - dy; x = x + sx end
-    if e2 < dx then err = err + dx; y = y + sy end
   end
+  local width, height, seen = spr.width, spr.height, {}
+  local pixels = {}
+  local function add(x, y)
+    if x < 0 or y < 0 or x >= width or y >= height or seen[y * width + x] then return end
+    seen[y * width + x] = true
+    pixels[#pixels + 1] = { x = x, y = y, color = params.color }
+    if #pixels > MAX_PIXELS_BATCH then
+      error("The shape paints more than MAX_PIXELS_BATCH (" .. tostring(MAX_PIXELS_BATCH) .. ") pixels.")
+    end
+  end
+  return add, width, height, pixels
+end
 
+local function paintShape(params, pixels)
+  -- A shape entirely outside the canvas is a valid edit that changes nothing.
+  if #pixels == 0 then pixels[1] = { x = -1, y = -1, color = params.color } end
   params.pixels = pixels
   return handlers.set_pixels(params)
+end
+
+handlers.draw_line = function(params)
+  local add, width, height, pixels = shapePoints(params, { "x1", "y1", "x2", "y2" })
+  local thickness = params.thickness or 1
+  local steep = math.abs(params.y2 - params.y1) > math.abs(params.x2 - params.x1)
+  local from, to, base, target, limit = params.x1, params.x2, params.y1, params.y2, width
+  if steep then from, to, base, target, limit = params.y1, params.y2, params.x1, params.x2, height end
+  local length, rise = math.abs(to - from), math.abs(target - base)
+  local step, climb = from < to and 1 or -1, base < target and 1 or -1
+
+  -- Only the steps whose main coordinate, plus the thickness, touches the canvas.
+  local first, last = -(thickness - 1) - from, limit - 1 - from
+  if step < 0 then first, last = -last, -first end
+  for offset = math.max(0, first), math.min(length, last) do
+    local main = from + step * offset
+    local cross = base
+    if length > 0 then cross = base + climb * ((2 * offset * rise + length - 1) // (2 * length)) end
+    for tx = 0, thickness - 1 do
+      for ty = 0, thickness - 1 do
+        if steep then add(cross + tx, main + ty) else add(main + tx, cross + ty) end
+      end
+    end
+  end
+  return paintShape(params, pixels)
 end
 
 handlers.draw_rectangle = function(params)
-  local x, y, w, h = params.x, params.y, params.width, params.height
-  local color = params.color
-  local filled = params.filled or false
-  local pixels = {}
-
-  for cy = y, y + h - 1 do
-    for cx = x, x + w - 1 do
-      if filled or cy == y or cy == y + h - 1 or cx == x or cx == x + w - 1 then
-        table.insert(pixels, { x = cx, y = cy, color = color })
-      end
+  local add, width, height, pixels = shapePoints(params, { "x", "y", "width", "height" })
+  local left, top = params.x, params.y
+  local right, bottom = left + params.width - 1, top + params.height - 1
+  for y = math.max(0, top), math.min(height - 1, bottom) do
+    if params.filled or y == top or y == bottom then
+      for x = math.max(0, left), math.min(width - 1, right) do add(x, y) end
+    else
+      add(left, y)
+      add(right, y)
     end
   end
-
-  params.pixels = pixels
-  return handlers.set_pixels(params)
+  return paintShape(params, pixels)
 end
 
 handlers.draw_ellipse = function(params)
-  local x, y, w, h = params.x, params.y, params.width, params.height
-  local color = params.color
-  local filled = params.filled or false
-  local rx = w / 2
-  local ry = h / 2
-  local cx = x + rx
-  local cy = y + ry
-  local pixels = {}
-
-  for py = y, y + h - 1 do
-    for px = x, x + w - 1 do
-      local dx = (px + 0.5 - cx) / rx
-      local dy = (py + 0.5 - cy) / ry
-      local dist = dx * dx + dy * dy
-      if filled then
-        if dist <= 1.0 then table.insert(pixels, { x = px, y = py, color = color }) end
-      else
-        if dist <= 1.0 and dist >= 0.6 then table.insert(pixels, { x = px, y = py, color = color }) end
-      end
+  local add, width, height, pixels = shapePoints(params, { "x", "y", "width", "height" })
+  local rx, ry = params.width / 2, params.height / 2
+  local cx, cy = params.x + rx, params.y + ry
+  for y = math.max(0, params.y), math.min(height - 1, params.y + params.height - 1) do
+    local dy = (y + 0.5 - cy) / ry
+    -- Inside this span every point is closer to the center than the outline.
+    local hollow = params.filled and 0 or math.floor(rx * math.sqrt(math.max(0, 0.6 - dy * dy))) - 1
+    local hollowStart, hollowEnd = math.ceil(cx - hollow), math.floor(cx + hollow) - 1
+    local x = math.max(0, params.x)
+    while x <= math.min(width - 1, params.x + params.width - 1) do
+      if hollow > 0 and x >= hollowStart and x < hollowEnd then x = hollowEnd end
+      local dx = (x + 0.5 - cx) / rx
+      local distance = dx * dx + dy * dy
+      if distance <= 1.0 and (params.filled or distance >= 0.6) then add(x, y) end
+      x = x + 1
     end
   end
-
-  params.pixels = pixels
-  return handlers.set_pixels(params)
+  return paintShape(params, pixels)
 end
 
 handlers.flood_fill = function(params)
@@ -2133,21 +2393,13 @@ handlers.flood_fill = function(params)
     error("Seed coordinate (" .. tostring(x) .. ", " .. tostring(y) .. ") out of bounds")
   end
 
-  local targetLayer = resolveTargetLayer(spr, params, true)
+  local targetLayer = resolvePixelLayer(spr, params)
   local targetFrame = resolveTargetFrame(spr, params.frameNumber)
   local cel = targetLayer:cel(targetFrame)
 
   local tolerance = params.tolerance or 0
   local maxDiff = tolerance * 4
-  local transPixel = getTransparentPixel(spr)
-
-  local function getPixelNative(cx, cy)
-    if cel and cx >= cel.position.x and cy >= cel.position.y
-       and cx < cel.position.x + cel.image.width and cy < cel.position.y + cel.image.height then
-      return cel.image:getPixel(cx - cel.position.x, cy - cel.position.y)
-    end
-    return transPixel
-  end
+  local getPixelNative = celPixelReader(spr, cel)
 
   local seedNative = getPixelNative(x, y)
   local targetNative = encodeColorToPixel(spr, params.color)
@@ -2227,22 +2479,14 @@ end
 handlers.replace_color = function(params)
   local spr = app.sprite
   if not spr then error("No active sprite.") end
-  local targetLayer = resolveTargetLayer(spr, params, true)
+  local targetLayer = resolvePixelLayer(spr, params)
   local targetFrame = resolveTargetFrame(spr, params.frameNumber)
   local cel = targetLayer:cel(targetFrame)
 
   local fromRgba = parseHexRgba(params.fromColor)
   local tolerance = params.tolerance or 0
   local maxDiff = tolerance * 4
-  local transPixel = getTransparentPixel(spr)
-
-  local function getPixelNative(cx, cy)
-    if cel and cx >= cel.position.x and cy >= cel.position.y
-       and cx < cel.position.x + cel.image.width and cy < cel.position.y + cel.image.height then
-      return cel.image:getPixel(cx - cel.position.x, cy - cel.position.y)
-    end
-    return transPixel
-  end
+  local getPixelNative = celPixelReader(spr, cel)
 
   local pixels = {}
   for cy = 0, spr.height - 1 do
@@ -2389,13 +2633,10 @@ handlers.set_palette_color = function(params)
   if not spr then error("No active sprite.") end
   local pal = spr.palettes[1]
   if not pal then error("No palette in sprite.") end
-  local hex = params.color:gsub("^#", "")
-  local r = tonumber(hex:sub(1, 2), 16) or 0
-  local g = tonumber(hex:sub(3, 4), 16) or 0
-  local b = tonumber(hex:sub(5, 6), 16) or 0
-  local a = #hex >= 8 and (tonumber(hex:sub(7, 8), 16) or 255) or 255
+  if params.index >= #pal then error("Palette index " .. params.index .. " does not exist: the palette has " .. #pal .. " colors.") end
+  local rgba = parseHexRgba(params.color)
   executeMcpMutation(function()
-    pal:setColor(params.index, Color{ r = r, g = g, b = b, a = a })
+    pal:setColor(params.index, Color{ r = rgba.r, g = rgba.g, b = rgba.b, a = rgba.a })
     app.refresh()
   end)
   return finishMutation(params, { index = params.index, color = params.color }, "palette", rectToTable(spr.bounds), nil, true)
@@ -2529,12 +2770,10 @@ end
 handlers.delete_layer = function(params)
   local spr = app.sprite
   if not spr then error("No active sprite.") end
-  local allLayers = {}
-  collectLayersRecursive(spr, allLayers)
-  if #allLayers <= 1 then
-    fail("CANNOT_DELETE_LAST_LAYER", "Cannot delete the only remaining layer in the sprite.")
-  end
   local layer = resolveAnyLayer(spr, { layerName = params.name })
+  requireUnlocked(spr, layer)
+  if layer.isGroup then requireNothingLocked(layer) end
+  requireImageLayerWithout(spr, layer)
   executeMcpMutation(function() spr:deleteLayer(layer); app.refresh() end)
   return finishMutation(params, { deleted = params.name }, "layers", rectToTable(spr.bounds), nil, true)
 end
@@ -2696,7 +2935,7 @@ end
 handlers.create_cel = function(params)
   local spr = app.sprite
   if not spr then error("No active sprite.") end
-  local layer = resolveTargetLayer(spr, params, true)
+  local layer = resolvePixelLayer(spr, params)
   local frame = resolveTargetFrame(spr, params.frameNumber)
   if layer:cel(frame) then error("Cel already exists at target layer and frame.") end
   local width = params.width or spr.width
@@ -2795,6 +3034,7 @@ handlers.link_cel = function(params)
   local sourceLayer = resolveAnyLayer(spr, params, "sourceLayerName", "sourceLayerIndex")
   local targetLayer = resolveAnyLayer(spr, params, "targetLayerName", "targetLayerIndex")
   if not sourceLayer or sourceLayer.isGroup or not targetLayer or targetLayer.isGroup then error("Source and target must be image layers.") end
+  requireUnlocked(spr, targetLayer)
   local sourceFrame = resolveTargetFrame(spr, params.sourceFrame)
   local targetFrame = resolveTargetFrame(spr, params.targetFrame)
   if sourceLayer == targetLayer and sourceFrame == targetFrame then
@@ -2863,6 +3103,10 @@ handlers.copy_cel = function(params)
   if not sourceLayer or sourceLayer.isGroup or not targetLayer or targetLayer.isGroup then
     error("Source and target must be image layers.")
   end
+  requireUnlocked(spr, targetLayer)
+  if sourceLayer.isTilemap ~= targetLayer.isTilemap or (sourceLayer.isTilemap and sourceLayer.tileset ~= targetLayer.tileset) then
+    fail("TILEMAP_LAYER", "A cel can only be copied between two image layers or two tilemaps of the same tileset.")
+  end
   local sourceFrame = resolveTargetFrame(spr, params.sourceFrame)
   local targetFrame = resolveTargetFrame(spr, params.targetFrame)
   if sourceLayer == targetLayer and sourceFrame == targetFrame then
@@ -2909,6 +3153,8 @@ handlers.move_cel = function(params)
   if sourceLayer ~= targetLayer then
     error("Cross-layer move is not supported.")
   end
+  requireUnlocked(spr, targetLayer)
+  requireUnlocked(spr, sourceLayer)
   local sourceFrame = resolveTargetFrame(spr, params.sourceFrame)
   local targetFrame = resolveTargetFrame(spr, params.targetFrame)
   if sourceFrame == targetFrame then
@@ -3006,6 +3252,7 @@ handlers.ungroup_layer = function(params)
   if not spr then error("No active sprite.") end
   local group = resolveAnyLayer(spr, { layerName = params.name }, "layerName", "layerIndex")
   if not group.isGroup then error("Layer is not a group: " .. tostring(params.name)) end
+  if #group.layers == 0 then requireImageLayerWithout(spr, group) end
   local parent = group.parent or spr
   local groupIndex = group.stackIndex
   local children = listOf()
@@ -3047,6 +3294,11 @@ handlers.merge_down_layer = function(params)
   if params.confirm ~= true then error("merge_down_layer requires confirm: true") end
   local layer = resolveTargetLayer(spr, params, true)
   if layer.stackIndex <= 1 then error("Cannot merge the bottom layer down.") end
+  local below = (layer.parent or spr).layers[layer.stackIndex - 1]
+  if below.isGroup then error("Cannot merge an image layer into a group layer.") end
+  requireUnlocked(spr, below)
+  requirePixelLayer(below)
+  requirePixelLayer(layer)
   local oldActive = app.layer
   local mergedName = layer.name
   executeMcpMutation(function()
@@ -3068,6 +3320,7 @@ handlers.flatten_layers = function(params)
   if #spr.layers <= 1 then
     return { success = true, changed = false, layerCount = #spr.layers, bounds = rectToTable(spr.bounds), revision = state.revision }
   end
+  requireNothingLocked(spr)
   executeMcpMutation(function()
     app.transaction("MCP flatten layers", function() spr:flatten() end)
     app.refresh()
@@ -3480,6 +3733,7 @@ handlers.set_tiles = function(params)
   if not spr then error("No active sprite.") end
   requireTilemapApi()
   local layer = resolveAnyLayer(spr, params)
+  requireUnlocked(spr, layer)
   if not layer.isTilemap then error("Target layer is not a tilemap.") end
   local frame = resolveTargetFrame(spr, params.frameNumber)
   if type(params.tiles) ~= "table" or #params.tiles < 1 or #params.tiles > MAX_PIXELS_BATCH then error("Invalid tile batch.") end
@@ -4132,6 +4386,20 @@ handlers.render_animation_gif = function(params)
 end
 
 -- File / Canvas tools
+-- A new indexed sprite would start with 256 black entries, where no color can be told apart.
+-- The first entry is the transparent one, so black gets an entry of its own.
+local STARTING_COLORS = "000000 222034 45283C 663931 8F563B DF7126 D9A066 EEC39A FBF236 99E550 6ABE30 37946E 4B692F 524B24 323C39 3F3F74 306082 5B6EE1 639BFF 5FCDE4 CBDBFC FFFFFF 9BADB7 847E87 696A6A 595652 76428A AC3232 D95763 D77BBA 8F974A 8A6F30"
+local function startingPalette()
+  local colors = { Color{ r = 0, g = 0, b = 0, a = 0 } }
+  for hex in STARTING_COLORS:gmatch("%x+") do
+    local rgba = parseHexRgba("#" .. hex)
+    table.insert(colors, Color{ r = rgba.r, g = rgba.g, b = rgba.b, a = 255 })
+  end
+  local palette = Palette(#colors)
+  for index, color in ipairs(colors) do palette:setColor(index - 1, color) end
+  return palette
+end
+
 handlers.new_sprite = function(params)
   local w = params.width or 32
   local h = params.height or 32
@@ -4139,6 +4407,7 @@ handlers.new_sprite = function(params)
   if params.colorMode == "grayscale" then mode = ColorMode.GRAYSCALE
   elseif params.colorMode == "indexed" then mode = ColorMode.INDEXED end
   local spr = Sprite(w, h, mode)
+  if mode == ColorMode.INDEXED then spr:setPalette(startingPalette()) end
   app.sprite = spr
   app.refresh()
   state.revision = 1
@@ -4150,62 +4419,75 @@ handlers.new_sprite = function(params)
 end
 
 handlers.open_sprite = function(params)
-  local spr = app.open(params.filePath)
-  if not spr then error("Failed to open sprite: " .. tostring(params.filePath)) end
-  app.sprite = spr
+  local alreadyOpen = {}
+  for _, open in ipairs(app.sprites) do alreadyOpen[open.id] = true end
+  -- Without an answer here, a numbered image opens a window that asks for the whole sequence.
+  app.command.OpenFile{ ui = false, filename = params.filePath, sequence = params.asAnimation and "yes" or "no" }
+  local spr = app.sprite
+  if not spr or alreadyOpen[spr.id] then fail("OPEN_FAILED", "The editor could not open '" .. params.filePath .. "'. The file may be damaged or of an unsupported version.") end
   state.revision = 1
   resetChangeJournal()
   recordChange(state.revision, "sprite", 0, rectToTable(spr.bounds), true, "open_sprite")
-  return { success = true, filename = spr.filename, revision = state.revision }
+  return { success = true, filename = spr.filename, frames = #spr.frames, revision = state.revision }
 end
 
-handlers.save_sprite = function(params)
-  local spr = app.sprite
-  if not spr then error("No active sprite.") end
-  if not params or not params.expectedFilePath or type(params.expectedFilePath) ~= "string" or #params.expectedFilePath == 0 then
-    error("expectedFilePath is required.")
+local function refuseExistingFile(path, overwrite)
+  if type(path) ~= "string" or #path == 0 then fail("INVALID_PARAMS", "The path of the file is required.") end
+  if overwrite ~= true and app.fs.isFile(path) then
+    fail("FILE_EXISTS", "File already exists and overwrite is false: " .. path)
   end
-  local expected = params.expectedFilePath:gsub("\\", "/")
-  local actual = (spr.filename or ""):gsub("\\", "/")
-  if expected ~= actual then
-    error("Sprite filename mismatch: expected '" .. tostring(params.expectedFilePath) .. "', but active sprite is '" .. tostring(spr.filename) .. "'.")
-  end
-  app.command.SaveFile()
-  return { success = true, filename = spr.filename, message = "Saved sprite" }
 end
 
-handlers.save_sprite_as = function(params)
+-- The editor ignores write errors, so it only writes a copy here. The server reads the copy
+-- back, puts it in place and then calls mark_sprite_saved.
+handlers.save_sprite_copy = function(params)
   local spr = app.sprite
   if not spr then error("No active sprite.") end
-  if not params.filePath or type(params.filePath) ~= "string" or #params.filePath == 0 then
-    error("filePath is required.")
+  refuseExistingFile(params.filePath, false)
+  if params.expectedFilePath and params.expectedFilePath:gsub("\\", "/") ~= (spr.filename or ""):gsub("\\", "/") then
+    fail("SPRITE_CHANGED", "Sprite filename mismatch: expected '" .. params.expectedFilePath .. "', but active sprite is '" .. tostring(spr.filename) .. "'.")
   end
-  if params.overwrite ~= true then
-    local f = io.open(params.filePath, "r")
-    if f then
-      f:close()
-      error("File already exists and overwrite is false: " .. tostring(params.filePath))
+  if params.filePath:lower():match("%.png$") then
+    local imageLayers, allLayers = 0, {}
+    collectLayersRecursive(spr, allLayers)
+    for _, layer in ipairs(allLayers) do if not layer.isGroup then imageLayers = imageLayers + 1 end end
+    local lost = {}
+    if imageLayers > 1 then table.insert(lost, imageLayers .. " layers") end
+    if #spr.frames > 1 then table.insert(lost, #spr.frames .. " frames") end
+    if #spr.tags > 0 then table.insert(lost, #spr.tags .. " tags") end
+    -- The editor would open a window to warn about it, and wait for a click.
+    if #lost > 0 then
+      fail("FORMAT_LOSES_DATA", "A PNG cannot hold the " .. table.concat(lost, ", ") .. " of this sprite. Save it as .aseprite with save_project, and use export_png for the image.")
     end
   end
-  spr:saveAs(params.filePath)
-  return { success = true, filename = params.filePath, message = "Saved sprite as " .. params.filePath }
+  spr:saveCopyAs(params.filePath)
+  return {
+    success = true, filePath = params.filePath, spriteId = spr.id, revision = state.revision,
+    width = spr.width, height = spr.height, frames = #spr.frames
+  }
+end
+
+handlers.mark_sprite_saved = function(params)
+  local spr
+  for _, open in ipairs(app.sprites) do if open.id == params.spriteId then spr = open end end
+  if not spr then fail("SPRITE_CLOSED", "The sprite was closed before it could be marked as saved.") end
+  -- An edit made after the copy is not in the file, so the sprite stays unsaved.
+  local upToDate = params.expectedRevision == state.revision
+  if upToDate then
+    -- Only Sprite:saveAs clears the unsaved mark. The file it writes here is discarded.
+    local scratch = app.fs.joinPath(app.fs.tempPath, string.format("ase_mcp_saved_%d_%d.aseprite", os.time(), math.random(1000, 9999)))
+    spr:saveAs(scratch)
+    os.remove(scratch)
+  end
+  spr.filename = params.filePath
+  return { success = true, filename = spr.filename, isModified = spr.isModified, revision = state.revision }
 end
 
 handlers.export_png = function(params)
   local spr = app.sprite
   if not spr then error("No active sprite.") end
 
-  if not params.outputPath or type(params.outputPath) ~= "string" or #params.outputPath == 0 then
-    error("outputPath is required.")
-  end
-
-  if params.overwrite ~= true then
-    local f = io.open(params.outputPath, "r")
-    if f then
-      f:close()
-      error("File already exists and overwrite is false: " .. tostring(params.outputPath))
-    end
-  end
+  refuseExistingFile(params.outputPath, params.overwrite)
 
   local targetFrame = resolveTargetFrame(spr, params.frameNumber)
   local frameNum = targetFrame.frameNumber
@@ -4246,13 +4528,7 @@ end
 handlers.export_sprite_sheet = function(params)
   local spr = app.sprite
   if not spr then error("No active sprite.") end
-  if not params.outputPath or type(params.outputPath) ~= "string" or #params.outputPath == 0 then
-    error("outputPath is required.")
-  end
-  if params.overwrite ~= true then
-    local existing = io.open(params.outputPath, "r")
-    if existing then existing:close(); error("File already exists and overwrite is false: " .. tostring(params.outputPath)) end
-  end
+  refuseExistingFile(params.outputPath, params.overwrite)
 
   local scale = params.scale or 1
   local spacing = params.spacing or 0
@@ -4523,7 +4799,7 @@ handlers.show_human_approval = function(params)
   }
 end
 
-local function scheduleReconnectFallback(dlg, generation)
+local function scheduleReconnectFallback(dlg, generation, delay)
   if not state.reconnectEnabled or state.connectionGeneration ~= generation or state.authenticated then
     return
   end
@@ -4531,7 +4807,7 @@ local function scheduleReconnectFallback(dlg, generation)
   stopReconnectFallback()
   local timer
   timer = Timer{
-    interval = RECONNECT_FALLBACK_DELAY_SECONDS,
+    interval = delay or RECONNECT_FALLBACK_DELAY_SECONDS,
     ontick = function()
       pcall(function() timer:stop() end)
       if state.reconnectTimer == timer then
@@ -4648,6 +4924,22 @@ initWebSocket = function(dlg)
     pcall(function() previousWs:close() end)
   end
 
+  local token, problem = access.readToken()
+  if not token then
+    -- The daemon that this extension has just started may still be creating it.
+    dlg:modify{ id = "status_lbl", text = problem }
+    scheduleReconnectFallback(dlg, generation, 1)
+    return
+  end
+  local nonce
+  local daemonVerified = false
+  local function giveUp(status)
+    dlg:modify{ id = "status_lbl", text = status }
+    state.wsOpen = false
+    state.authenticated = false
+    deferSocketStopAndScheduleReconnect(dlg, generation)
+  end
+
   dlg:modify{ id = "status_lbl", text = "Connecting to " .. BRIDGE_HOST .. ":" .. PORT .. "..." }
 
   state.ws = WebSocket{
@@ -4661,39 +4953,18 @@ initWebSocket = function(dlg)
       if state.connectionGeneration ~= generation then
         return
       elseif msgType == WebSocketMessageType.OPEN then
-        local authStatus = AUTH_ENABLED and "enabled" or "disabled"
         state.wsOpen = true
         state.authenticated = false
+        daemonVerified = false
+        -- The socket reconnects on its own, so a new number is needed each time it opens.
+        nonce = access.createNonce(token)
         dlg:modify{ id = "status_lbl", text = "Authenticating (" .. PORT .. ")..." }
         local hello = {
           event = "hello",
-          data = {
-            bridgeProtocolVersion = BRIDGE_PROTOCOL_VERSION,
-            asepriteVersion = tostring(app.version or "unknown"),
-            apiVersion = tonumber(app.apiVersion) or 0,
-            sessionId = state.sessionId,
-            revision = state.revision,
-            token = BRIDGE_TOKEN,
-            capabilities = {
-              animationBatch = true,
-              changeJournal = true,
-              frameEvents = true,
-              layerEvents = true,
-              animationGif = true,
-              animationInspection = true,
-              humanApproval = true,
-              referenceImageDecode = true,
-              safeJson = true,
-              timelineEditing = true
-            }
-          }
+          data = { bridgeProtocolVersion = BRIDGE_PROTOCOL_VERSION, role = "bridge", nonce = nonce }
         }
         local sent = pcall(function() state.ws:sendText(bridgeJson.encode(hello)) end)
-        if not sent then
-          dlg:modify{ id = "status_lbl", text = "Handshake failed (check server logs)" }
-          state.wsOpen = false
-          deferSocketStopAndScheduleReconnect(dlg, generation)
-        end
+        if not sent then giveUp("Handshake failed (check server logs)") end
 
       elseif msgType == WebSocketMessageType.CLOSE then
         state.wsOpen = false
@@ -4713,29 +4984,68 @@ initWebSocket = function(dlg)
           return
         end
 
-        if req.event == "hello_ack" and req.data then
-          local serverVersion = tostring(req.data.bridgeProtocolVersion or "")
-          local serverMajor = serverVersion:match("^(%d+)%.")
-          local clientMajor = BRIDGE_PROTOCOL_VERSION:match("^(%d+)%.")
-          if serverMajor == clientMajor and req.data.sessionId == state.sessionId then
+        if not state.authenticated then
+          local details = type(req.data) == "table" and req.data or {}
+          if req.event == "challenge" and not daemonVerified then
+            local daemonNonce = tostring(details.nonce or "")
+            if not daemonNonce:match("^[0-9a-f]+$") or #daemonNonce ~= 64
+              or details.proof ~= access.proof(token, "daemon", PORT, nonce, daemonNonce) then
+              return giveUp("Refused: the program on port " .. PORT .. " does not know the access token")
+            end
+            daemonVerified = true
+            local authentication = {
+              event = "authenticate",
+              data = {
+                proof = access.proof(token, "connection", PORT, nonce, daemonNonce),
+                bridgeProtocolVersion = BRIDGE_PROTOCOL_VERSION,
+                asepriteVersion = tostring(app.version or "unknown"),
+                apiVersion = tonumber(app.apiVersion) or 0,
+                sessionId = state.sessionId,
+                revision = state.revision,
+                capabilities = {
+                  animationBatch = true,
+                  changeJournal = true,
+                  frameEvents = true,
+                  layerEvents = true,
+                  animationGif = true,
+                  animationInspection = true,
+                  humanApproval = true,
+                  referenceImageDecode = true,
+                  safeJson = true,
+                  timelineEditing = true
+                }
+              }
+            }
+            local sent = pcall(function() state.ws:sendText(bridgeJson.encode(authentication)) end)
+            if not sent then giveUp("Handshake failed (check server logs)") end
+          elseif req.event == "hello_ack" and daemonVerified and details.sessionId == state.sessionId then
             state.authenticated = true
-            local authStatus = AUTH_ENABLED and "enabled" or "disabled"
-            local syncStatus = req.data.resyncRequired and "resync required" or "in sync"
+            local syncStatus = details.resyncRequired and "resync required" or "in sync"
             dlg:modify{ id = "status_lbl", text = "Connected (" .. PORT .. ") [" .. syncStatus .. "]" }
-            app.tip("Connected to MCP Server (" .. BRIDGE_HOST .. ":" .. PORT .. ") [Auth: " .. authStatus .. "]", 3)
+            app.tip("Connected to MCP Server (" .. BRIDGE_HOST .. ":" .. PORT .. ")", 3)
+          elseif req.event == "hello_rejected" then
+            local reasons = {
+              BRIDGE_BUSY = "Another Aseprite window is already connected (retrying...)",
+              INCOMPATIBLE_PROTOCOL = "Extension and server versions differ; update both",
+              TOKEN_UNAVAILABLE = "The server cannot read the access token; see its log",
+              AUTHENTICATION_FAILED = "The server uses another access token; restart Aseprite"
+            }
+            giveUp(reasons[details.code] or "Connection refused by the server (retrying...)")
           else
-            dlg:modify{ id = "status_lbl", text = "Incompatible bridge protocol" }
-            state.wsOpen = false
-            deferSocketStopAndScheduleReconnect(dlg, generation)
+            giveUp("The program on port " .. PORT .. " is not a compatible server (retrying...)")
           end
-        elseif not state.authenticated then
-          state.wsOpen = false
-          deferSocketStopAndScheduleReconnect(dlg, generation)
         elseif req.id and req.command and handlers[req.command] and COMMAND_CONTRACT[req.command] then
           local success, resultOrErr = pcall(function()
             local params = req.params or {}
             checkCommandParams(req.command, params)
-            return handlers[req.command](params)
+            requireAccess(req.command, params, req.access)
+            approximations = { reported = {}, seen = {}, count = 0 }
+            local result = handlers[req.command](params)
+            if approximations.count > 0 then
+              result.approximatedColors = approximations.reported
+              result.approximatedColorCount = approximations.count
+            end
+            return result
           end)
           local response = { id = req.id, success = success }
           if success then
@@ -4803,7 +5113,8 @@ local function initBridge()
     else
       command = '"' .. nodeExecutable .. '" "' .. daemonPath .. '" >/dev/null 2>&1 &'
     end
-    local ok, result = pcall(os.execute, command)
+    -- Inside a function so that the permission given to this script counts.
+    local ok, result = pcall(function() return os.execute(command) end)
     return ok and result ~= nil and result ~= false
   end
 
@@ -4838,10 +5149,9 @@ local function initBridge()
     end
   }
 
-  local authStatus = AUTH_ENABLED and "enabled" or "disabled"
   local portNote = PORT_FALLBACK and " (fallback default)" or ""
   dlg:label{ id = "status_lbl", label = "Status:", text = launchedBundledDaemon and "Starting bundled MCP server..." or "Connecting..." }
-  dlg:label{ id = "port_lbl", label = "Target:", text = WS_BASE_URL .. portNote .. " [Auth: " .. authStatus .. "]" }
+  dlg:label{ id = "port_lbl", label = "Target:", text = WS_BASE_URL .. portNote }
   dlg:button{ id = "reconnect_btn", text = "Reconnect", onclick = function()
     state.connectionGeneration = state.connectionGeneration + 1
     state.wsOpen = false
@@ -4898,7 +5208,7 @@ state.sitechangeListenerId = app.events:on('sitechange', function()
     hookSpriteEvents(app.sprite)
     local spriteId = tostring(app.sprite.id or app.sprite.filename or app.sprite)
     local frameNumber = app.frame and app.frame.frameNumber or 1
-    local layerId = app.layer and tostring(app.layer.id or app.layer.name or app.layer) or ""
+    local layerId = activeLayerId()
 
     if state.ws and state.authenticated then
       if state.lastSpriteId ~= spriteId then
@@ -4915,7 +5225,7 @@ state.sitechangeListenerId = app.events:on('sitechange', function()
                 colorMode = tostring(app.sprite.colorMode),
                 layerCount = #app.sprite.layers,
                 frameCount = #app.sprite.frames,
-                activeLayer = app.layer and app.layer.name or "",
+                activeLayer = activeLayerName(app.sprite),
                 activeFrame = frameNumber
               }
             }
@@ -4941,7 +5251,7 @@ state.sitechangeListenerId = app.events:on('sitechange', function()
               data = {
                 revision = state.revision,
                 sessionId = state.sessionId,
-                activeLayer = app.layer and app.layer.name or ""
+                activeLayer = activeLayerName(app.sprite)
               }
             }))
           end)
@@ -4959,7 +5269,7 @@ if app.sprite then
   hookSpriteEvents(app.sprite)
   state.lastSpriteId = tostring(app.sprite.id or app.sprite.filename or app.sprite)
   state.lastFrameNumber = app.frame and app.frame.frameNumber or 1
-  state.lastLayerId = app.layer and tostring(app.layer.id or app.layer.name or app.layer) or ""
+  state.lastLayerId = activeLayerId()
 end
 
 -- Launch bridge

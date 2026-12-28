@@ -8,17 +8,13 @@ import { decodePngBase64Sync, decodePngBufferSync } from "../../image/png.js";
 import { analyzeImagePalette } from "../../image/pixelArt.js";
 import { resolveAnimationPlayback, } from "../animationSelection.js";
 import { bridgeToolError, bridgeToolResult } from "./common.js";
+import { gifTimingNote } from "./animation.js";
+import { exportFromEditor, saveActiveSprite } from "../editorFiles.js";
 const MAX_REFERENCE_FILE_BYTES = 64 * 1024 * 1024;
 const MAX_REFERENCE_DIMENSION = 4096;
 const MAX_REFERENCE_PIXELS = 16_777_216;
 const MAX_REFERENCE_SCAN_ENTRIES = 10_000;
 const MAX_ANIMATION_EXPORT_FRAMES = 256;
-function normalizeTagName(tagName, tag) {
-    if (tagName && tag && tagName !== tag) {
-        throw new Error("tag and tagName must match when both are provided.");
-    }
-    return tagName ?? tag;
-}
 function validateReferenceDimensions(width, height) {
     if (width < 1 || height < 1
         || width > MAX_REFERENCE_DIMENSION || height > MAX_REFERENCE_DIMENSION
@@ -190,10 +186,11 @@ export function registerFileTools(server, dispatcher, stateTracker, workflowStat
     // 2. open_sprite
     server.tool("open_sprite", "Opens an existing sprite file (.ase, .aseprite, .png) from disk. Accepts relative (project-root based) or absolute path.", {
         filePath: z.string().describe("File path to open in Aseprite (relative to project root or absolute)"),
+        asAnimation: z.boolean().optional().default(false).describe("For a numbered image such as walk1.png: true opens the whole sequence as frames, false opens only this file"),
     }, async (params) => {
         try {
             const canonicalPath = validateOpenPath(params.filePath, undefined, true);
-            const res = await dispatcher.send("open_sprite", { filePath: canonicalPath }, 15000);
+            const res = await dispatcher.send("open_sprite", { filePath: canonicalPath, asAnimation: params.asAnimation ?? false }, 15000);
             if (typeof res.revision === "number") {
                 stateTracker.setRevision(res.revision);
             }
@@ -209,11 +206,16 @@ export function registerFileTools(server, dispatcher, stateTracker, workflowStat
     server.tool("save_sprite", "Explicitly saves the active sprite to disk. (Saves only when explicitly requested).", {}, async () => {
         try {
             const status = await dispatcher.send("aseprite_status", {}, 5000);
-            if (!status || !status.filename || typeof status.filename !== "string" || status.filename.trim() === "") {
-                throw new Error("Cannot save sprite: active sprite has no filename (use save_sprite_as first).");
+            if (!status?.hasActiveSprite)
+                throw new Error("There is no open sprite to save.");
+            // A sprite that was never saved has a title, such as "Sprite-0001", instead of a path.
+            if (typeof status.filename !== "string" || !path.isAbsolute(status.filename)) {
+                throw new Error("This sprite was never saved, so it has no file yet. Use save_project or save_sprite_as to choose one.");
             }
-            const canonicalPath = validateOpenPath(status.filename);
-            const res = await dispatcher.send("save_sprite", { expectedFilePath: canonicalPath }, 15000);
+            const canonicalPath = fs.existsSync(status.filename)
+                ? validateOpenPath(status.filename)
+                : validateSaveAsPath(status.filename, true);
+            const res = await saveActiveSprite(dispatcher, { path: canonicalPath, overwrite: true }, { filename: status.filename });
             return {
                 content: [{ type: "text", text: JSON.stringify(res, null, 2) }],
             };
@@ -224,12 +226,12 @@ export function registerFileTools(server, dispatcher, stateTracker, workflowStat
     });
     // 4. save_sprite_as
     server.tool("save_sprite_as", "Saves the active sprite to a specific target file path on disk. Accepts relative (project-root based) or absolute path.", {
-        filePath: z.string().describe("Target file path (.aseprite, .ase, or .png; relative or absolute)"),
+        filePath: z.string().describe("Target file path (.aseprite or .ase; .png only for a sprite with one layer, one frame and no tags); relative or absolute"),
         overwrite: z.boolean().optional().default(false).describe("Whether to overwrite existing target file"),
     }, async (params) => {
         try {
             const canonicalPath = validateSaveAsPath(params.filePath, params.overwrite ?? false, ALLOWED_SAVE_EXTENSIONS, undefined, true);
-            const res = await dispatcher.send("save_sprite_as", { filePath: canonicalPath, overwrite: params.overwrite ?? false }, 15000);
+            const res = await saveActiveSprite(dispatcher, { path: canonicalPath, overwrite: params.overwrite ?? false });
             return {
                 content: [{ type: "text", text: JSON.stringify(res, null, 2) }],
             };
@@ -294,10 +296,7 @@ export function registerFileTools(server, dispatcher, stateTracker, workflowStat
                 targetPath = path.join(directory, fileName);
             }
             const canonicalPath = validateSaveAsPath(targetPath, params.overwrite ?? false, ALLOWED_PROJECT_EXTENSIONS, roots, true, projectRoot);
-            const result = await dispatcher.send("save_sprite_as", {
-                filePath: canonicalPath,
-                overwrite: params.overwrite ?? false,
-            }, 15_000);
+            const result = await saveActiveSprite(dispatcher, { path: canonicalPath, overwrite: params.overwrite ?? false });
             return { content: [{ type: "text", text: JSON.stringify({
                             ...result,
                             filePath: canonicalPath,
@@ -318,11 +317,8 @@ export function registerFileTools(server, dispatcher, stateTracker, workflowStat
     }, async (params) => {
         try {
             const canonicalPath = validateExportPngPath(params.outputPath, params.overwrite ?? false, undefined, true);
-            const res = await dispatcher.send("export_png", {
-                ...params,
-                outputPath: canonicalPath,
-                overwrite: params.overwrite ?? false,
-            }, 15000);
+            const { outputPath: _, overwrite = false, ...options } = params;
+            const [res] = await exportFromEditor(dispatcher, [{ command: "export_png", params: options, target: { path: canonicalPath, overwrite }, timeoutMs: 30_000 }]);
             return {
                 content: [{ type: "text", text: JSON.stringify(res, null, 2) }],
             };
@@ -355,7 +351,6 @@ export function registerFileTools(server, dispatcher, stateTracker, workflowStat
         fromFrame: z.number().int().positive().optional(),
         toFrame: z.number().int().positive().optional(),
         tagName: z.string().optional().describe("Animation tag to export; mutually exclusive with fromFrame/toFrame"),
-        tag: z.string().optional().describe("Alias for tagName; do not provide both"),
         layerNames: z.array(z.string()).min(1).max(64).optional().describe("Optional non-group layers to composite"),
         layout: z.enum(["horizontal", "vertical", "grid"]).optional().default("horizontal"),
         columns: z.number().int().min(1).max(64).optional().describe("Grid columns; required only to override automatic grid layout"),
@@ -364,7 +359,7 @@ export function registerFileTools(server, dispatcher, stateTracker, workflowStat
         overwrite: z.boolean().optional().default(false),
     }, async (params) => {
         try {
-            const tagName = normalizeTagName(params.tagName, params.tag);
+            const tagName = params.tagName;
             if (tagName && (params.fromFrame !== undefined || params.toFrame !== undefined)) {
                 throw new Error("tagName is mutually exclusive with fromFrame/toFrame.");
             }
@@ -375,13 +370,8 @@ export function registerFileTools(server, dispatcher, stateTracker, workflowStat
                 throw new Error("fromFrame must be less than or equal to toFrame.");
             }
             const canonicalPath = validateExportPngPath(params.outputPath, params.overwrite ?? false, undefined, true);
-            const result = await dispatcher.send("export_sprite_sheet", {
-                ...params,
-                tag: undefined,
-                tagName,
-                outputPath: canonicalPath,
-                overwrite: params.overwrite ?? false,
-            }, 30_000);
+            const { outputPath: _, overwrite = false, ...options } = params;
+            const [result] = await exportFromEditor(dispatcher, [{ command: "export_sprite_sheet", params: options, target: { path: canonicalPath, overwrite }, timeoutMs: 60_000 }]);
             return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }] };
         }
         catch (error) {
@@ -589,7 +579,6 @@ export function registerFileTools(server, dispatcher, stateTracker, workflowStat
         outputDirectory: z.string().optional().describe("Existing target directory for png_sequence"),
         baseName: z.string().min(1).max(120).optional().describe("PNG-sequence file stem without extension"),
         tagName: z.string().min(1).max(128).optional(),
-        tag: z.string().min(1).max(128).optional().describe("Alias for tagName; do not provide both"),
         fromFrame: z.number().int().positive().optional(),
         toFrame: z.number().int().positive().optional(),
         direction: z.enum(["forward", "reverse", "pingpong", "pingpong_reverse"]).optional(),
@@ -604,7 +593,7 @@ export function registerFileTools(server, dispatcher, stateTracker, workflowStat
         humanApprovalId: z.string().uuid().optional().describe("Approved receipt returned by request_human_approval; required for final exports"),
     }, async (params) => {
         try {
-            const tagName = normalizeTagName(params.tagName, params.tag);
+            const tagName = params.tagName;
             if (params.format === "apng") {
                 throw new Error("APNG export is not supported by the current Aseprite bridge. Use GIF or PNG sequence.");
             }
@@ -713,29 +702,9 @@ export function registerFileTools(server, dispatcher, stateTracker, workflowStat
                     const outputPath = validateExportPngPath(path.join(outputDirectory, fileName), overwrite, roots);
                     return { sequenceIndex: index + 1, sourceFrame, fileName, outputPath };
                 });
-                const completed = [];
-                try {
-                    for (const target of targets) {
-                        await dispatcher.send("export_png", {
-                            outputPath: target.outputPath,
-                            frameNumber: target.sourceFrame,
-                            scale,
-                            overwrite,
-                        }, 15_000);
-                        completed.push(target);
-                    }
-                }
-                catch (error) {
-                    if (!overwrite) {
-                        await Promise.all(completed.map(async (target) => {
-                            try {
-                                await fs.promises.unlink(target.outputPath);
-                            }
-                            catch { /* best-effort rollback */ }
-                        }));
-                    }
-                    throw error;
-                }
+                await exportFromEditor(dispatcher, targets.map((target) => ({
+                    command: "export_png", params: { frameNumber: target.sourceFrame, scale }, target: { path: target.outputPath, overwrite }, timeoutMs: 30_000,
+                })));
                 return { content: [{ type: "text", text: JSON.stringify({
                                 success: true,
                                 format: params.format,
@@ -761,16 +730,15 @@ export function registerFileTools(server, dispatcher, stateTracker, workflowStat
                 if (playback.frameNumbers.length > 64)
                     throw new Error("GIF export is limited to 64 playback frames.");
                 const outputPath = validateSaveAsPath(params.outputPath, overwrite, [".gif"], roots, true, projectRoot);
-                const result = await dispatcher.send("render_animation_gif", {
-                    outputPath,
-                    overwrite,
-                    frameNumbers: playback.frameNumbers,
-                    tagName: playback.tagName ?? undefined,
-                    scale,
-                    loop: params.loop ?? playback.loopsContinuously,
-                }, 60_000);
+                const [result] = await exportFromEditor(dispatcher, [{ command: "render_animation_gif", target: { path: outputPath, overwrite }, timeoutMs: 60_000, params: {
+                            frameNumbers: playback.frameNumbers,
+                            tagName: playback.tagName ?? undefined,
+                            scale,
+                            loop: params.loop ?? playback.loopsContinuously,
+                        } }]);
                 return { content: [{ type: "text", text: JSON.stringify({
                                 ...result,
+                                ...gifTimingNote(result),
                                 format: params.format,
                                 playback,
                                 ...(completionEvidence ? { completionEvidence } : {}),
@@ -780,12 +748,9 @@ export function registerFileTools(server, dispatcher, stateTracker, workflowStat
             const outputPath = validateExportPngPath(params.outputPath, overwrite, roots, true, projectRoot);
             if (params.format === "png") {
                 const sourceFrame = playback.frameNumbers[0];
-                const result = await dispatcher.send("export_png", {
-                    outputPath,
-                    frameNumber: sourceFrame,
-                    scale,
-                    overwrite,
-                }, 15_000);
+                const [result] = await exportFromEditor(dispatcher, [{
+                        command: "export_png", params: { frameNumber: sourceFrame, scale }, target: { path: outputPath, overwrite }, timeoutMs: 30_000,
+                    }]);
                 return { content: [{ type: "text", text: JSON.stringify({
                                 ...result,
                                 format: params.format,
@@ -795,15 +760,13 @@ export function registerFileTools(server, dispatcher, stateTracker, workflowStat
                                 ...(humanApproval ? { humanApproval } : {}),
                             }, null, 2) }] };
             }
-            const result = await dispatcher.send("export_sprite_sheet", {
-                outputPath,
-                frameNumbers: playback.frameNumbers,
-                layout: params.layout ?? "horizontal",
-                columns: params.columns,
-                spacing: params.spacing ?? 0,
-                scale,
-                overwrite,
-            }, 30_000);
+            const [result] = await exportFromEditor(dispatcher, [{ command: "export_sprite_sheet", target: { path: outputPath, overwrite }, timeoutMs: 60_000, params: {
+                        frameNumbers: playback.frameNumbers,
+                        layout: params.layout ?? "horizontal",
+                        columns: params.columns,
+                        spacing: params.spacing ?? 0,
+                        scale,
+                    } }]);
             return { content: [{ type: "text", text: JSON.stringify({
                             ...result,
                             format: params.format,

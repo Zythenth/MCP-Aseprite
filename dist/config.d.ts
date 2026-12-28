@@ -72,6 +72,7 @@ export declare const HOST: string;
 export declare const REMOTE_PEERS: string[];
 export declare const COMMAND_TIMEOUT_MS: number;
 export declare const ALLOWED_PATHS: string[];
+/** Empty while no folder is allowed: the server starts, and the file tools explain what to set. */
 export declare const PROJECT_ROOT: string;
 export declare const READ_ONLY: boolean;
 export declare const ENABLED_TOOLSETS: ("core" | "visual" | "editing" | "files" | "shapes" | "layers" | "frames" | "palette" | "cels" | "slices" | "selection" | "tiles" | "animation" | "pixel-art" | "review")[];
@@ -80,7 +81,6 @@ export declare const config: {
     readonly host: string;
     readonly commandTimeoutMs: number;
     readonly heavyCommandTimeoutMs: 15000;
-    readonly bridgeToken: string | undefined;
     readonly remoteMode: boolean;
     readonly remotePeers: string[];
     readonly readOnly: boolean;
@@ -110,7 +110,7 @@ export declare const config: {
     readonly serverName: "aseprite-mcp";
     readonly serverVersion: "0.1.0";
     readonly protocolVersion: "2024-11-05";
-    readonly bridgeProtocolVersion: "1.2.0";
+    readonly bridgeProtocolVersion: "2.0.0";
 };
 export { getAllowedRoots, resolveProjectRoot };
 //# sourceMappingURL=config.d.ts.map

@@ -25,7 +25,8 @@ export class TestHarness {
   private cleanup: Array<() => Promise<unknown>> = [];
 
   async setup(): Promise<void> {
-    this.directory = await fs.mkdtemp(path.join(os.tmpdir(), "aseprite-harness-"));
+    // The temporary folder of macOS is a link, and the tools answer with the real path.
+    this.directory = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "aseprite-harness-")));
     this.cleanup.push(() => fs.rm(this.directory, { recursive: true, force: true }));
     const previous = ENVIRONMENT.map((name) => [name, process.env[name]] as const);
     for (const name of ENVIRONMENT) process.env[name] = this.directory;

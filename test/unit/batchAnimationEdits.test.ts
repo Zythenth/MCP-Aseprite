@@ -12,7 +12,7 @@ import {
   batchOperationsArraySchema,
   registerBatchTools,
 } from "../../src/mcp/tools/batch.js";
-import { MUTATING_TOOLS } from "../../src/mcp/toolPolicy.js";
+import { toolClass } from "../../src/mcp/toolClasses.js";
 import { BridgeState } from "../../src/bridge/state.js";
 import type { CommandDispatcher } from "../../src/bridge/dispatcher.js";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
@@ -104,8 +104,7 @@ describe("batch_animation_edits Unit & Mock Tests", () => {
 
     it("undo completely restores pixels, created cel existence, position, opacity, and frame duration; redo reapplies them", () => {
       expect(engine.cels.has("0:2")).toBe(false);
-      const f1 = engine.frames.find((f) => f.frameNumber === 1)!;
-      const initialDuration = f1.duration;
+      const initialDuration = engine.frames[0].duration;
 
       // Batch that creates cel on 0:2, alters opacity on 0:1, and alters duration on f1
       engine.executeCommand("batch_animation_edits", {
@@ -132,21 +131,21 @@ describe("batch_animation_edits Unit & Mock Tests", () => {
 
       expect(engine.cels.has("0:2")).toBe(true);
       expect(engine.cels.get("0:1")?.opacity).toBe(120);
-      expect(f1.duration).toBe(0.5);
+      expect(engine.frames[0].duration).toBe(0.5);
 
       // Execute Undo
       const undoRes = engine.executeCommand("undo", {});
       expect(undoRes.success).toBe(true);
       expect(engine.cels.has("0:2")).toBe(false); // Cel was uncreated!
       expect(engine.cels.get("0:1")?.opacity).toBe(255);
-      expect(f1.duration).toBe(initialDuration);
+      expect(engine.frames[0].duration).toBe(initialDuration);
 
       // Execute Redo
       const redoRes = engine.executeCommand("redo", {});
       expect(redoRes.success).toBe(true);
       expect(engine.cels.has("0:2")).toBe(true); // Cel recreated!
       expect(engine.cels.get("0:1")?.opacity).toBe(120);
-      expect(f1.duration).toBe(0.5);
+      expect(engine.frames[0].duration).toBe(0.5);
     });
 
     it("rolls back completely on late error after valid operations (atomic pre-validation)", () => {
@@ -448,8 +447,8 @@ describe("batch_animation_edits Unit & Mock Tests", () => {
   });
 
   describe("MCP Tool Layer and Schema Validation", () => {
-    it("confirms MUTATING_TOOLS includes batch_animation_edits", () => {
-      expect(MUTATING_TOOLS.has("batch_animation_edits")).toBe(true);
+    it("classifies batch_animation_edits as a composite edit", () => {
+      expect(toolClass("batch_animation_edits")).toBe("composite");
     });
 
     it("validates batchOperationSchema against valid and invalid ops", () => {
@@ -465,7 +464,7 @@ describe("batch_animation_edits Unit & Mock Tests", () => {
       expect(
         batchOperationSchema.safeParse({
           op: "erase_pixels",
-          points: [{ x: 1, y: 1 }],
+          pixels: [{ x: 1, y: 1 }],
         }).success
       ).toBe(true);
 

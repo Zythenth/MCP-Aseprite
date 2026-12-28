@@ -106,7 +106,7 @@ describe("Tier 3: Cross-Feature Interactions", () => {
     // 2. Paint on both layers
     await client.callTool({
       name: "draw_rectangle",
-      arguments: { layerName: "Background", x: 0, y: 0, width: 16, height: 16, color: "#222222FF", fill: true },
+      arguments: { layerName: "Background", x: 0, y: 0, width: 16, height: 16, color: "#222222FF", filled: true },
     });
     await client.callTool({
       name: "set_pixels",
@@ -274,7 +274,7 @@ describe("Tier 3: Cross-Feature Interactions", () => {
     // 1. Create 3 frames total with 100ms duration
     await client.callTool({ name: "create_frame", arguments: { duration: 100 } });
     await client.callTool({ name: "create_frame", arguments: { duration: 100 } });
-    await client.callTool({ name: "create_tag", arguments: { name: "run", from: 1, to: 3 } });
+    await client.callTool({ name: "create_tag", arguments: { name: "run", fromFrame: 1, toFrame: 3 } });
 
     // 2. Add an overlay layer
     await client.callTool({ name: "create_layer", arguments: { name: "Overlay" } });

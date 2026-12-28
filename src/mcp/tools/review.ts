@@ -34,7 +34,7 @@ export function registerReviewTools(
       try {
         const sessionId = requireSession(state);
         const result = await dispatcher.send<any>("get_canvas", {
-          frameIndex: params.frameNumber,
+          frameNumber: params.frameNumber,
           layerName: params.layerName,
         }, 10_000);
         if (typeof result.revision === "number") state.setRevision(result.revision);
@@ -81,7 +81,7 @@ export function registerReviewTools(
         if (!checkpoint) throw new Error("Review checkpoint not found.");
         if (checkpoint.sessionId !== sessionId) throw new Error("Checkpoint belongs to a different Aseprite bridge session.");
         const result = await dispatcher.send<any>("get_canvas", {
-          frameIndex: checkpoint.frameNumber,
+          frameNumber: checkpoint.frameNumber,
           layerName: checkpoint.layerName,
         }, 10_000);
         if (typeof result.revision === "number") state.setRevision(result.revision);

@@ -59,7 +59,7 @@ describe.skipIf(!hasRealEditor)("layers and frames in the real editor", () => {
     await editor.ok("new_sprite", { width: 8, height: 8 });
     fs.writeFileSync(path.join(editor.workspace, "file"), "");
     const dispatcher = new CommandDispatcher();
-    const peer = new SharedBridgeClient(dispatcher, new BridgeState(), { host: "127.0.0.1", port: editor.port });
+    const peer = new SharedBridgeClient(dispatcher, new BridgeState(), { host: "127.0.0.1", port: editor.port, token: editor.token, access: editor.access });
     await peer.connect();
     try {
       // The preview runs in a protected call that raises the error again after cleaning up.

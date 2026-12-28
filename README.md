@@ -25,7 +25,7 @@ Observar -> analisar -> editar -> inspecionar novamente -> corrigir
 - **Ciclo visual incremental**: preview opcional após mutações, filmstrip, onion skin, comparação exata entre frames, checkpoints e histórico de alterações por revisão.
 - **Qualidade de pixel art**: lint heurístico, CIEDE2000, análise de paleta, rampas com hue shift e dithering Bayer determinístico.
 - **Segurança de arquivos**: contenção estrita de caminhos (`ASEPRITE_ALLOWED_PATHS`), política no-clobber por padrão (`overwrite: true` explícito) e validação de arquivo esperado no salvamento.
-- **Bridge autenticável e versionado**: handshake obrigatório, sessão identificada, compatibilidade de protocolo verificada e token opcional (`ASEPRITE_BRIDGE_TOKEN`).
+- **Bridge autenticado e versionado**: só conversam entre si os programas do mesmo usuário, com prova mútua de um token criado na instalação; compatibilidade de protocolo verificada.
 - **Superfície configurável**: modo somente leitura e seleção de toolsets para reduzir risco e custo de descoberta.
 - **Mock Bridge em memória**: possibilita testes de integração rápidos e headless sem necessidade de abrir a interface do Aseprite.
 - **Transporte padrão stdio**: mensagens de protocolo MCP isoladas em `stdout` e registros de diagnóstico em `stderr`.
@@ -137,7 +137,7 @@ O diálogo do bridge exibirá o estado da conexão (`Connecting...`, `Connected`
 Inspeções de canvas e previews retornados pelas ferramentas de pintura são transportados em memória e não precisam gravar PNG temporário. Na primeira exportação ou preview temporal que precise gravar GIF/PNG, o Aseprite ainda pode pedir autorização de arquivo. Depois de conferir que o caminho exibido é exatamente o `aseprite-bridge.lua` instalado na pasta de scripts, marque **Give full trust to this script** e confirme **Give Script Full Access** para não repetir a confirmação a cada saída. Não conceda essa confiança a outro script ou a uma cópia cuja origem você não verificou.
 
 > [!IMPORTANT]
-> **Não edite o arquivo `lua/aseprite-bridge.lua` para alterar a porta.** A porta e o token de autenticação são lidos dinamicamente das variáveis de ambiente (`ASEPRITE_PORT` e `ASEPRITE_BRIDGE_TOKEN`). Como o Aseprite é um processo independente, configure essas variáveis no ambiente do sistema ou do usuário e reinicie o Aseprite.
+> **Não edite o arquivo `lua/aseprite-bridge.lua` para alterar a porta.** A porta é lida da variável de ambiente `ASEPRITE_PORT`. Como o Aseprite é um processo independente, configure essa variável no ambiente do sistema ou do usuário e reinicie o Aseprite.
 
 ---
 
@@ -148,11 +148,16 @@ Inspeções de canvas e previews retornados pelas ferramentas de pintura são tr
 Para impedir que comandos abram ou salvem arquivos fora das pastas do seu projeto, o servidor restringe operações de arquivo às raízes configuradas em `ASEPRITE_ALLOWED_PATHS`:
 
 - **Formato**: lista de caminhos absolutos existentes separados por `;` no Windows ou `:` em ambientes POSIX.
-- **Padrão**: caso a variável esteja ausente ou vazia, o servidor restringe o acesso ao diretório atual (`process.cwd()`), resolvido canonicamente via `realpath`.
+- **Padrão**: sem a variável, vale a pasta em que o cliente iniciou o servidor. Se ela for a raiz do disco ou uma pasta do sistema, nenhuma pasta é permitida: o servidor funciona, e as ferramentas de arquivo pedem para configurar a variável.
 - **Contenção e Symlinks**: links simbólicos que apontam para arquivos dentro das raízes permitidas são resolvidos e aceitos; links simbólicos que apontam para fora das raízes são bloqueados. Alvos de salvamento não podem ser symlinks existentes.
 - **Extensões**: `.ase`, `.aseprite` e `.png` para leitura (`open_sprite`) e gravação (`save_sprite_as`); exclusivamente `.png` para `export_png`.
+- **PNG não guarda projeto**: `save_sprite_as` em `.png` é recusado quando o sprite tem mais de uma camada, mais de um frame ou tags. Use `save_project` para o projeto e `export_png` para a imagem. Ao abrir uma imagem numerada, `open_sprite` abre só o arquivo pedido; com `asAnimation: true`, abre a sequência inteira.
 - **Proteção No-Clobber**: `save_sprite_as` e `export_png` nunca sobrescrevem arquivos existentes por padrão. Para sobrescrever intencionalmente, é necessário passar o parâmetro `overwrite: true`.
-- **Salvamento Seguro (`save_sprite`)**: a ferramenta `save_sprite` não recebe caminho do usuário nem parâmetro de rota (é invocada sem argumentos). Ela opera diretamente sobre o arquivo já associado ao sprite ativo no Aseprite (`app.sprite.filename`). A validação de integridade `expectedFilePath` é realizada internamente pelo servidor MCP consultando `aseprite_status` antes de despachar o comando ao bridge Lua, que verifica a coincidência exata do caminho antes de executar o salvamento.
+- **Salvamento Seguro (`save_sprite`)**: a ferramenta `save_sprite` não recebe caminho do usuário. Ela salva no arquivo já associado ao sprite ativo, que o servidor consulta com `aseprite_status` e repassa em `expectedFilePath`, para o bridge recusar se o sprite ativo mudou.
+- **Gravação conferida**: salvamentos e exportações passam por um arquivo temporário na mesma pasta. O servidor relê o arquivo inteiro e só então o coloca no lugar do anterior, em um passo. Com disco cheio, pasta protegida ou arquivo cortado, a resposta é erro, o arquivo anterior continua igual e o sprite segue marcado como não salvo.
+
+- **Conferência em três pontos**: o servidor MCP confere o caminho, o daemon confere de novo antes de repassar o comando, seguindo links, e a extensão confere antes de gravar. Vale para todos os arquivos gerados, inclusive `.tres`, `.json` e exportações em lote.
+- **Regras para qualquer programa**: cada servidor MCP informa as suas pastas ao conectar, e o daemon as aplica. Para limitar também outros programas que usem o seu token, defina `ASEPRITE_DAEMON_ALLOWED_PATHS` e `ASEPRITE_DAEMON_READ_ONLY` nas variáveis de ambiente do usuário. Elas só restringem: vale o que estiver nas duas listas.
 
 ### 1.1. Raiz do projeto (`ASEPRITE_PROJECT_ROOT`)
 
@@ -163,30 +168,32 @@ Para impedir que comandos abram ou salvem arquivos fora das pastas do seu projet
 - `load_reference_image` aceita PNG, JPEG e WebP, valida tamanho e dimensões antes da decodificação e não altera o documento ativo.
 - `save_project` grava somente `.aseprite`, preserva exatamente um nome fornecido e mantém no-clobber por padrão.
 
-### 2. Autenticação por Token no WebSocket (`ASEPRITE_BRIDGE_TOKEN`)
+### 2. Autenticação da conexão local
 
-Por padrão, o bridge conecta-se localmente em `127.0.0.1`. Para adicionar uma barreira extra contra acessos locais não autorizados de outros softwares rodando na máquina:
+A extensão, o daemon e os servidores MCP só conversam com quem conhece o token de acesso do usuário. Não há modo sem autenticação e, na instalação comum, não há nada a configurar.
 
-- **Formato**: token de 16 a 128 caracteres contendo apenas caracteres URL-safe ASCII (`[A-Za-z0-9._~-]`).
-- **Geração**: gere um token seguro de 32 bytes aleatórios executando:
+- **Onde fica:** em `.aseprite-mcp/bridge-token`, na pasta do usuário (`%USERPROFILE%` no Windows). O primeiro programa que precisa dele cria um valor aleatório de 32 bytes. No Linux e no macOS, só o usuário pode ler o arquivo; no Windows, valem as permissões da pasta do usuário.
+- **Como é usado:** o token não trafega. Cada lado envia um número aleatório e responde com um HMAC que cobre o papel (extensão ou cliente), a porta e os dois números. A extensão e o servidor MCP conferem o daemon antes de dizer qualquer coisa: um programa que ocupe a porta não recebe dados nem comandos.
+- **Navegadores:** toda conexão aberta por uma página é recusada, venha de onde vier.
+- **Permissão no Aseprite:** na primeira vez, o editor pergunta se o script pode ler o arquivo do token. Confira o caminho do script e marque **Give full trust to this script**.
+- **Trocar o token:** `npm run setup:token -- --rotate`. O novo valor vale para as próximas conexões; reinicie o Aseprite e o cliente MCP.
+- **Token próprio (opcional):** `ASEPRITE_BRIDGE_TOKEN`, com 16 a 128 caracteres de `[A-Za-z0-9._~-]`, substitui o arquivo. Ele precisa ter o mesmo valor para o Aseprite e para o cliente MCP. Gere um com:
   ```bash
   node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"
   ```
-- **Configuração no Aseprite (Windows)**:
-  Como o Aseprite é executado separadamente, defina as variáveis no nível do usuário:
-  ```powershell
-  [Environment]::SetEnvironmentVariable("ASEPRITE_PORT", "32123", "User")
-  [Environment]::SetEnvironmentVariable("ASEPRITE_BRIDGE_TOKEN", "seu-token-gerado", "User")
-  ```
-  Após definir, reinicie o Aseprite e o cliente MCP para carregar as novas variáveis.
-- **Validação e Privacidade**: a validação é feita em tempo constante (`crypto.timingSafeEqual`). O token **nunca** é impresso em logs, console, diálogos ou mensagens de erro. A interface do Aseprite exibe apenas `[Auth: enabled]` ou `[Auth: disabled]`.
-- **Aviso**: conexões no loopback e tokens de autenticação mitigam conexões acidentais ou não autorizadas no host local, mas não eliminam todos os riscos em sistemas compartilhados. Se nenhum token for configurado, o servidor emitirá um aviso único na inicialização indicando que a autenticação no loopback está desabilitada.
+- **Limite:** o token separa usuários, páginas e programas alheios. Um programa que já roda com a sua conta pode ler os seus arquivos, inclusive este.
 
-O token não é colocado na URL. Ele é enviado somente no primeiro envelope de handshake. O servidor fixa o primeiro bridge autenticado e pronto como cliente ativo; conexões candidatas não substituem uma sessão ativa.
+#### Atualizar de uma versão sem autenticação
+
+1. Instale a extensão nova no Aseprite (ou rode `install.ps1` de novo, se usa o script avulso).
+2. Feche o Aseprite e o cliente MCP e encerre o processo `node` do daemon antigo; reiniciar o computador também serve.
+3. Abra o Aseprite e aceite a leitura do token.
+
+Se uma das partes ainda for antiga, a conexão é recusada, e `aseprite_status` e a janela da extensão dizem qual delas atualizar.
 
 ### 3. Modo somente leitura e toolsets
 
-- `ASEPRITE_READ_ONLY=1` não registra ferramentas que alteram o sprite ou gravam arquivos. Inspeção, análise e abertura de documento permanecem disponíveis.
+- `ASEPRITE_READ_ONLY=1` não registra ferramentas que alteram o sprite ou gravam arquivos. Inspeção, análise, abertura de documento e escolha de camada e frame permanecem disponíveis. O daemon também recusa os comandos que alteram ou gravam.
 - `ASEPRITE_TOOLSETS` recebe uma lista separada por vírgulas. Valores aceitos: `core`, `visual`, `editing`, `files`, `shapes`, `layers`, `frames`, `palette`, `cels`, `slices`, `selection`, `tiles`, `animation`, `pixel-art` e `review`.
 - `core` (`aseprite_status`) é sempre incluído. O valor ausente, vazio ou `all` ativa todos os conjuntos.
 
@@ -239,10 +246,7 @@ No arquivo de configuração do seu cliente MCP (por exemplo, `gemini-mcp-config
 }
 ```
 
-### Exemplo Endurecido (Com Token e Múltiplas Raízes)
-
-> [!NOTE]
-> O valor `"SubstituaPeloSeuTokenAleatorio12345"` abaixo é um marcador de posição demonstrativo com charset URL-safe válido (`[A-Za-z0-9._~-]`, entre 16 e 128 caracteres). Substitua-o pelo token seguro gerado no seu ambiente.
+### Exemplo com múltiplas raízes
 
 ```json
 {
@@ -255,8 +259,7 @@ No arquivo de configuração do seu cliente MCP (por exemplo, `gemini-mcp-config
       "env": {
         "ASEPRITE_PORT": "32123",
         "ASEPRITE_ALLOWED_PATHS": "C:/Projetos/PixelArt;D:/Assets/Sprites",
-        "ASEPRITE_PROJECT_ROOT": "C:/Projetos/PixelArt",
-        "ASEPRITE_BRIDGE_TOKEN": "SubstituaPeloSeuTokenAleatorio12345"
+        "ASEPRITE_PROJECT_ROOT": "C:/Projetos/PixelArt"
       }
     }
   }
@@ -315,6 +318,13 @@ No Windows via PowerShell:
 
 O conjunto completo contém **138 ferramentas únicas**. Para reduzir o contexto enviado ao modelo, exponha somente os toolsets necessários.
 
+### Convenções dos parâmetros
+
+- Toda ferramenta recusa parâmetros que não conhece e indica o nome mais próximo.
+- Cada conceito tem um nome só: `layerName`, `frameNumber`, `tagName` e `pixels`. Os nomes antigos (`name` ou `layer` para a camada, `frameIndex`, `frame`, `tag` e `points`) ainda são aceitos, com um aviso em `warnings`.
+- Cores são sempre `#RGB`, `#RGBA`, `#RRGGBB` ou `#RRGGBBAA`.
+- Em sprites indexados e em tons de cinza, uma cor que o sprite não pode guardar vira a mais próxima, e a resposta traz a troca em `approximatedColors`. Um sprite indexado novo começa com o índice 0 transparente e 32 cores.
+
 ### Inspeção Visual e Leitura
 - `aseprite_status`: Estado da conexão, arquivo ativo, tamanho do canvas, camada e frame selecionados e revisão atual.
 - `get_sprite_info`: Estrutura hierárquica de camadas, frames, opacidades e blend modes.
@@ -342,7 +352,8 @@ O conjunto completo contém **138 ferramentas únicas**. Para reduzir o contexto
 - Frames/tags: `list_frames`, `select_frame`, `create_frame`, `duplicate_frame`, `move_frame`, `delete_frame`, `set_frame_duration`, `set_frame_durations`, `create_tag`, `list_tags`, `update_tag`, `delete_tag`.
 - Revisão: `get_onion_skin`, `get_filmstrip`, `compare_frames`, `inspect_animation`, `render_animation_preview`.
 - `inspect_animation` combina frames, durações, tags, repetição, ordem efetiva de playback, camadas e cobertura de cels em uma resposta estruturada.
-- `render_animation_preview` retorna primeiro um GIF reproduzível e depois um contact sheet PNG na mesma ordem temporal, com `previewId`, timing, FPS médio e revisão observada.
+- `render_animation_preview` retorna um contact sheet PNG na ordem de playback, com `previewId`, timing, FPS médio e revisão observada, sem abrir nada no editor. Com `includeGif: true`, traz também um GIF reproduzível.
+- GIF só guarda durações em passos de 10 ms, a partir de 20 ms. O servidor ajusta a cópia exportada, distribui o arredondamento para manter o tempo total e informa a diferença em `timingAdjusted`. As durações do sprite não mudam.
 - Tags aceitam `forward`, `reverse`, `pingpong` e `pingpong_reverse`; `repeats: 0` representa loop contínuo.
 
 ### Cels, slices e seleções
@@ -423,11 +434,11 @@ Ferramentas destrutivas exigem `confirm: true`; gravações em caminho existente
 ### O bridge permanece desconectado no Aseprite
 1. Confirme que a extensão está instalada e que o diálogo exibiu `Connected`. Ela inicia o daemon local automaticamente ao abrir o Aseprite.
 2. Verifique se a porta coincide (`ASEPRITE_PORT`, padrão `32123`).
-3. Se você configurou `ASEPRITE_BRIDGE_TOKEN` no servidor MCP, confirme que a mesma variável foi definida no ambiente do Aseprite e que o Aseprite foi reiniciado.
-4. Tentativas com token divergente são rejeitadas com o código `1008 (Invalid bridge authentication)`.
+3. Leia o estado na janela da extensão e em `aseprite_status`. Eles dizem quando a outra parte é de outra versão, usa outro token ou quando outro programa ocupou a porta.
+4. Se você definiu `ASEPRITE_BRIDGE_TOKEN`, confirme que o valor é o mesmo para o Aseprite e para o cliente MCP, ou remova a variável dos dois e reinicie-os.
 
 ### Erro de acesso negado em operações de arquivo
-- Se receber `Access denied: path is outside allowed roots`, adicione o diretório do arquivo à variável `ASEPRITE_ALLOWED_PATHS`.
+- Se receber `Access denied: path is outside allowed roots`, `No folder is allowed yet` ou `PATH_NOT_ALLOWED`, adicione o diretório do arquivo à variável `ASEPRITE_ALLOWED_PATHS`.
 - Certifique-se de que os caminhos em `ASEPRITE_ALLOWED_PATHS` sejam absolutos e usem `;` como separador no Windows.
 - Para usar caminhos relativos, defina `ASEPRITE_PROJECT_ROOT` dentro de uma das raízes autorizadas.
 

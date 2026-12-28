@@ -1,8 +1,9 @@
 import fs from "node:fs";
 import path from "node:path";
 import { z } from "zod";
-import { getAllowedRoots, isPathWithinRoots, resolveProjectRoot, validateDirectoryPath, validateExportPngPath } from "../../security/fileAccess.js";
+import { getAllowedRoots, isPathWithinRoots, resolveProjectPath, resolveProjectRoot, validateDirectoryPath, validateExportPngPath } from "../../security/fileAccess.js";
 import { bridgeToolError } from "./common.js";
+import { exportFromEditor } from "../editorFiles.js";
 const MAX_BATCH_FILES = 256;
 async function findSpriteFiles(directory) {
     const result = [];
@@ -28,6 +29,15 @@ function safeRelativeStem(inputDirectory, sourcePath) {
         throw new Error(`Invalid batch source path: ${sourcePath}`);
     return noExtension;
 }
+/** The name of an open document can go through a link, or point to a file that is gone. */
+function realPathOf(file) {
+    try {
+        return fs.realpathSync(file);
+    }
+    catch {
+        return path.resolve(file);
+    }
+}
 export function registerBatchExportTools(server, dispatcher) {
     server.tool("batch_export_sprites", "Exports every .ase/.aseprite under an approved directory as PNG frames or spritesheets at one or more integer scales. Existing files are never overwritten unless explicitly requested, and the original saved document is restored.", {
         inputDirectory: z.string().min(1),
@@ -48,6 +58,9 @@ export function registerBatchExportTools(server, dispatcher) {
             const originalPath = originalStatus.filename?.trim();
             if (originalStatus.hasActiveSprite && !originalPath) {
                 throw new Error("Batch export refuses to replace an unsaved active document. Save it first, then retry.");
+            }
+            if (originalPath && !isPathWithinRoots(realPathOf(originalPath), roots)) {
+                throw new Error("The active document is outside the allowed folders, so it could not be opened again after the batch. Close it or allow its folder, then retry.");
             }
             const sources = await findSpriteFiles(inputDirectory);
             if (!sources.length)
@@ -76,22 +89,22 @@ export function registerBatchExportTools(server, dispatcher) {
                     const info = await dispatcher.send("get_sprite_info", {}, 10_000);
                     const frameNumbers = info.frames?.map((frame) => frame.frameNumber) ?? [1];
                     for (const item of planned.filter((candidate) => candidate.sourcePath === sourcePath)) {
-                        await fs.promises.mkdir(path.dirname(item.outputPath), { recursive: true });
+                        const folder = resolveProjectPath(path.dirname(item.outputPath), roots, projectRoot);
+                        await fs.promises.mkdir(folder, { recursive: true });
                         const validatedPath = validateExportPngPath(item.outputPath, args.overwrite, roots, true, projectRoot);
+                        const target = { path: validatedPath, overwrite: args.overwrite };
                         if (args.format === "png") {
-                            await dispatcher.send("export_png", { outputPath: validatedPath, frameNumber: frameNumbers[0], scale: item.scale, overwrite: args.overwrite }, 20_000);
+                            await exportFromEditor(dispatcher, [{ command: "export_png", params: { frameNumber: frameNumbers[0], scale: item.scale }, target, timeoutMs: 30_000 }]);
                         }
                         else {
                             const inspection = await dispatcher.send("inspect_animation", {}, 10_000);
-                            await dispatcher.send("export_sprite_sheet", {
-                                outputPath: validatedPath,
-                                frameNumbers: inspection.frames.map((frame) => frame.frameNumber),
-                                layout: "grid",
-                                columns: Math.min(args.columns ?? inspection.frames.length, inspection.frames.length),
-                                spacing: args.spacing,
-                                scale: item.scale,
-                                overwrite: args.overwrite,
-                            }, 30_000);
+                            await exportFromEditor(dispatcher, [{ command: "export_sprite_sheet", target, timeoutMs: 60_000, params: {
+                                        frameNumbers: inspection.frames.map((frame) => frame.frameNumber),
+                                        layout: "grid",
+                                        columns: Math.min(args.columns ?? inspection.frames.length, inspection.frames.length),
+                                        spacing: args.spacing,
+                                        scale: item.scale,
+                                    } }]);
                         }
                         completed.push({ sourcePath, outputPath: validatedPath, scale: item.scale, frames: frameNumbers.length });
                     }

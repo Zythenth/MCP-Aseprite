@@ -44,6 +44,16 @@ export const SCENARIOS: Scenario[] = [
     ],
   },
   {
+    name: "painting around the edges of a cel",
+    steps: [
+      canvas(), s("create_layer", { name: "Ship" }), s("set_pixel", { layerName: "Ship", x: 9, y: 9, color: RED }), s("get_cel", { layerName: "Ship" }),
+      s("set_pixels", { layerName: "Ship", pixels: [{ x: 5, y: 2, color: RED }, { x: 3, y: 4, color: GREEN }, { x: 3, y: 4, color: BLUE }] }), s("get_cel", { layerName: "Ship" }),
+      s("set_cel_position", { layerName: "Ship", x: -2, y: 6 }), s("set_pixel", { layerName: "Ship", x: 7, y: 0, color: "#11223380" }), s("get_cel", { layerName: "Ship" }), grid({ layerName: "Ship" }),
+      s("set_pixel", { layerName: "Ship", x: 7, y: 0, color: "#11223380" }), s("erase_pixels", { layerName: "Ship", points: [{ x: 2, y: 2 }, { x: 7, y: 0 }] }), s("get_cel", { layerName: "Ship" }),
+      s("undo"), s("undo"), s("get_cel", { layerName: "Ship" }), s("set_cel_position", { layerName: "Ship", x: 3, y: 2 }), grid({ layerName: "Ship" }),
+    ],
+  },
+  {
     name: "shapes and fills",
     steps: [
       canvas(16, 16), s("draw_line", { x1: 1, y1: 2, x2: 12, y2: 7, color: RED }), grid(),
@@ -53,6 +63,18 @@ export const SCENARIOS: Scenario[] = [
       s("flood_fill", { x: 15, y: 15, color: "#112233FF" }), s("flood_fill", { x: 15, y: 15, color: "#112233FF" }),
       s("flood_fill", { x: 0, y: 0, color: RED, contiguous: false }), s("replace_color", { fromColor: GREEN, toColor: BLUE }),
       s("replace_color", { fromColor: "#ABCDEF", toColor: BLUE }), grid(), s("flood_fill", { x: 40, y: 0, color: RED }),
+    ],
+  },
+  {
+    name: "shapes that leave the canvas",
+    steps: [
+      canvas(16, 16), s("draw_line", { x1: -5, y1: 3, x2: 40, y2: 20, color: RED }), s("draw_line", { x1: 18, y1: 900000, x2: 3, y2: -900000, color: GREEN, thickness: 3 }),
+      s("draw_line", { x1: 12, y1: 1, x2: 2, y2: 14, color: BLUE }), s("draw_line", { x1: 7, y1: 7, x2: 7, y2: 7, color: "#112233" }), s("draw_line", { x1: 20, y1: 20, x2: 30, y2: 30, color: RED }), grid(),
+      s("draw_rectangle", { x: -3, y: 2, width: 1000, height: 5, color: RED }), s("draw_rectangle", { x: 14, y: 14, width: 999999, height: 999999, color: BLUE, filled: true }), grid(),
+      s("draw_ellipse", { x: -400, y: -6, width: 420, height: 30, color: GREEN }), s("draw_ellipse", { x: -20, y: -20, width: 30, height: 30, color: BLUE, filled: true }), grid(),
+      s("draw_line", { x1: 0, y1: 0, x2: 5000000, y2: 0, color: RED }), s("draw_rectangle", { x: 0, y: 0, width: 2000000, height: 1, color: RED }), s("aseprite_status", {}, ["filename"]),
+      canvas(400, 400), s("draw_rectangle", { x: 0, y: 0, width: 400, height: 400, color: RED, filled: true }), s("draw_rectangle", { x: 0, y: 0, width: 400, height: 400, color: RED }),
+      s("draw_ellipse", { x: 3, y: 1, width: 397, height: 301, color: GREEN }), grid(),
     ],
   },
   {
@@ -95,6 +117,13 @@ export const SCENARIOS: Scenario[] = [
     ],
   },
   {
+    name: "a sprite always keeps an image layer",
+    steps: [
+      canvas(), s("delete_layer", { name: "missing" }), s("delete_layer", { name: "Layer 1" }), s("create_group", { name: "All" }), s("delete_layer", { name: "Layer 1" }),
+      s("move_layer_to_group", { name: "Layer 1", parentGroup: "All" }), s("delete_layer", { name: "All" }), s("create_layer", { name: "Free" }), s("delete_layer", { name: "All" }), s("list_layers"),
+    ],
+  },
+  {
     name: "merging layers",
     steps: [
       canvas(), s("set_pixel", { x: 0, y: 0, color: RED }), s("create_layer", { name: "Top" }), s("set_pixel", { layerName: "Top", x: 1, y: 1, color: GREEN }),
@@ -133,7 +162,8 @@ export const SCENARIOS: Scenario[] = [
       canvas(16, 16), s("create_tileset", { name: "Ground", tileWidth: 8, tileHeight: 8, tileCount: 3 }), s("list_tilesets"),
       s("set_tile_pixels", { tilesetIndex: 0, tileIndex: 1, pixels: [{ x: 1, y: 1, color: RED }] }), s("get_tile", { tilesetIndex: 0, tileIndex: 1 }),
       s("create_tilemap_layer", { name: "Map", tilesetIndex: 0 }), s("set_tiles", { layerName: "Map", tiles: [{ x: 0, y: 0, tileIndex: 1 }, { x: 1, y: 1, tileIndex: 2, xFlip: true }] }),
-      s("get_tilemap", { layerName: "Map" }), s("set_tiles", { layerName: "Map", tiles: [{ x: 0, y: 0, tileIndex: 1 }] }), s("list_layer_tree"),
+      s("get_tilemap", { layerName: "Map" }), s("set_tiles", { layerName: "Map", tiles: [{ x: 0, y: 0, tileIndex: 1 }] }), s("list_layer_tree"), grid({ layerName: "Map" }), s("get_canvas", { layerName: "Map" }), s("set_pixel", { layerName: "Map", x: 0, y: 0, color: RED }),
+      s("copy_cel", { sourceLayerName: "Map", sourceFrame: 1, targetLayerName: "Layer 1", targetFrame: 1, replaceExisting: true }), s("merge_down_layer", { layerName: "Map", confirm: true }),
       s("delete_tileset", { tilesetIndex: 0, confirm: true }), s("set_tile_pixels", { tilesetIndex: 0, tileIndex: 0, pixels: [{ x: 0, y: 0, color: RED }] }),
       s("create_tileset", { name: "Spare", tileWidth: 4, tileHeight: 4 }), s("delete_tileset", { tilesetIndex: 1, confirm: true }), s("list_tilesets"),
     ],
@@ -160,26 +190,48 @@ export const SCENARIOS: Scenario[] = [
       ] }),
       s("batch_animation_edits", { operations: [{ op: "erase_pixels", frameNumber: 1, points: [{ x: 1, y: 1 }] }] }),
       s("batch_animation_edits", { operations: [{ op: "erase_pixels", frameNumber: 1, points: [{ x: 1, y: 1 }] }] }), grid({ frameNumber: 1 }), grid({ frameNumber: 2 }), s("list_frames"),
-      s("set_pixel", { frameNumber: 1, x: 1, y: 1, color: RED }), s("batch_animation_edits", { operations: [{ op: "set_cel_position", frameNumber: 1, x: 2, y: 2 }, { op: "set_cel_opacity", frameNumber: 2, opacity: 90 }] }),
-      s("get_cel", { frameNumber: 1 }), s("get_cel", { frameNumber: 2 }),
+      s("batch_animation_edits", { operations: [
+        { op: "set_cel_position", frameNumber: 1, x: -3, y: 2 }, { op: "set_cel_opacity", frameNumber: 2, opacity: 90 }, { op: "set_pixels", frameNumber: 2, pixels: [{ x: 6, y: 0, color: RED }] },
+      ] }), s("get_cel", { frameNumber: 1 }), s("get_cel", { frameNumber: 2 }),
+      s("batch_animation_edits", { operations: [{ op: "set_pixels", frameNumber: 1, pixels: [{ x: 0, y: 0, color: RED }] }, { op: "run_lua", code: "1" }] }),
+      s("batch_animation_edits", { operations: [{ op: "set_pixels", frameNumber: 1, pixels: [{ x: 0, y: 0, color: RED }] }, { op: "set_pixels", frameNumber: 2, pixels: [{ x: 99, y: 0, color: RED }] }] }),
+      s("aseprite_status", {}, ["filename"]), s("undo"), s("get_cel", { frameNumber: 1 }), s("get_cel", { frameNumber: 2 }), s("list_frames"),
     ],
   },
   {
     name: "canvas size and color modes",
     steps: [
-      canvas(4, 4), s("set_pixel", { x: 0, y: 0, color: RED }), s("resize_canvas", { width: 6, height: 6, anchor: "center" }), grid(),
+      canvas(4, 4), s("set_pixel", { x: 0, y: 0, color: RED }), s("resize_canvas", { width: 6, height: 6, anchor: "center" }), grid(), s("get_cel"),
+      s("set_pixel", { x: 5, y: 5, color: GREEN }), s("get_cel"), s("resize_canvas", { width: 3, height: 3, anchor: "bottom_right" }), s("get_cel"), grid(), s("undo"), s("get_cel"),
       canvas(4, 4, "grayscale"), s("set_pixel", { x: 0, y: 0, color: "#808080FF" }), grid({ format: "hex" }), s("get_sprite_info"),
+    ],
+  },
+  {
+    name: "colors in indexed and grayscale sprites",
+    steps: [
+      canvas(4, 4, "indexed"), s("get_palette"), s("set_pixels", { pixels: [{ x: 0, y: 0, color: "#000000FF" }, { x: 1, y: 0, color: "#FBF236" }, { x: 2, y: 0, color: RED }, { x: 3, y: 0, color: RED }] }),
+      grid({ format: "hex" }), grid({ format: "indexed" }), s("draw_line", { x1: 0, y1: 1, x2: 3, y2: 1, color: "#0F0" }), s("flood_fill", { x: 0, y: 3, color: "#30608280" }), s("flood_fill", { x: 0, y: 3, color: "#306082" }),
+      s("set_palette_color", { index: 5, color: RED }), s("set_pixel", { x: 0, y: 2, color: RED }), s("replace_color", { fromColor: "#306082", toColor: "#0000" }), s("set_pixel", { x: 0, y: 0, color: "#12345600" }), grid({ format: "hex" }),
+      s("batch_animation_edits", { operations: [{ op: "set_pixels", pixels: [{ x: 1, y: 1, color: BLUE }] }] }), s("set_palette_color", { index: 60, color: RED }),
+      canvas(4, 4, "grayscale"), s("set_pixels", { pixels: [{ x: 0, y: 0, color: RED }, { x: 1, y: 0, color: "#33669980" }, { x: 2, y: 0, color: "#808080" }] }), grid({ format: "hex" }), s("undo"),
+      canvas(4, 4), s("set_pixels", { pixels: [{ x: 0, y: 0, color: "#F00" }, { x: 1, y: 0, color: "#0F08" }, { x: 2, y: 0, color: "#00F" }] }), grid({ format: "hex" }),
+      s("set_pixels", { pixels: [{ x: 0, y: 1, color: RED }, { x: 1, y: 1, color: "red" }] }), s("set_pixels", { pixels: [{ x: 0, y: 1, color: "" }] }), s("set_pixels", { pixels: [{ x: 0, y: 1, color: "#GG0000" }] }), s("set_pixels", { pixels: [{ x: 0, y: 1, color: "FF0000" }] }),
+      grid({ format: "hex" }),
     ],
   },
   {
     name: "files",
     steps: [
-      canvas(4, 4), s("set_pixel", { x: 0, y: 0, color: RED }), s("save_sprite_as", { filePath: "@DIR@/art.aseprite" }), s("save_sprite_as", { filePath: "@DIR@/art.aseprite" }),
-      s("save_sprite", { expectedFilePath: "@DIR@/art.aseprite" }), s("save_sprite", { expectedFilePath: "@DIR@/other.aseprite" }),
+      canvas(4, 4), s("set_pixel", { x: 0, y: 0, color: RED }), s("save_sprite_copy", { filePath: "@DIR@/copy.aseprite" }), s("save_sprite_copy", { filePath: "@DIR@/copy.aseprite" }),
+      s("mark_sprite_saved", { filePath: "@DIR@/copy.aseprite", spriteId: "@SPRITE@", expectedRevision: 2 }), s("aseprite_status"),
+      s("save_sprite_copy", { filePath: "@DIR@/again.aseprite", expectedFilePath: "@DIR@/copy.aseprite" }), s("save_sprite_copy", { filePath: "@DIR@/other.aseprite", expectedFilePath: "@DIR@/other.aseprite" }),
+      s("set_pixel", { x: 1, y: 0, color: RED }), s("mark_sprite_saved", { filePath: "@DIR@/again.aseprite", spriteId: "@SPRITE@", expectedRevision: 2 }), s("mark_sprite_saved", { filePath: "@DIR@/again.aseprite", spriteId: -1, expectedRevision: 2 }),
+      s("mark_sprite_saved", { filePath: "@DIR@/copy.aseprite", spriteId: "@SPRITE@", expectedRevision: 3 }),
+      s("save_sprite_copy", { filePath: "@DIR@/flat.png" }), s("create_tag", { name: "one", fromFrame: 1, toFrame: 1 }), s("save_sprite_copy", { filePath: "@DIR@/tagged.png" }), s("delete_tag", { name: "one", confirm: true }),
       s("export_png", { outputPath: "@DIR@/art.png", scale: 2 }), s("export_png", { outputPath: "@DIR@/art.png" }), s("load_reference_image", { filePath: "@DIR@/art.png" }, ["width", "height", "pngBase64"]),
       s("create_frame", {}), s("export_sprite_sheet", { outputPath: "@DIR@/sheet.png", fromFrame: 1, toFrame: 2 }),
       s("export_sprite_sheet", { outputPath: "@DIR@/grid.png", frameNumbers: [1, 2, 1], layout: "grid", columns: 2, spacing: 1 }),
-      s("render_animation_gif", { frameNumbers: [1, 2], scale: 2 }, ["gifBase64", "sizeBytes", "outputPath"]), s("open_sprite", { filePath: "@DIR@/art.aseprite" }), s("aseprite_status"),
+      s("render_animation_gif", { frameNumbers: [1, 2], scale: 2 }, ["gifBase64", "sizeBytes", "outputPath"]), s("open_sprite", { filePath: "@DIR@/again.aseprite" }, ["filename"]), s("aseprite_status", {}, ["filename"]),
     ],
   },
 ];

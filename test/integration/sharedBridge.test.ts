@@ -146,7 +146,7 @@ describe("shared Aseprite bridge", () => {
     });
 
     try {
-      await expect(unauthorized.connect()).rejects.toThrow(/Invalid bridge authentication/);
+      await expect(unauthorized.connect()).rejects.toThrow(/does not know the access token, so nothing was sent to it/);
       await authorized.connect();
       expect(authorized.isConnected()).toBe(true);
     } finally {

@@ -1,7 +1,7 @@
 import { PNG } from "pngjs";
 import type { Step } from "./scenarios.js";
 
-const VOLATILE = new Set(["sessionId", "uuid", "healthCheckCount", "bridgeTarget", "remoteMode", "stackIndexId"]);
+const VOLATILE = new Set(["sessionId", "spriteId", "uuid", "healthCheckCount", "bridgeTarget", "remoteMode", "stackIndexId"]);
 
 /** Turns image payloads into pixels, so that two encodings of the same picture compare equal. */
 function decodeImage(value: string): string {
@@ -25,6 +25,7 @@ export function normalize(value: unknown, step: Step, directory: string): unknow
   return visit(value, 0);
 }
 
-export function withDirectory(params: Record<string, unknown> | undefined, directory: string): Record<string, unknown> {
-  return JSON.parse(JSON.stringify(params ?? {}).split("@DIR@").join(directory));
+/** Fills the folder and the open sprite of each editor into the parameters of a step. */
+export function withDirectory(params: Record<string, unknown> | undefined, directory: string, spriteId = 0): Record<string, unknown> {
+  return JSON.parse(JSON.stringify(params ?? {}).split("@DIR@").join(directory).replace('"@SPRITE@"', String(spriteId)));
 }

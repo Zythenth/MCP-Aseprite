@@ -1,11 +1,12 @@
 import { z } from "zod";
 import { bridgeToolError, bridgeToolResult, confirmationError } from "./common.js";
+import { hexColor } from "../parameters.js";
 const boundsSchema = z.object({
     x: z.number().int(), y: z.number().int(),
     width: z.number().int().min(1).max(4096), height: z.number().int().min(1).max(4096),
 });
 const pointSchema = z.object({ x: z.number().int(), y: z.number().int() });
-const colorSchema = z.string().regex(/^#[0-9a-f]{6}([0-9a-f]{2})?$/i);
+const colorSchema = hexColor();
 export function registerSliceTools(server, dispatcher, state) {
     server.tool("list_slices", "Lists slices with canvas bounds, local nine-patch center, local pivot, color, and data.", {}, async () => {
         try {

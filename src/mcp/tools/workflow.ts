@@ -13,6 +13,7 @@ import {
   type FindingInput,
 } from "../animationWorkflowState.js";
 import { bridgeToolError, confirmationError } from "./common.js";
+import { hexColor } from "../parameters.js";
 
 const boundsSchema = z
   .object({
@@ -212,7 +213,7 @@ export function registerWorkflowTools(
         })
         .strict(),
       transparency: transparencySummarySchema.describe("Structured transparency summary from load_reference_image"),
-      observedPalette: z.array(z.string().regex(/^#([0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/)).min(1).max(256),
+      observedPalette: z.array(hexColor()).min(1).max(256),
       silhouette: z.string().min(1).max(2048).describe("Silhouette readability and key shapes"),
       proportions: z.string().min(1).max(2048).describe("Character proportions and head-to-body scale"),
       anatomy: z.string().min(1).max(2048).describe("Anatomy, limb connections, musculature"),
@@ -226,7 +227,7 @@ export function registerWorkflowTools(
       outline: z.string().min(1).max(1024).describe("Outline thickness, selective color outline, AA behavior"),
       deformableRegions: z.string().min(1).max(2048).describe("Regions allowed to stretch or squash"),
       stableRegions: z.string().min(1).max(2048).describe("Regions that must preserve strict rigidity and volume"),
-      allowedColors: z.array(z.string().regex(/^#([0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/)).min(1).max(256),
+      allowedColors: z.array(hexColor()).min(1).max(256),
       newColorsJustification: z.string().max(2048).optional(),
     },
     async (args) => {

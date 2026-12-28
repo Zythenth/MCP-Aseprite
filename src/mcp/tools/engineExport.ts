@@ -1,12 +1,12 @@
-import fs from "node:fs";
 import path from "node:path";
 import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CommandDispatcher } from "../../bridge/dispatcher.js";
 import type { BridgeState } from "../../bridge/state.js";
-import { getAllowedRoots, resolveProjectRoot, validateDirectoryPath, validateExportPngPath } from "../../security/fileAccess.js";
+import { getAllowedRoots, resolveProjectRoot, validateDirectoryPath, validateExportPngPath, validateSaveAsPath } from "../../security/fileAccess.js";
 import { resolveAnimationPlayback, type AnimationInspection } from "../animationSelection.js";
 import { bridgeToolError } from "./common.js";
+import { exportFromEditor } from "../editorFiles.js";
 
 type EventMarker = { frameNumber: number; name: string; payload?: string };
 type Slice = { name: string; bounds: { x: number; y: number; width: number; height: number }; pivot?: { x: number; y: number } | null };
@@ -89,20 +89,8 @@ export function registerEngineExportTools(server: McpServer, dispatcher: Command
           : null;
         const columns = Math.min(args.columns ?? inspection.frames.length, inspection.frames.length);
         const pngPath = validateExportPngPath(path.join(outputDirectory, `${baseName}_spritesheet.png`), args.overwrite, roots, true, projectRoot);
-        const godotPath = path.join(outputDirectory, `${baseName}.tres`);
-        const metadataPath = path.join(outputDirectory, `${baseName}.engine.json`);
-        for (const target of [godotPath, metadataPath]) {
-          if (!args.overwrite && fs.existsSync(target)) throw new Error(`Refusing to overwrite existing file: ${target}`);
-        }
-        const exported = await dispatcher.send<any>("export_sprite_sheet", {
-          outputPath: pngPath,
-          frameNumbers: inspection.frames.map((frame) => frame.frameNumber),
-          layout: "grid",
-          columns,
-          spacing: args.spacing,
-          scale: args.scale,
-          overwrite: args.overwrite,
-        }, 30_000);
+        const godotPath = validateSaveAsPath(path.join(outputDirectory, `${baseName}.tres`), args.overwrite, [".tres"], roots, true, projectRoot);
+        const metadataPath = validateSaveAsPath(path.join(outputDirectory, `${baseName}.engine.json`), args.overwrite, [".json"], roots, true, projectRoot);
         const metadata = {
           formatVersion: 1,
           source: { width: inspection.width, height: inspection.height, revision: inspection.revision ?? state.getRevision() },
@@ -122,8 +110,16 @@ export function registerEngineExportTools(server: McpServer, dispatcher: Command
             fallbackSpritesheet: { path: pngPath, columns, frameWidth: inspection.width * args.scale, frameHeight: inspection.height * args.scale },
           },
         };
-        await fs.promises.writeFile(godotPath, godotSpriteFrames(inspection, metadata.godot.texturePath, columns, args.spacing, pivot), "utf8");
-        await fs.promises.writeFile(metadataPath, JSON.stringify(metadata, null, 2), "utf8");
+        const [exported] = await exportFromEditor(dispatcher, [{ command: "export_sprite_sheet", target: { path: pngPath, overwrite: args.overwrite }, timeoutMs: 60_000, params: {
+          frameNumbers: inspection.frames.map((frame) => frame.frameNumber),
+          layout: "grid",
+          columns,
+          spacing: args.spacing,
+          scale: args.scale,
+        } }], [
+          { target: { path: godotPath, overwrite: args.overwrite }, text: godotSpriteFrames(inspection, metadata.godot.texturePath, columns, args.spacing, pivot) },
+          { target: { path: metadataPath, overwrite: args.overwrite }, text: JSON.stringify(metadata, null, 2) },
+        ]);
         return { content: [{ type: "text", text: JSON.stringify({ success: true, pngPath, godotPath, metadataPath, frames: inspection.frames.length, tags: inspection.tags.map((tag) => tag.name), pivot, events: args.events, bridgeResult: exported }, null, 2) }] };
       } catch (error) {
         return bridgeToolError(error);
