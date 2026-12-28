@@ -13,9 +13,9 @@ export interface Observation {
 }
 
 function observeStill(entry: StillCase): Observation[] {
-  return lintPixelArt(entry.image, 10_000).findings
-    .map(({ rule, severity, x, y }) => ({
-      rule, severity, region: x === undefined || y === undefined ? undefined : { x, y, width: 1, height: 1 },
+  return lintPixelArt(entry.image, 10_000, { palette: entry.palette, asTile: entry.asTile }).findings
+    .map(({ rule, severity, region, x, y }) => ({
+      rule, severity, region: region ?? (x === undefined || y === undefined ? undefined : { x, y, width: 1, height: 1 }),
     }));
 }
 
