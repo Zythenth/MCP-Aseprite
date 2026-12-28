@@ -129,6 +129,11 @@ export interface TemporalAnalysisResult {
         }>;
     };
     findings: TemporalAnalysisFinding[];
+    /** Every rule that warned, with all of its frames, also of the findings that did not fit in the list. */
+    warnings: Array<{
+        rule: string;
+        frames: number[];
+    }>;
     metrics: {
         canvas: {
             width: number;

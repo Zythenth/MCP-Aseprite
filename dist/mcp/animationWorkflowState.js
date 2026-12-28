@@ -4,6 +4,7 @@
  * each of them rests on, which is only good for the revision it was taken from.
  */
 import { randomUUID } from "node:crypto";
+import { pointText, warningsForPeople } from "../approval/labels.js";
 import { parseHexColor, rgbaToHex } from "../image/pixelArt.js";
 export const ANIMATION_WORKFLOW_22_CATEGORIES = [
     "silhouette",
@@ -29,6 +30,8 @@ export const ANIMATION_WORKFLOW_22_CATEGORIES = [
     "pillow_shading",
     "first_last_frame_consistency",
 ];
+/** The points that are not among the others. The same words said by an agent are another point. */
+export const withoutPoints = (points, others) => points.filter(({ from, text }) => !others.some((other) => other.from === from && other.text === text));
 export function matchesTargetSelection(targetSelection, playback) {
     if (targetSelection.tagName) {
         if (playback.tagName !== targetSelection.tagName) {
@@ -118,6 +121,9 @@ export class AnimationWorkflowState {
         if (!maps.every((map) => map instanceof Map) || (data.activeWorkflow !== null && !data.activeWorkflow?.workflowId))
             throw new Error("the animation workflow is damaged");
         this.activeWorkflow = data.activeWorkflow;
+        // Kept by a version that had no such list.
+        if (this.activeWorkflow)
+            this.activeWorkflow.doubts ??= new Map();
         this.registeredPreviews = data.registeredPreviews;
         this.loadedReferences = data.loadedReferences;
         this.registeredTemporalAnalyses = data.registeredTemporalAnalyses;
@@ -132,6 +138,12 @@ export class AnimationWorkflowState {
         this.activeWorkflow.keyPoseReview = undefined;
         this.activeWorkflow.selfReview = undefined;
         this.activeWorkflow.qaSubmissions = [];
+        // What was open stays open, counted from the revisions of now.
+        for (const doubt of this.activeWorkflow.doubts.values())
+            doubt.revision = this.currentRevision;
+        for (const finding of this.activeWorkflow.findings.values())
+            if (finding.status !== "resolved")
+                finding.reportedRevision = this.currentRevision;
     }
     clearWorkflow(_reason) {
         this.activeWorkflow = null;
@@ -238,6 +250,7 @@ export class AnimationWorkflowState {
             initialFramesCount: params.framesCount,
             keyPoses: new Map(),
             qaSubmissions: [],
+            doubts: new Map(),
             findings: new Map(),
         };
         return this.activeWorkflow;
@@ -467,24 +480,19 @@ export class AnimationWorkflowState {
         if (params.findings && params.findings.length > 0) {
             this.validateAndAddFindingsBatch(params.findings);
         }
-        // Must cover explicitly all 22 categories
-        const missingCategories = [];
-        for (const cat of ANIMATION_WORKFLOW_22_CATEGORIES) {
-            if (!params.categories[cat]) {
-                missingCategories.push(cat);
-            }
-        }
-        if (missingCategories.length > 0) {
-            throw new Error(`Self-review must cover all 22 categories. Missing: ${missingCategories.join(", ")}`);
-        }
+        const known = ANIMATION_WORKFLOW_22_CATEGORIES;
+        const unknown = Object.keys(params.categories).filter((name) => !known.includes(name));
+        if (unknown.length > 0)
+            throw new Error(`Unknown self-review categories: ${unknown.join(", ")}. Known: ${known.join(", ")}`);
         const typedCategories = {};
         for (const cat of ANIMATION_WORKFLOW_22_CATEGORIES) {
             const item = params.categories[cat];
-            typedCategories[cat] = {
-                category: cat,
-                status: item.status,
-                notes: item.notes,
-            };
+            if (item)
+                typedCategories[cat] = {
+                    category: cat,
+                    status: item.status,
+                    notes: item.notes,
+                };
         }
         const record = {
             revision: this.currentRevision,
@@ -496,6 +504,8 @@ export class AnimationWorkflowState {
             reviewerId: params.reviewerId,
         };
         this.activeWorkflow.selfReview = record;
+        for (const { category, status, notes } of Object.values(typedCategories))
+            this.weighOpinion(category, status === "attention_needed" ? `${category}: ${notes}` : null);
         return record;
     }
     validateAndAddFindingsBatch(findings) {
@@ -526,6 +536,7 @@ export class AnimationWorkflowState {
             const finding = {
                 ...f,
                 status: "open",
+                reportedRevision: this.currentRevision,
                 createdAt: now,
                 updatedAt: now,
             };
@@ -548,6 +559,7 @@ export class AnimationWorkflowState {
         const finding = {
             ...findingInput,
             status: "open",
+            reportedRevision: this.currentRevision,
             createdAt: now,
             updatedAt: now,
         };
@@ -571,6 +583,7 @@ export class AnimationWorkflowState {
         finding.status = resolution.status;
         if (resolution.status === "resolved") {
             finding.resolutionReason = resolution.reason.trim();
+            finding.resolvedRevision = this.currentRevision;
         }
         else {
             finding.acceptedReason = resolution.reason.trim();
@@ -632,218 +645,109 @@ export class AnimationWorkflowState {
             submittedAt: new Date().toISOString(),
         };
         this.activeWorkflow.qaSubmissions.push(record);
+        this.weighOpinion("qa", params.result === "aprovado" ? null : `QA ${params.result.replaceAll("_", " ")}: ${params.feedback}`);
         return record;
     }
-    validateCompletion() {
+    /** The analysis of the whole selection at this revision, when there is one. */
+    currentAnalysis() {
         const wf = this.activeWorkflow;
-        const currentRev = this.currentRevision;
-        const hasCurrentPreview = [...this.registeredPreviews.values()].some((p) => p.revision === currentRev && (wf ? matchesTargetSelection(wf.targetSelection, p.playback).matches : false));
-        const kpPrev = wf?.keyPoseReview ? this.getRegisteredPreview(wf.keyPoseReview.previewId) : undefined;
-        const kpCoverage = Boolean(wf && kpPrev && matchesTargetSelection(wf.targetSelection, kpPrev.playback).matches);
-        const srPrev = wf?.selfReview ? this.getRegisteredPreview(wf.selfReview.previewId) : undefined;
-        const srCoverage = Boolean(wf && srPrev && matchesTargetSelection(wf.targetSelection, srPrev.playback).matches);
+        return wf ? [...this.registeredTemporalAnalyses.values()].reverse().find((analysis) => analysis.revision === this.currentRevision && matchesTargetSelection(wf.targetSelection, analysis.playback).matches) ?? null : null;
+    }
+    /** What still has to be fixed in the art or accepted by a person. An agent cannot take a point away by saying that it is fine. */
+    openPoints() {
+        const wf = this.activeWorkflow;
+        if (!wf)
+            return [];
+        const points = warningsForPeople(this.currentAnalysis()?.warnings ?? []).map((text) => ({ from: "program", text: pointText(text) }));
+        const say = (text) => { points.push({ from: "agent", text: pointText(text) }); };
+        for (const finding of wf.findings.values()) {
+            if (finding.severity !== "critical" && finding.severity !== "high")
+                continue;
+            if (finding.status !== "resolved")
+                say(finding.description);
+            else if (finding.resolvedRevision === finding.reportedRevision)
+                say(`dado como resolvido sem mudar a arte: ${finding.description}`);
+        }
+        for (const { text } of wf.doubts.values())
+            say(text);
+        return [...new Map(points.map((point) => [`${point.from} ${point.text}`, point])).values()];
+    }
+    /** A doubt stays until the art changes and is reviewed again: taking it back on the same pixels fixes nothing. */
+    weighOpinion(subject, doubt) {
+        const { doubts } = this.activeWorkflow;
+        if (doubt !== null)
+            doubts.set(subject, { text: doubt, revision: this.currentRevision });
+        else if (doubts.has(subject) && doubts.get(subject).revision !== this.currentRevision)
+            doubts.delete(subject);
+    }
+    /** Whether what a person sees covers what this workflow is about. */
+    /** What the program accuses in these animations as they are now, besides what openPoints tells when the work is about them. */
+    warningPoints(animations) {
+        const known = [...this.registeredTemporalAnalyses.values()].reverse().filter(({ revision }) => revision === this.currentRevision);
+        const mine = this.isAbout(animations) ? this.currentAnalysis() : null;
+        const found = animations.flatMap(({ frameNumbers }) => known.find(({ playback }) => playback.frameNumbers.join() === frameNumbers.join()) ?? []);
+        return warningsForPeople(found.filter((analysis) => analysis !== mine).flatMap(({ warnings = [] }) => warnings)).map((text) => ({ from: "program", text: pointText(text) }));
+    }
+    isAbout(animations) {
+        const selection = this.activeWorkflow?.targetSelection;
+        return selection !== undefined && animations.some(({ name, frameNumbers }) => matchesTargetSelection(selection, { frameNumbers, tagName: name }).matches);
+    }
+    /**
+     * Every gate is measured on the sprite. `accepted` has the open points that a person saw in the approval window when
+     * they approved this very art. What agents think is told in `opinions` and opens or closes nothing by itself.
+     */
+    validateCompletion(accepted = []) {
+        const wf = this.activeWorkflow, revision = this.currentRevision;
+        const analysis = this.currentAnalysis();
+        const preview = this.currentPreview();
+        const frames = analysis ? new Set(analysis.playback.frameNumbers) : null;
+        const gate = (problem, fine) => ({ passed: problem === null, message: problem ?? fine });
+        const planned = wf?.plan?.keyPoses ?? [], marks = planned.map(({ id }) => wf.keyPoses.get(id)?.frameNumber);
+        const points = this.openPoints(), waiting = withoutPoints(points, accepted);
         const gates = {
-            workflowExists: {
-                passed: Boolean(wf),
-                message: wf ? `Workflow '${wf.name}' active.` : "No active animation workflow.",
-            },
-            referenceAnalyzed: {
-                passed: Boolean(wf?.referenceAnalysis),
-                message: wf?.referenceAnalysis
-                    ? `Reference analysis recorded (${wf.referenceAnalysis.referenceIdOuPath}).`
-                    : "Reference analysis not recorded.",
-            },
-            planRecorded: {
-                passed: Boolean(wf?.plan && wf.plan.keyPoses.length > 0),
-                message: wf?.plan && wf.plan.keyPoses.length > 0
-                    ? `Plan recorded with ${wf.plan.keyPoses.length} key poses.`
-                    : "Animation plan missing or has 0 key poses.",
-            },
-            keyPosesMapped: {
-                passed: Boolean(wf?.plan &&
-                    wf.plan.keyPoses.length > 0 &&
-                    wf.plan.keyPoses.every((p) => wf.keyPoses.has(p.id))),
-                message: wf?.plan && wf.plan.keyPoses.every((p) => wf.keyPoses.has(p.id))
-                    ? "All planned poses mapped to timeline frames."
-                    : "One or more planned key poses are not mapped.",
-            },
-            currentPreview: {
-                passed: hasCurrentPreview,
-                message: hasCurrentPreview
-                    ? "Preview rendered and registered at current revision matching targetSelection."
-                    : "No animation preview rendered for the current revision matching targetSelection.",
-            },
-            keyPosesReviewed: {
-                passed: Boolean(wf?.keyPoseReview &&
-                    wf.keyPoseReview.passed &&
-                    wf.keyPoseReview.revision === currentRev &&
-                    kpPrev?.revision === currentRev &&
-                    kpCoverage),
-                message: !wf?.keyPoseReview
-                    ? "Key pose review not recorded."
-                    : wf.keyPoseReview.revision !== currentRev
-                        ? `Key pose review is stale (reviewed at rev ${wf.keyPoseReview.revision}, current is rev ${currentRev}).`
-                        : !kpCoverage
-                            ? "Key pose review preview does not cover targetSelection."
-                            : "Key pose review verified for current revision.",
-            },
-            selfReviewCompleted: {
-                passed: Boolean(wf?.selfReview &&
-                    wf.selfReview.revision === currentRev &&
-                    srPrev?.revision === currentRev &&
-                    srCoverage),
-                message: !wf?.selfReview
-                    ? "Self-review across 22 categories not recorded."
-                    : wf.selfReview.revision !== currentRev
-                        ? `Self-review is stale (reviewed at rev ${wf.selfReview.revision}, current is rev ${currentRev}).`
-                        : !srCoverage
-                            ? "Self-review preview does not cover targetSelection."
-                            : "Self-review verified for current revision.",
-            },
-            qaApproved: {
-                passed: false,
-                message: "No QA submission found.",
-            },
-            noOpenCriticalFindings: {
-                passed: true,
-                message: "No open critical findings.",
-            },
-            noUnaddressedHighFindings: {
-                passed: true,
-                message: "All high findings resolved or accepted.",
-            },
-            revisionNotStale: {
-                passed: false,
-                message: "Reviews do not match current revision.",
-            },
+            workflowExists: gate(wf ? null : "No active animation workflow.", `Workflow '${wf?.name}' active.`),
+            planMatchesArt: gate(planned.length === 0 ? "Animation plan missing or has 0 key poses."
+                : !frames ? "The plan was not compared with the art yet: run analyze_animation_temporal on the selection."
+                    : wf.plan.frameCount !== frames.size ? `The plan has ${wf.plan.frameCount} frame(s), and the animation has ${frames.size}. Record the plan again or change the animation.` : null, `The plan and the animation have ${frames?.size} frame(s).`),
+            keyPosesMapped: gate(planned.length === 0 || marks.some((frame) => frame === undefined) ? "One or more planned key poses are not mapped."
+                : new Set(marks).size < marks.length ? "Two planned key poses are in the same frame."
+                    : frames && marks.some((frame) => !frames.has(frame)) ? "A planned key pose is in a frame outside the animation." : null, "Each planned pose has a frame of its own."),
+            previewCurrent: gate(preview ? null : "No animation preview rendered for the current revision matching targetSelection.", "Preview rendered at the current revision."),
+            motionAnalyzed: gate(analysis ? null : "The selection was not analyzed at the current revision: run analyze_animation_temporal.", `Analyzed at the current revision, with ${analysis?.warnings?.length ?? 0} warning(s).`),
+            pointsSettled: gate(waiting.length ? `${waiting.length} open point(s): ${waiting.map(({ text }) => text).join("; ")}. Change the art, or call request_human_approval so that the user sees and accepts them.` : null, points.length ? `A person accepted ${points.length} open point(s).` : "No open points."),
         };
-        const findings = wf ? [...wf.findings.values()] : [];
-        const openCritical = findings.filter((f) => f.severity === "critical" && f.status === "open");
-        const openHigh = findings.filter((f) => f.severity === "high" && f.status === "open");
-        const openMed = findings.filter((f) => f.severity === "medium" && f.status === "open");
-        const openLow = findings.filter((f) => f.severity === "low" && f.status === "open");
-        if (openCritical.length > 0) {
-            gates.noOpenCriticalFindings = {
-                passed: false,
-                message: `${openCritical.length} critical finding(s) remain open.`,
-            };
-        }
-        if (openHigh.length > 0) {
-            gates.noUnaddressedHighFindings = {
-                passed: false,
-                message: `${openHigh.length} high finding(s) remain open without resolution or acceptance.`,
-            };
-        }
-        const latestQa = wf?.qaSubmissions.length ? wf.qaSubmissions[wf.qaSubmissions.length - 1] : null;
-        if (latestQa) {
-            const qaPrev = this.getRegisteredPreview(latestQa.previewId);
-            const qaCoverage = Boolean(wf && qaPrev && matchesTargetSelection(wf.targetSelection, qaPrev.playback).matches);
-            const isApproved = latestQa.result === "aprovado" || latestQa.result === "aprovado_com_ressalvas";
-            const isCurrent = latestQa.revision === currentRev &&
-                qaPrev?.revision === currentRev &&
-                qaCoverage;
-            if (!isApproved) {
-                gates.qaApproved = {
-                    passed: false,
-                    message: `Latest QA result is rejected (${latestQa.result}).`,
-                };
-            }
-            else if (!isCurrent) {
-                gates.qaApproved = {
-                    passed: false,
-                    message: `QA is stale or does not cover targetSelection (submitted at rev ${latestQa.revision}, current is rev ${currentRev}).`,
-                };
-            }
-            else {
-                gates.qaApproved = {
-                    passed: true,
-                    message: `QA approved by ${latestQa.reviewerId} for current revision.`,
-                };
-            }
-        }
-        gates.revisionNotStale = {
-            passed: gates.currentPreview.passed &&
-                gates.keyPosesReviewed.passed &&
-                gates.selfReviewCompleted.passed &&
-                gates.qaApproved.passed,
-            message: gates.currentPreview.passed &&
-                gates.keyPosesReviewed.passed &&
-                gates.selfReviewCompleted.passed &&
-                gates.qaApproved.passed
-                ? "All reviews, QA, and preview are up-to-date with current revision."
-                : "One or more reviews/QA/preview submissions are stale or missing for the current revision.",
-        };
-        const isComplete = gates.workflowExists.passed &&
-            gates.referenceAnalyzed.passed &&
-            gates.planRecorded.passed &&
-            gates.keyPosesMapped.passed &&
-            gates.currentPreview.passed &&
-            gates.keyPosesReviewed.passed &&
-            gates.selfReviewCompleted.passed &&
-            gates.qaApproved.passed &&
-            gates.noOpenCriticalFindings.passed &&
-            gates.noUnaddressedHighFindings.passed &&
-            gates.revisionNotStale.passed;
+        const open = (severity) => wf ? [...wf.findings.values()].filter((finding) => finding.severity === severity && finding.status === "open").length : 0;
         return {
-            isComplete,
-            currentRevision: currentRev,
+            isComplete: Object.values(gates).every(({ passed }) => passed),
+            currentRevision: revision,
             gates,
-            unresolvedFindings: {
-                critical: openCritical.length,
-                high: openHigh.length,
-                medium: openMed.length,
-                low: openLow.length,
-            },
+            openPoints: waiting,
+            opinions: this.opinions(),
+            unresolvedFindings: { critical: open("critical"), high: open("high"), medium: open("medium"), low: open("low") },
         };
     }
-    getCompletionEvidence() {
-        const validation = this.validateCompletion();
-        if (!validation.isComplete || !this.activeWorkflow) {
-            return null;
-        }
+    currentPreview() {
         const wf = this.activeWorkflow;
-        const currentRev = this.currentRevision;
-        if (!wf.keyPoseReview || !wf.selfReview || wf.qaSubmissions.length === 0) {
-            return null;
-        }
-        const latestQa = wf.qaSubmissions[wf.qaSubmissions.length - 1];
-        const currentPreview = this.getRegisteredPreview(latestQa.previewId);
-        if (!currentPreview || currentPreview.revision !== currentRev) {
-            return null;
-        }
+        return wf ? [...this.registeredPreviews.values()].reverse().find((preview) => preview.revision === this.currentRevision && matchesTargetSelection(wf.targetSelection, preview.playback).matches) ?? null : null;
+    }
+    opinions() {
+        const review = this.activeWorkflow?.selfReview, qa = this.activeWorkflow?.qaSubmissions.at(-1);
         return {
-            workflowId: wf.workflowId,
-            workflowName: wf.name,
-            authorId: wf.authorId,
-            currentRevision: currentRev,
-            isComplete: true,
+            selfReview: review ? { reviewerId: review.reviewerId, revision: review.revision, reviewedAt: review.reviewedAt } : null,
+            qa: qa ? { reviewerId: qa.reviewerId, revision: qa.revision, result: qa.result, submittedAt: qa.submittedAt } : null,
+        };
+    }
+    getCompletionEvidence(accepted = [], humanApprovalId) {
+        const validation = this.validateCompletion(accepted), wf = this.activeWorkflow, preview = this.currentPreview(), analysis = this.currentAnalysis();
+        if (!validation.isComplete || !wf || !preview || !analysis)
+            return null;
+        return {
+            workflowId: wf.workflowId, workflowName: wf.name, authorId: wf.authorId, currentRevision: validation.currentRevision, isComplete: true,
             unresolvedCounts: validation.unresolvedFindings,
-            preview: {
-                previewId: currentPreview.previewId,
-                revision: currentPreview.revision,
-                temporalHash: currentPreview.temporalHash,
-            },
-            keyPoseReview: {
-                previewId: wf.keyPoseReview.previewId,
-                revision: wf.keyPoseReview.revision,
-                passed: wf.keyPoseReview.passed,
-                reviewedAt: wf.keyPoseReview.reviewedAt,
-            },
-            selfReview: {
-                previewId: wf.selfReview.previewId,
-                revision: wf.selfReview.revision,
-                reviewerId: wf.selfReview.reviewerId,
-                temporalHash: wf.selfReview.temporalHash,
-                reviewedAt: wf.selfReview.reviewedAt,
-            },
-            qa: {
-                reviewerId: latestQa.reviewerId,
-                authorId: latestQa.authorId,
-                previewId: latestQa.previewId,
-                revision: latestQa.revision,
-                result: latestQa.result,
-                submittedAt: latestQa.submittedAt,
-            },
+            preview: { previewId: preview.previewId, revision: preview.revision, temporalHash: preview.temporalHash },
+            analysis: { analysisId: analysis.analysisId, warnings: analysis.warnings?.length ?? 0 },
+            acceptedPoints: this.openPoints(), ...(humanApprovalId ? { humanApprovalId } : {}),
+            opinions: validation.opinions,
         };
     }
 }

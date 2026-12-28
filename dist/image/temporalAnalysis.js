@@ -413,7 +413,7 @@ export function analyzeAnimationTemporalPure(input) {
     let totalFindings = 0;
     let warningCount = 0;
     let infoCount = 0;
-    const flaggedRuleSet = new Set();
+    const flaggedRuleSet = new Set(), warned = new Map();
     const notEvaluated = new Map();
     const findings = [];
     function recordFinding(finding) {
@@ -421,6 +421,9 @@ export function analyzeAnimationTemporalPure(input) {
         flaggedRuleSet.add(finding.ruleId);
         if (finding.severity === "warning") {
             warningCount++;
+            const frames = warned.get(finding.ruleId) ?? new Set();
+            finding.affectedFrames.forEach((frame) => frames.add(frame));
+            warned.set(finding.ruleId, frames);
         }
         else if (finding.severity === "info") {
             infoCount++;
@@ -908,6 +911,7 @@ export function analyzeAnimationTemporalPure(input) {
             notEvaluatedRules,
         },
         findings,
+        warnings: [...warned].map(([rule, frames]) => ({ rule, frames: [...frames].sort((left, right) => left - right) })),
         metrics: {
             canvas: { width, height },
             pairwiseDifferences,

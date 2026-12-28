@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { agentText, plainText } from "../approval/approvalWindow.js";
+import { warningForPeople } from "../approval/labels.js";
 import { listNumbers } from "../image/numberRuns.js";
 import { resolveAnimationPlayback } from "../mcp/animationSelection.js";
 import { buildFrameSheet } from "./artHash.js";
@@ -10,21 +11,13 @@ const REASON_LABELS = {
     silhouette: "silhueta", proportion: "proporção", palette: "paleta", outline: "contorno", weight: "peso", facing: "direção",
     detail: "detalhe", motion: "movimento", other: "outro",
 };
-/** What the person reads. A rule without a name here appears with its own. */
-const RULE_LABELS = {
-    broken_outline: "contorno com falha", orphan_pixel: "pixel solto", stray_pixel: "pixel solto", banding: "faixas de cor", pillow_shading: "sombra de almofada",
-    near_twin_colors: "cores quase iguais", off_palette_color: "cor fora da paleta", partial_alpha_edge: "borda meio transparente", tile_seam: "emenda visível",
-    missing_part: "peça que some", outline_loss: "contorno que some", proportion_change: "proporção que muda", foot_sliding: "pé que desliza", visual_center_jump: "pulo", bounds_change_spike: "tamanho que muda de repente",
-    occupied_area_spike: "tamanho que muda de repente", adjacent_pixel_diff_spike: "mudança brusca", palette_variation: "cor que muda", isolated_pixel_flicker: "pixel que pisca",
-    duration_inconsistency: "duração fora do ritmo", loop_continuity_mismatch: "emenda do ciclo", unexpected_duplicate_frame: "quadro repetido", anomalous_cel_position_jump: "camada que pula",
-};
 const MEASURE_LABELS = {
     canvasWidth: "largura da tela", canvasHeight: "altura da tela", figureWidth: "largura da figura", figureHeight: "altura da figura", colors: "número de cores", frames: "número de quadros",
 };
 const limitForPeople = ({ measure, min, max }) => `${MEASURE_LABELS[measure]} ${min === undefined ? `até ${max}` : max === undefined ? `de ${min} para cima` : min === max ? `igual a ${min}` : `de ${min} a ${max}`}`;
-const warningForPeople = (warning) => {
+const measuredWarning = (warning) => {
     const [rule, where] = warning.split(": frame(s) ");
-    return where === undefined ? warning : `${RULE_LABELS[rule] ?? rule} (quadro ${where})`;
+    return where === undefined ? warning : warningForPeople(rule, where);
 };
 const nameOf = (what) => what.kind === "version" ? `${what.item.assetId} v${what.entry.version}` : what.entry.id;
 /** What waits for a person, one entity after the other. Of each item, only the newest version that nobody has passed over. */
@@ -109,7 +102,7 @@ export function reviewVersion(library, item, entry) {
     }
     const sheet = buildFrameSheet(frames);
     const { frames: { count }, measured } = card;
-    const warnings = [...asList(measured.warnings).map(warningForPeople), ...asList(measured.standards?.outside).map((text) => {
+    const warnings = [...asList(measured.warnings).map(measuredWarning), ...asList(measured.standards?.outside).map((text) => {
             const [, id, value] = /^(.*?): (.*?), and the rule is /.exec(text) ?? [null, text, null];
             return `fora da regra ${named(id)}${value === null ? "" : ` (tem ${value})`}`;
         })];

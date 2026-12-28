@@ -5257,7 +5257,7 @@ function approvals.show(id, contentHash, review)
   pcall(function()
     local scale = math.max(1, app.uiScale or 1)
     -- What is left after the texts and the buttons, so that nothing falls off a small screen.
-    local taken = 150 + tall + (#notes > 0 and 13 or 0) + (review.reasons and 18 or 0)
+    local taken = 125 + tall + (#notes > 0 and 13 or 0) + (review.reasons and 18 or 0)
     height = math.max(90, math.min(420, math.floor(app.window.height / scale) - taken))
   end)
   -- The grid that shows the art larger.

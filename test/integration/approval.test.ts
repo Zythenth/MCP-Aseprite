@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { ApprovalStore } from "../../src/approval/approvalStore.js";
 import { agentText, ApprovalWindow, type Review } from "../../src/approval/approvalWindow.js";
 import { createRequest } from "../../src/approval/approvalRequest.js";
-import { ApprovalState, type ArtToExport } from "../../src/mcp/approvalState.js";
+import { ApprovalState, pointsThatFit, receiptOf, type ArtToExport } from "../../src/mcp/approvalState.js";
 import type { CommandDispatcher } from "../../src/bridge/dispatcher.js";
 import type { ImageBuffer } from "../../src/image/png.js";
 import { buildFrameSheet } from "../../src/library/artHash.js";
@@ -15,7 +15,7 @@ import { whenAsked } from "../harness/person.js";
 const image = (shade: number, hidden = 0): ImageBuffer => ({ width: 2, height: 2, data: Uint8Array.from([shade, shade, shade, 255, hidden, hidden, hidden, 0, shade, 0, 0, 255, 0, 0, 0, 0]) });
 const about = { document: { documentId: "sprite-1", filename: "/art/walk.aseprite" }, title: "Walk", summary: "Look at the feet" };
 const art = () => ({ width: 2, height: 2, frames: [1, 2, 3].map((frameNumber) => ({ frameNumber, durationMs: 100, image: image(frameNumber * 10) })), animations: [{ name: "walk", frameNumbers: [1, 2, 3, 2] }] });
-const toExport = (change: Partial<ArtToExport> = {}): ArtToExport => ({ document: about.document, frames: art().frames, sequence: [1, 2, 3, 2], ...change });
+const toExport = (change: Partial<ArtToExport> = {}): ArtToExport => ({ document: about.document, frames: art().frames, sequences: [[1, 2, 3, 2]], ...change });
 
 describe("approvals", () => {
   let folder: string, engine: MockAsepriteEngine, editor: CommandDispatcher;
@@ -34,7 +34,7 @@ describe("approvals", () => {
     const state = new ApprovalState(folder, editor), id = await approve(state);
     expect(state.requireApproved(id, toExport())).toMatchObject({ approvalId: id, decision: "approved" });
     // One frame of what was seen, and a color that nobody can see.
-    expect(state.requireApproved(id, toExport({ sequence: [2], frames: [{ frameNumber: 2, durationMs: 100, image: image(20, 99) }] }))).toBeTruthy();
+    expect(state.requireApproved(id, toExport({ sequences: [[2]], frames: [{ frameNumber: 2, durationMs: 100, image: image(20, 99) }] }))).toBeTruthy();
     // The same file, opened again.
     expect(state.requireApproved(id, toExport({ document: { documentId: "sprite-9", filename: "/art/walk.aseprite" } }))).toBeTruthy();
     const refused = (change: Partial<ArtToExport>): string => { try { state.requireApproved(id, toExport(change)); return "accepted"; } catch (error: any) { return error.code; } };
@@ -42,9 +42,34 @@ describe("approvals", () => {
     expect(refused({ frames: [frames[0], { ...frames[1], image: image(21) }, frames[2]] })).toBe("APPROVAL_STALE");
     expect(refused({ frames: [frames[0], { ...frames[1], durationMs: 101 }, frames[2]] })).toBe("APPROVAL_STALE");
     expect(refused({ frames: [...frames, { ...frames[0], frameNumber: 4 }] })).toBe("APPROVAL_OF_OTHER_ART");
-    expect(refused({ sequence: [3, 2, 1] })).toBe("APPROVAL_OF_OTHER_ART");
+    expect(refused({ sequences: [[1, 2, 3, 2], [3, 2, 1]] })).toBe("APPROVAL_OF_OTHER_ART");
     expect(refused({ document: { documentId: "sprite-2", filename: "/art/run.aseprite" } })).toBe("APPROVAL_OF_OTHER_ART");
     expect(refused({ document: { documentId: "sprite-2", filename: "" } })).toBe("APPROVAL_OF_OTHER_ART");
+  });
+
+  it("shows what is still open, and a yes accepts only what was on the screen", async () => {
+    const long = (from: "program" | "agent", count: number) => Array.from({ length: count }, (_, at) => ({ from, text: `${from} ${at} ${"word ".repeat(12)}` }));
+    const points = pointsThatFit([...long("program", 6), ...long("agent", 6)]);
+    expect(points.filter(({ from }) => from === "program").length).toBeGreaterThan(0);
+    expect(points.length).toBeLessThan(12);
+    const state = new ApprovalState(folder, editor);
+    const asking = state.ask({ ...art(), points }, about);
+    await expect.poll(() => engine.approvalOnScreen).not.toBeNull();
+    const { facts, notes } = engine.approvalOnScreen!.review, shown = [...facts, ...notes.map(({ text }: { text: string }) => text)].join(" ");
+    engine.pressApproval("approved");
+    const { approval } = await asking;
+    for (const { text } of points) expect(shown.replace(/\s+/g, " ")).toContain(text.trim());
+    expect(state.requireApproved(approval.request.approvalId, toExport()).acceptedPoints).toEqual(points);
+
+    // What did not fit is asked in another window, and both answers count.
+    await Promise.all([state.ask({ ...art(), points: [{ from: "agent", text: "the last one" }] }, about), whenAsked(engine, "approved")]);
+    expect(state.current(toExport())!.acceptedPoints).toEqual(expect.arrayContaining([{ from: "agent", text: "the last one" }, ...points]));
+    expect(state.current(toExport({ frames: [{ ...art().frames[0], image: image(99) }], sequences: [[1]] }))).toBeNull();
+
+    // The same art with other open points is another question.
+    expect(createRequest({ ...art(), points: [] }, about).contentHash).not.toBe(approval.request.contentHash);
+    const [refused] = await Promise.all([state.ask({ ...art(), points }, about), whenAsked(engine, "rejected", "no")]);
+    expect(receiptOf(refused.approval)!.acceptedPoints).toEqual([]);
   });
 
   it("hears a press that comes after the call has ended, and another server finds it", async () => {

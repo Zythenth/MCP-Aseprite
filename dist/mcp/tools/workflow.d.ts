@@ -8,6 +8,7 @@ import type { CommandDispatcher } from "../../bridge/dispatcher.js";
 import type { SuspendedWork } from "../documentWork.js";
 import type { BridgeState } from "../../bridge/state.js";
 import { AnimationWorkflowState } from "../animationWorkflowState.js";
+import type { ApprovalState } from "../approvalState.js";
 export declare const transparencySummarySchema: z.ZodObject<{
     hasTransparency: z.ZodBoolean;
     transparentPixels: z.ZodNumber;
@@ -89,8 +90,8 @@ export declare const findingInputSchema: z.ZodObject<{
         y: number;
     } | undefined;
 }>;
-export declare function registerWorkflowTools(server: McpServer, _dispatcher: CommandDispatcher, stateTracker: BridgeState, workflowState: AnimationWorkflowState, others?: () => {
+export declare function registerWorkflowTools(server: McpServer, dispatcher: CommandDispatcher, stateTracker: BridgeState, workflowState: AnimationWorkflowState, others?: () => {
     suspended: SuspendedWork[];
     notKept?: string;
-}): void;
+}, approvals?: ApprovalState): void;
 //# sourceMappingURL=workflow.d.ts.map

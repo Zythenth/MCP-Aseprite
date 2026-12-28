@@ -3,7 +3,8 @@
  * MCP tools for the animation workflow lifecycle.
  */
 import { z } from "zod";
-import { MAX_FINDINGS, } from "../animationWorkflowState.js";
+import { ANIMATION_WORKFLOW_22_CATEGORIES, MAX_FINDINGS, } from "../animationWorkflowState.js";
+import { findCurrentApproval } from "./approval.js";
 import { bridgeToolError, confirmationError } from "./common.js";
 import { hexColor } from "../parameters.js";
 const boundsSchema = z
@@ -59,13 +60,21 @@ const targetSelectionSchema = z
     frameNumbers: z.array(z.number().int().positive()).max(256).optional(),
 })
     .strict();
-export function registerWorkflowTools(server, _dispatcher, stateTracker, workflowState, others = () => ({ suspended: [] })) {
+export function registerWorkflowTools(server, dispatcher, stateTracker, workflowState, others = () => ({ suspended: [] }), approvals) {
+    /** The completion, with what a person accepted about the art as it is now. */
+    const complete = async () => {
+        const selection = workflowState.getWorkflow()?.targetSelection;
+        if (!approvals || !selection || workflowState.openPoints().length === 0)
+            return workflowState.validateCompletion();
+        const receipt = await findCurrentApproval(dispatcher, stateTracker, approvals, selection);
+        return { ...workflowState.validateCompletion(receipt?.acceptedPoints), ...(receipt ? { humanApprovalId: receipt.approvalId } : {}) };
+    };
     // 1. create_animation_workflow
     server.tool("create_animation_workflow", "Initializes a new animation workflow session requiring a connected bridge and active sprite.", {
         name: z.string().min(1).max(128).describe("Name or title of this animation task"),
         authorId: z.string().min(1).max(64).describe("Identifier of the agent or user creating the workflow"),
         targetSelection: targetSelectionSchema.describe("Target tag or frame range selection"),
-        strictCompletionRequired: z.boolean().default(true).describe("Enforce full completion gate before completion"),
+        strictCompletionRequired: z.boolean().default(true).describe("A final export needs the whole workflow complete"),
     }, async (args) => {
         try {
             if (!stateTracker.isConnected()) {
@@ -125,7 +134,7 @@ export function registerWorkflowTools(server, _dispatcher, stateTracker, workflo
                     ],
                 };
             }
-            const completion = workflowState.validateCompletion();
+            const completion = await complete();
             return {
                 content: [
                     {
@@ -207,7 +216,7 @@ export function registerWorkflowTools(server, _dispatcher, stateTracker, workflo
         }
     });
     // 4. record_animation_plan
-    server.tool("record_animation_plan", "Records the expanded animation plan (action, discriminated target, timing, planned key poses, arcs, rules, criteria).", {
+    server.tool("record_animation_plan", "Records the plan: action, tag or frame range, timing, and key poses with a frame each. frameCount is later compared with the animation. The descriptive fields are optional notes.", {
         requestedAction: z.string().min(1).max(512).describe("Action description (e.g. 4-frame walk cycle)"),
         target: z.discriminatedUnion("type", [
             z
@@ -232,19 +241,19 @@ export function registerWorkflowTools(server, _dispatcher, stateTracker, workflo
         plannedFps: z.number().positive().max(120).describe("Target framerate"),
         frameCount: z.number().int().positive().max(1024).describe("Planned frame count"),
         loopType: z.enum(["forward", "reverse", "pingpong", "pingpong_reverse", "none", "loop"]),
-        anticipation: z.string().min(1).max(2048).describe("Anticipation mechanics and preparatory frames"),
-        contacts: z.string().min(1).max(2048).describe("Contact poses and ground interaction"),
-        extremes: z.string().min(1).max(2048).describe("Extreme poses and maximum extension/flexion"),
-        passing: z.string().min(1).max(2048).describe("Passing positions and limb crossovers"),
-        recovery: z.string().min(1).max(2048).describe("Recovery and follow-through frames"),
+        anticipation: z.string().min(1).max(2048).optional().describe("Anticipation mechanics and preparatory frames"),
+        contacts: z.string().min(1).max(2048).optional().describe("Contact poses and ground interaction"),
+        extremes: z.string().min(1).max(2048).optional().describe("Extreme poses and maximum extension/flexion"),
+        passing: z.string().min(1).max(2048).optional().describe("Passing positions and limb crossovers"),
+        recovery: z.string().min(1).max(2048).optional().describe("Recovery and follow-through frames"),
         keyPoses: z.array(plannedPoseSchema).min(1).max(64).describe("Planned key poses with unique IDs"),
-        inBetweenFrames: z.string().min(1).max(2048).describe("In-betweens, cushioning, and easing"),
-        motionArcs: z.string().min(1).max(2048).describe("Trajectories and motion arcs"),
-        rigidRegions: z.string().min(1).max(2048).describe("Volume-locked structural regions"),
-        flexibleRegions: z.string().min(1).max(2048).describe("Squash, stretch, and secondary motion regions"),
-        lightingRules: z.string().min(1).max(2048).describe("Highlight and shadow tracking rules across motion"),
-        paletteRules: z.string().min(1).max(2048).describe("Color ramp consistency rules"),
-        completionCriteria: z.array(z.string().min(1).max(512)).min(1).max(32).describe("Checklist for task completion"),
+        inBetweenFrames: z.string().min(1).max(2048).optional().describe("In-betweens, cushioning, and easing"),
+        motionArcs: z.string().min(1).max(2048).optional().describe("Trajectories and motion arcs"),
+        rigidRegions: z.string().min(1).max(2048).optional().describe("Volume-locked structural regions"),
+        flexibleRegions: z.string().min(1).max(2048).optional().describe("Squash, stretch, and secondary motion regions"),
+        lightingRules: z.string().min(1).max(2048).optional().describe("Highlight and shadow tracking rules across motion"),
+        paletteRules: z.string().min(1).max(2048).optional().describe("Color ramp consistency rules"),
+        completionCriteria: z.array(z.string().min(1).max(512)).min(1).max(32).optional().describe("Checklist for task completion"),
         authorId: z.string().min(1).max(64).optional(),
     }, async (args) => {
         try {
@@ -345,13 +354,13 @@ export function registerWorkflowTools(server, _dispatcher, stateTracker, workflo
         notes: z.string().min(1).max(1024),
     })
         .strict();
-    server.tool("record_self_review", "Records author self-review covering all 22 exact categories. Uses preview's temporalHash automatically.", {
+    server.tool("record_self_review", "Records your own doubts about the animation, only for the categories worth a comment. It is an opinion: 'pass' approves nothing, and each 'attention_needed' stays open until the art changes and you review it again, or the user accepts it.", {
         previewId: z.string().min(1).max(128).describe("Preview ID previously rendered via render_animation_preview"),
         revision: z.number().int().positive().describe("Current sprite revision (must match current Bridge revision)"),
         selection: boundsSchema.optional().describe("Optional focal bounding box"),
         categories: z
             .record(selfReviewCategoryItemSchema)
-            .describe("Evaluation across all 22 exact categories"),
+            .describe(`Any of: ${ANIMATION_WORKFLOW_22_CATEGORIES.join(", ")}`),
         reviewerId: z.string().min(1).max(64).describe("Identifier of the author conducting self-review"),
         findings: z.array(findingInputSchema).max(MAX_FINDINGS).optional().describe("Optional structured findings to log"),
     }, async (args) => {
@@ -385,7 +394,7 @@ export function registerWorkflowTools(server, _dispatcher, stateTracker, workflo
         }
     });
     // 8. submit_animation_qa
-    server.tool("submit_animation_qa", "Submits independent QA evaluation. Reviewer must be different from author and confirm independence.", {
+    server.tool("submit_animation_qa", "Submits the opinion of another agent. It approves nothing: 'reprovado' and 'aprovado_com_ressalvas' leave a point open for the user, and 'aprovado' closes one only after the art changed.", {
         reviewerId: z.string().min(1).max(64).describe("Independent reviewer identifier (must not match authorId)"),
         authorId: z.string().min(1).max(64).describe("Author identifier of the workflow (must match workflow.authorId)"),
         independenceConfirmed: z.literal(true).describe("Must confirm true that reviewer is independent of author"),
@@ -427,7 +436,7 @@ export function registerWorkflowTools(server, _dispatcher, stateTracker, workflo
         }
     });
     // 9. resolve_animation_finding
-    server.tool("resolve_animation_finding", "Resolves or accepts an animation finding with non-empty justification. Critical severity cannot be accepted.", {
+    server.tool("resolve_animation_finding", "Closes a finding with a reason. 'resolved' counts only if the art changed after the finding. A high one that you 'accept' still waits for the user, and a critical one cannot be accepted.", {
         findingId: z.string().min(1).max(128).describe("ID of the finding to resolve or accept"),
         status: z.enum(["resolved", "accepted"]).describe("Target status"),
         reason: z.string().min(1).max(2048).describe("Non-empty justification reason"),
@@ -457,9 +466,9 @@ export function registerWorkflowTools(server, _dispatcher, stateTracker, workflo
         }
     });
     // 10. validate_animation_completion
-    server.tool("validate_animation_completion", "Audits all animation workflow completion gates without mutating editor or blocking generic operations.", {}, async () => {
+    server.tool("validate_animation_completion", "Tells whether the animation is complete, measured on the sprite: the plan matches it, key poses have frames of their own, it was previewed and analyzed at this revision, and no point is open. Open points close when the art changes or when the user approves it seeing them. Opinions of agents are only listed.", {}, async () => {
         try {
-            const completion = workflowState.validateCompletion();
+            const completion = await complete();
             return {
                 content: [
                     {

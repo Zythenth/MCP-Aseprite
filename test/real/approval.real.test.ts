@@ -120,6 +120,41 @@ describe.skipIf(!hasRealEditor)("human approval in the real editor, with real cl
     }
   });
 
+  it("shows what is still open in the work, accepts it with the press, and keeps the buttons on the screen", async () => {
+    await editor.lua(`
+      local sprite, wild = Sprite(32, 32), { Color{ r = 255 }, Color{ g = 255 }, Color{ b = 255 }, Color{ r = 255, g = 255 } }
+      for frame = 1, 4 do
+        if frame > 1 then sprite:newEmptyFrame(frame) end
+        local image = Image(32, 32)
+        for y = 2 * frame, 6 * frame - 1 do for x = 3 * frame, 8 * frame - 1 do image:drawPixel(x, y, wild[frame]) end end
+        sprite:newCel(sprite.layers[1], frame, image)
+      end
+      sprite:newTag(1, 4).name = "walk"
+      return "ok"`);
+    await editor.ok("aseprite_status");
+    await editor.ok("create_animation_workflow", { name: "w", authorId: "agent", targetSelection: { tagName: "walk" } });
+    await editor.ok("record_animation_plan", { requestedAction: "walk", target: { type: "tag", tagName: "walk" }, totalDurationMs: 400, plannedFps: 10, frameCount: 4, loopType: "loop", keyPoses: [{ id: "a", name: "a", role: "key", description: "a" }] });
+    await editor.ok("mark_key_pose", { poseId: "a", frameNumber: 1 });
+    const { previewId, revision } = await editor.ok("render_animation_preview", { tagName: "walk" });
+    await editor.ok("record_self_review", { previewId, revision, reviewerId: "agent", categories: { silhouette: { status: "attention_needed", notes: "W".repeat(300) }, palette: { status: "attention_needed", notes: "X".repeat(300) } } });
+    await editor.ok("analyze_animation_temporal", { tagName: "walk" });
+    const { isComplete, openPoints } = await editor.ok("validate_animation_completion");
+    expect([isComplete, openPoints.some(({ from }: any) => from === "program"), openPoints.filter(({ from }: any) => from === "agent").length]).toEqual([false, true, 2]);
+    expect((await exportFinal("11111111-1111-4111-8111-111111111111")).isError).toBe(true);
+
+    let answer: any, windows = 0;
+    do {
+      ({ json: answer } = await ask(async () => {
+        const { x, y, width, height } = await person.waitWindow();
+        expect(x >= 0 && y >= 0 && x + width <= 1280 && y + height <= 800).toBe(true);
+        if (process.env.KEEP_SCREEN) editor.saveScreen(`${process.env.KEEP_SCREEN}-${windows}.png`);
+        await press("approve");
+      }, { summary: "M".repeat(900) }));
+    } while (answer.pointsNotShown && ++windows < 6);
+    expect(await editor.ok("validate_animation_completion")).toMatchObject({ isComplete: true, humanApprovalId: answer.approvalId });
+    expect((await exportFinal(answer.approvalId)).json).toMatchObject({ delivery: "final", completionEvidence: { isComplete: true } });
+  });
+
   it("keeps an approval through a preview, a save and another tab, and never lends it to other art", async () => {
     await editor.ok("render_animation_preview", { tagName: "walk" });
     const { json } = await ask(() => press("approve"));

@@ -232,6 +232,7 @@ describe("Animation workflow E2E acceptance", () => {
         result: "aprovado",
         feedback: "Independent review found no blocking defects",
       })).isError).toBeUndefined();
+      expect((await call("analyze_animation_temporal", { fromFrame: 1, toFrame: 2 })).isError).toBeUndefined();
       return preview;
     };
 
@@ -269,7 +270,7 @@ describe("Animation workflow E2E acceptance", () => {
       currentRevision: 2,
       isComplete: true,
       preview: { previewId: currentPreview.previewId, revision: 2 },
-      qa: { reviewerId: "independent-reviewer", authorId: "author", revision: 2, result: "aprovado" },
+      opinions: { qa: { reviewerId: "independent-reviewer", revision: 2, result: "aprovado" } },
     });
     expect(dispatched).toContain("batch_animation_edits");
     expect(dispatched).toContain("save_sprite_copy");

@@ -25,6 +25,9 @@ export interface AnimationFinding {
     evidence: string;
     suggestion: string;
     status: FindingStatus;
+    /** Of the sprite, when it was reported and when it was said to be resolved. */
+    reportedRevision?: number;
+    resolvedRevision?: number;
     resolutionReason?: string;
     acceptedReason?: string;
     createdAt: string;
@@ -103,19 +106,19 @@ export interface AnimationPlan {
     plannedFps: number;
     frameCount: number;
     loopType: "forward" | "reverse" | "pingpong" | "pingpong_reverse" | "none" | "loop";
-    anticipation: string;
-    contacts: string;
-    extremes: string;
-    passing: string;
-    recovery: string;
+    anticipation?: string;
+    contacts?: string;
+    extremes?: string;
+    passing?: string;
+    recovery?: string;
     keyPoses: PlannedKeyPose[];
-    inBetweenFrames: string;
-    motionArcs: string;
-    rigidRegions: string;
-    flexibleRegions: string;
-    lightingRules: string;
-    paletteRules: string;
-    completionCriteria: string[];
+    inBetweenFrames?: string;
+    motionArcs?: string;
+    rigidRegions?: string;
+    flexibleRegions?: string;
+    lightingRules?: string;
+    paletteRules?: string;
+    completionCriteria?: string[];
     recordedAt: string;
     authorId?: string;
 }
@@ -158,6 +161,11 @@ export interface TemporalAnalysisEvidence {
         warningCount: number;
         infoCount: number;
     };
+    /** What the analysis accuses, measured on the pixels. */
+    warnings?: Array<{
+        rule: string;
+        frames: number[];
+    }>;
     recordedAt: string;
 }
 export interface KeyPoseReview {
@@ -182,7 +190,7 @@ export interface SelfReviewRecord {
         height: number;
     };
     temporalHash: string;
-    categories: Record<AnimationWorkflowCategory, SelfReviewCategoryItem>;
+    categories: Partial<Record<AnimationWorkflowCategory, SelfReviewCategoryItem>>;
     reviewedAt: string;
     reviewerId: string;
 }
@@ -222,27 +230,37 @@ export interface CompactCompletionEvidence {
         revision: number;
         temporalHash: string;
     };
-    keyPoseReview: {
-        previewId: string;
-        revision: number;
-        passed: boolean;
-        reviewedAt: string;
+    analysis: {
+        analysisId: string;
+        warnings: number;
     };
+    /** Open points that a person saw and accepted, and where. */
+    acceptedPoints: OpenPoint[];
+    humanApprovalId?: string;
+    opinions: CompletionOpinions;
+}
+/** What agents think. It is told and never decides. */
+export interface CompletionOpinions {
     selfReview: {
-        previewId: string;
-        revision: number;
         reviewerId: string;
-        temporalHash: string;
+        revision: number;
         reviewedAt: string;
-    };
+    } | null;
     qa: {
         reviewerId: string;
-        authorId: string;
-        previewId: string;
         revision: number;
         result: QaResultPtBr;
         submittedAt: string;
-    };
+    } | null;
+}
+/** The points that are not among the others. The same words said by an agent are another point. */
+export declare const withoutPoints: (points: readonly OpenPoint[], others: readonly OpenPoint[]) => OpenPoint[];
+/** Something that blocks the completion until the art changes or a person accepts it. */
+export interface OpenPoint {
+    /** `program`: measured on the pixels. `agent`: said by an agent. */
+    from: "program" | "agent";
+    /** As the person reads it in the approval window. */
+    text: string;
 }
 export interface LoadedReferenceEvidence {
     referenceId: string;
@@ -288,6 +306,11 @@ export interface AnimationWorkflowData {
     keyPoseReview?: KeyPoseReview;
     selfReview?: SelfReviewRecord;
     qaSubmissions: AnimationQaRecord[];
+    /** What agents doubt, by category or "qa", with the revision of the art that they were looking at. */
+    doubts: Map<string, {
+        text: string;
+        revision: number;
+    }>;
     findings: Map<string, AnimationFinding>;
 }
 export declare const MAX_FINDINGS = 256;
@@ -390,7 +413,27 @@ export declare class AnimationWorkflowState {
         feedback: string;
         findings?: FindingInput[];
     }): AnimationQaRecord;
-    validateCompletion(): {
+    /** The analysis of the whole selection at this revision, when there is one. */
+    private currentAnalysis;
+    /** What still has to be fixed in the art or accepted by a person. An agent cannot take a point away by saying that it is fine. */
+    openPoints(): OpenPoint[];
+    /** A doubt stays until the art changes and is reviewed again: taking it back on the same pixels fixes nothing. */
+    private weighOpinion;
+    /** Whether what a person sees covers what this workflow is about. */
+    /** What the program accuses in these animations as they are now, besides what openPoints tells when the work is about them. */
+    warningPoints(animations: ReadonlyArray<{
+        name: string;
+        frameNumbers: number[];
+    }>): OpenPoint[];
+    isAbout(animations: ReadonlyArray<{
+        name: string;
+        frameNumbers: number[];
+    }>): boolean;
+    /**
+     * Every gate is measured on the sprite. `accepted` has the open points that a person saw in the approval window when
+     * they approved this very art. What agents think is told in `opinions` and opens or closes nothing by itself.
+     */
+    validateCompletion(accepted?: readonly OpenPoint[]): {
         isComplete: boolean;
         currentRevision: number;
         gates: {
@@ -398,11 +441,7 @@ export declare class AnimationWorkflowState {
                 passed: boolean;
                 message: string;
             };
-            referenceAnalyzed: {
-                passed: boolean;
-                message: string;
-            };
-            planRecorded: {
+            planMatchesArt: {
                 passed: boolean;
                 message: string;
             };
@@ -410,35 +449,21 @@ export declare class AnimationWorkflowState {
                 passed: boolean;
                 message: string;
             };
-            currentPreview: {
+            previewCurrent: {
                 passed: boolean;
                 message: string;
             };
-            keyPosesReviewed: {
+            motionAnalyzed: {
                 passed: boolean;
                 message: string;
             };
-            selfReviewCompleted: {
-                passed: boolean;
-                message: string;
-            };
-            qaApproved: {
-                passed: boolean;
-                message: string;
-            };
-            noOpenCriticalFindings: {
-                passed: boolean;
-                message: string;
-            };
-            noUnaddressedHighFindings: {
-                passed: boolean;
-                message: string;
-            };
-            revisionNotStale: {
+            pointsSettled: {
                 passed: boolean;
                 message: string;
             };
         };
+        openPoints: OpenPoint[];
+        opinions: CompletionOpinions;
         unresolvedFindings: {
             critical: number;
             high: number;
@@ -446,6 +471,8 @@ export declare class AnimationWorkflowState {
             low: number;
         };
     };
-    getCompletionEvidence(): CompactCompletionEvidence | null;
+    private currentPreview;
+    private opinions;
+    getCompletionEvidence(accepted?: readonly OpenPoint[], humanApprovalId?: string): CompactCompletionEvidence | null;
 }
 //# sourceMappingURL=animationWorkflowState.d.ts.map

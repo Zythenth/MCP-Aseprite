@@ -307,36 +307,18 @@ describe("Animation Workflow State and Tools - Full Contract Verification", () =
       expect(review.passed).toBe(true);
     });
 
-    it("requires exactly the 22 categories in self-review and adopts preview's temporalHash", () => {
+    it("takes comments only on the known categories, and adopts the temporalHash of the preview", () => {
       workflowState.registerPreview({
-        previewId: "prev_rev_1",
-        revision: 1,
-        temporalHash: "hash_deterministic_123",
-        playback: { frameNumbers: [1, 2, 3, 4], loop: true },
-        recordedAt: new Date().toISOString(),
+        previewId: "prev_rev_1", revision: 1, temporalHash: "hash_deterministic_123",
+        playback: { frameNumbers: [1, 2, 3, 4], loop: true }, recordedAt: new Date().toISOString(),
       });
+      const review = (categories: any) => workflowState.recordSelfReview({ previewId: "prev_rev_1", revision: 1, categories, reviewerId: "animator_1" });
 
-      const incomplete = { ...valid22Categories };
-      delete (incomplete as any)["first_last_frame_consistency"];
-
-      expect(() =>
-        workflowState.recordSelfReview({
-          previewId: "prev_rev_1",
-          revision: 1,
-          categories: incomplete,
-          reviewerId: "animator_1",
-        })
-      ).toThrow(/must cover all 22 categories.*first_last_frame_consistency/i);
-
-      // Complete 22 categories succeeds and adopts hash_deterministic_123
-      const selfReview = workflowState.recordSelfReview({
-        previewId: "prev_rev_1",
-        revision: 1,
-        categories: valid22Categories,
-        reviewerId: "animator_1",
-      });
-      expect(selfReview.temporalHash).toBe("hash_deterministic_123");
-      expect(Object.keys(selfReview.categories).length).toBe(22);
+      expect(() => review({ made_up: { status: "pass", notes: "" } })).toThrow(/Unknown self-review categories: made_up/);
+      const some = review({ palette: { status: "pass", notes: "ok" } });
+      expect(some.temporalHash).toBe("hash_deterministic_123");
+      expect(Object.keys(some.categories)).toEqual(["palette"]);
+      expect(Object.keys(review(valid22Categories).categories)).toHaveLength(22);
     });
   });
 
@@ -531,35 +513,66 @@ describe("Animation Workflow State and Tools - Full Contract Verification", () =
       ).toThrow(/unaddressed high findings/i);
     });
 
-    it("validates full gate completion at current revision and invalidates on revision increment", () => {
-      workflowState.submitQa({
-        reviewerId: "qa_agent",
-        authorId: "author_agent",
-        independenceConfirmed: true,
-        previewId: "prev_rev_1",
-        revision: 1,
-        result: "aprovado",
-        feedback: "Independent QA pass",
-      });
+    const analyze = (warnings: Array<{ rule: string; frames: number[] }> = [], revision = 1, frameNumbers = [1, 2, 3, 4]) => workflowState.registerTemporalAnalysis({
+      analysisId: `analysis_${revision}_${warnings.length}`, revision, playback: { frameNumbers, loop: true },
+      summary: { frameCount: frameNumbers.length, analyzedTransitions: frameNumbers.length, findingsCount: warnings.length, warningCount: warnings.length, infoCount: 0 } as any,
+      warnings, recordedAt: new Date().toISOString(),
+    });
+    const failed = (accepted?: Array<{ from: "program" | "agent"; text: string }>) => Object.entries(workflowState.validateCompletion(accepted).gates).filter(([, { passed }]) => !passed).map(([name]) => name);
 
-      const gate = workflowState.validateCompletion();
-      expect(gate.isComplete).toBe(true);
-      expect(gate.gates.referenceAnalyzed.passed).toBe(true);
-      expect(gate.gates.currentPreview.passed).toBe(true);
-      expect(gate.gates.keyPosesReviewed.passed).toBe(true);
-      expect(gate.gates.selfReviewCompleted.passed).toBe(true);
-      expect(gate.gates.qaApproved.passed).toBe(true);
+    it("is complete by what was measured at this revision, with or without the opinion of an agent", () => {
+      expect(failed()).toEqual(["planMatchesArt", "motionAnalyzed"]);
+      analyze();
+      expect(workflowState.validateCompletion().isComplete).toBe(true);
+      expect(workflowState.validateCompletion().opinions.qa).toBeNull();
 
-      // Revision increments in Aseprite
       stateTracker.setDocument(stateTracker.getDocumentId(), 2);
+      expect(failed()).toEqual(["planMatchesArt", "previewCurrent", "motionAnalyzed"]);
+    });
 
-      const staleGate = workflowState.validateCompletion();
-      expect(staleGate.isComplete).toBe(false);
-      expect(staleGate.gates.currentPreview.passed).toBe(false);
-      expect(staleGate.gates.keyPosesReviewed.passed).toBe(false);
-      expect(staleGate.gates.selfReviewCompleted.passed).toBe(false);
-      expect(staleGate.gates.qaApproved.passed).toBe(false);
-      expect(staleGate.gates.revisionNotStale.passed).toBe(false);
+    it("leaves what the program measured to a person, whatever an agent says", () => {
+      analyze([{ rule: "flicker", frames: [2, 3] }]);
+      workflowState.submitQa({ reviewerId: "qa_agent", authorId: "author_agent", independenceConfirmed: true, previewId: "prev_rev_1", revision: 1, result: "aprovado", feedback: "perfect" });
+      expect(failed()).toEqual(["pointsSettled"]);
+      const [point] = workflowState.openPoints();
+      expect(point.from).toBe("program");
+      expect(failed([{ from: "agent", text: point.text }]), "said by an agent, it is another thing").toEqual(["pointsSettled"]);
+      expect(failed([point])).toEqual([]);
+    });
+
+    it("keeps a doubt open until the art changes, also after the sprite is opened again", () => {
+      const say = (status: string, result: any, revision = 1) => {
+        workflowState.recordSelfReview({ previewId: `prev_rev_${revision}`, revision, reviewerId: "author_agent", categories: { palette: { status: status as any, notes: "muddy" } } });
+        workflowState.submitQa({ reviewerId: "qa_agent", authorId: "author_agent", independenceConfirmed: true, previewId: `prev_rev_${revision}`, revision, result, feedback: "stiff" });
+      };
+      const draw = (revision: number) => {
+        stateTracker.setDocument(stateTracker.getDocumentId(), revision);
+        workflowState.registerPreview({ previewId: `prev_rev_${revision}`, revision, temporalHash: `h${revision}`, playback: { frameNumbers: [1, 2, 3, 4], loop: true }, recordedAt: new Date().toISOString() });
+        analyze([], revision);
+      };
+      analyze();
+      say("attention_needed", "reprovado");
+      expect(workflowState.openPoints().map(({ text }) => text)).toEqual(["palette: muddy", "QA reprovado: stiff"]);
+      say("pass", "aprovado");
+      expect(workflowState.openPoints()).toHaveLength(2);
+
+      draw(5);
+      workflowState.documentReopened();
+      draw(5);
+      say("pass", "aprovado", 5);
+      expect(workflowState.openPoints()).toHaveLength(2);
+      draw(6);
+      expect(failed()).toEqual(["pointsSettled"]);
+      say("pass", "aprovado", 6);
+      expect(failed()).toEqual([]);
+    });
+
+    it("does not take a finding as solved when the art is the same", () => {
+      analyze();
+      const { id } = workflowState.addFinding({ category: "loop_continuity", severity: "high", frameOrRange: 4, description: "Seam pop", evidence: "Jump", suggestion: "Match" } as any);
+      expect(failed()).toEqual(["pointsSettled"]);
+      workflowState.resolveFinding(id, { status: "resolved", reason: "done" } as any);
+      expect(failed()).toEqual(["pointsSettled"]);
     });
 
     it("gates a final export with current workflow evidence and blocks it after a mutation", async () => {
@@ -607,8 +620,9 @@ describe("Animation Workflow State and Tools - Full Contract Verification", () =
 
       try {
         const approvalState = new ApprovalState(null, fakeDispatcher);
-        registerApprovalTools(fakeServer, fakeDispatcher, stateTracker, approvalState);
-        const approval = JSON.parse((await registeredTools.get("request_human_approval")({ title: "", summary: "QA accepted", frameNumber: 1 })).content[0].text);
+        analyze([{ rule: "flicker", frames: [2, 3] }]);
+        registerApprovalTools(fakeServer, fakeDispatcher, stateTracker, approvalState, workflowState);
+        const approval = JSON.parse((await registeredTools.get("request_human_approval")({ title: "", summary: "QA accepted", fromFrame: 1, toFrame: 4 })).content[0].text);
         registerFileTools(fakeServer, fakeDispatcher, stateTracker, workflowState, approvalState);
         const exportAnimation = registeredTools.get("export_animation");
         const success = await exportAnimation({
@@ -625,8 +639,11 @@ describe("Animation Workflow State and Tools - Full Contract Verification", () =
           currentRevision: 1,
           isComplete: true,
           preview: { previewId: "prev_rev_1", revision: 1, temporalHash: "hash_deterministic_123" },
-          qa: { reviewerId: "qa_agent", authorId: "author_agent", revision: 1, result: "aprovado" },
+          acceptedPoints: workflowState.openPoints(),
+          humanApprovalId: approval.approvalId,
+          opinions: { qa: { reviewerId: "qa_agent", revision: 1, result: "aprovado" } },
         });
+        expect(successPayload.delivery).toBe("final");
 
         stateTracker.setDocument(stateTracker.getDocumentId(), 2);
         const beforeBlocked = commands.length;
@@ -638,13 +655,7 @@ describe("Animation Workflow State and Tools - Full Contract Verification", () =
         const blockedPayload = JSON.parse(blocked.content[0].text);
         expect(blocked.isError).toBe(true);
         expect(blockedPayload.code).toBe("WORKFLOW_COMPLETION_REQUIRED");
-        expect(blockedPayload.failedGateNames).toEqual(expect.arrayContaining([
-          "currentPreview",
-          "keyPosesReviewed",
-          "selfReviewCompleted",
-          "qaApproved",
-          "revisionNotStale",
-        ]));
+        expect(blockedPayload.failedGateNames).toEqual(["planMatchesArt", "previewCurrent", "motionAnalyzed"]);
         expect(commands).toHaveLength(beforeBlocked);
       } finally {
         if (previousAllowed === undefined) delete process.env.ASEPRITE_ALLOWED_PATHS;

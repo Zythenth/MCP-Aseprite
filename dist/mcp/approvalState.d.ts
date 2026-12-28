@@ -14,8 +14,8 @@ export interface ArtToExport {
         durationMs: number;
         image: ImageBuffer;
     }>;
-    /** Frame numbers in the order in which the file plays them. */
-    sequence: number[];
+    /** Frame numbers of each animation, in the order in which the file plays them. */
+    sequences: ReadonlyArray<readonly number[]>;
 }
 export interface ApprovalReceipt {
     approvalId: string;
@@ -28,6 +28,8 @@ export interface ApprovalReceipt {
         frames: string;
         animations: string[];
     };
+    /** Open points that were on the screen and that the person accepted by approving. */
+    acceptedPoints: ApprovalRequest["points"];
 }
 export declare class ApprovalError extends Error {
     readonly code: string;
@@ -53,8 +55,12 @@ export declare class ApprovalState {
     }>;
     list(document: DocumentName): StoredApproval[];
     /** The receipt, when a person approved exactly what is about to be exported. */
-    requireApproved(approvalId: string | undefined, { document, frames, sequence }: ArtToExport): ApprovalReceipt;
+    requireApproved(approvalId: string | undefined, { document, frames, sequences }: ArtToExport): ApprovalReceipt;
+    /** The approval of this art, when there is one. When its open points took more than one window, all that were accepted. */
+    current(art: ArtToExport): ApprovalReceipt | null;
     private find;
 }
 export declare function receiptOf({ request, answer }: StoredApproval): ApprovalReceipt | null;
+/** The points that fit in the window, one of each side at least. What a person did not see, they did not accept. */
+export declare function pointsThatFit(points: ApprovalRequest["points"]): ApprovalRequest["points"];
 //# sourceMappingURL=approvalState.d.ts.map

@@ -17,4 +17,8 @@ export declare function changedPixels(source: string[][], grid: string[][]): Arr
     y: number;
     color: string;
 }>;
+/** Goes in the answer of every export that no person approved, so that nobody takes the file for the official art. */
+export declare const DRAFT: {
+    readonly delivery: "draft";
+};
 //# sourceMappingURL=common.d.ts.map

@@ -10,7 +10,8 @@ import { decodeBridgeCanvas } from "../../image/bridgeCanvas.js";
 import { listNumbers } from "../../image/numberRuns.js";
 import type { ImageBuffer } from "../../image/png.js";
 import { resolveAnimationPlayback, type AnimationInspection } from "../animationSelection.js";
-import { ApprovalError, receiptOf, type ApprovalState } from "../approvalState.js";
+import { withoutPoints, type AnimationWorkflowState, type TargetSelection } from "../animationWorkflowState.js";
+import { ApprovalError, pointsThatFit, receiptOf, type ApprovalReceipt, type ApprovalState } from "../approvalState.js";
 import { bridgeToolError } from "./common.js";
 
 const MAX_ANIMATIONS = 16;
@@ -48,7 +49,7 @@ function describe(approval: StoredApproval): object {
   };
 }
 
-export function registerApprovalTools(server: McpServer, dispatcher: CommandDispatcher, stateTracker: BridgeState, approvals: ApprovalState): void {
+export function registerApprovalTools(server: McpServer, dispatcher: CommandDispatcher, stateTracker: BridgeState, approvals: ApprovalState, workflow?: AnimationWorkflowState): void {
   server.tool(
     "request_human_approval",
     "Shows the art to the user in Aseprite, enlarged and moving, and only a press of theirs decides. Without tagNames or frameNumber it shows every tag, or the whole timeline. The approval is worth for the pixels, durations and order that were shown, and changing any of them ends it. If the answer is 'pending', call again with the approvalId. Final exports need an approved one.",
@@ -63,15 +64,26 @@ export function registerApprovalTools(server: McpServer, dispatcher: CommandDisp
       const startedAt = Date.now();
       try {
         if (!stateTracker.isConnected()) throw new Error("A connected Aseprite bridge is required for human approval.");
+        let notShown = 0;
         let asked: Awaited<ReturnType<ApprovalState["ask"]>>;
         if (approvalId) asked = await approvals.show(approvalId);
         else {
           const inspection = await dispatcher.send<AnimationInspection>("inspect_animation", {}, 10_000);
           const { art, document } = await freeze(dispatcher, stateTracker, inspection, tagNames, frameNumber);
+          // Approving accepts what is still open in the work about these very animations, so it has to be on the screen.
+          // What the program accuses in the others that are shown is there too, also when no work is about them.
+          const points = workflow ? [...(workflow.isAbout(art.animations) ? workflow.openPoints() : []), ...workflow.warningPoints(art.animations)] : [];
+          if (points.length) {
+            const accepted = approvals.current({ document, frames: art.frames, sequences: art.animations.map(({ frameNumbers }) => frameNumbers) })?.acceptedPoints ?? [];
+            const open = withoutPoints(points.filter((point, index) => points.findIndex(({ from, text }) => from === point.from && text === point.text) === index), accepted);
+            art.points = pointsThatFit(open);
+            notShown = open.length - art.points.length;
+          }
           asked = await approvals.ask(art, { document, title, summary }, startedAt);
         }
         const { approval, window } = asked;
         return { content: [{ type: "text" as const, text: JSON.stringify({ success: true, ...describe(approval), ...(window.state === "decided" ? {} : { window: window.state, next: NEXT[window.state] }),
+          ...(notShown ? { pointsNotShown: notShown, more: "Not every open point fits in one window. After this answer, ask again to show the others." } : {}),
           ...(path.isAbsolute(approval.request.document.filename) ? {} : { note: "The sprite was never saved, so this is worth only until it is closed in Aseprite." }) }) }] };
       } catch (error) { return approvalFailure(error); }
     }
@@ -89,6 +101,15 @@ export function registerApprovalTools(server: McpServer, dispatcher: CommandDisp
       } catch (error) { return approvalFailure(error); }
     }
   );
+}
+
+/** The approval of the selection as it is now, with the points that the person accepted. Null when nobody approved this art. */
+export async function findCurrentApproval(dispatcher: CommandDispatcher, stateTracker: BridgeState, approvals: ApprovalState, selection: TargetSelection): Promise<ApprovalReceipt | null> {
+  const inspection = await dispatcher.send<AnimationInspection>("inspect_animation", {}, 10_000), document = documentOf(stateTracker, inspection);
+  if (!approvals.list(document).some(({ answer }) => answer?.decision === "approved")) return null;
+  const { tagName, frameRange, frameNumbers } = selection;
+  const sequence = frameNumbers?.length ? frameNumbers : resolveAnimationPlayback(inspection, { tagName, fromFrame: frameRange?.from, toFrame: frameRange?.to }).frameNumbers;
+  return approvals.current({ document, frames: await readFrames(dispatcher, inspection, sequence), sequences: [sequence] });
 }
 
 export function documentOf(stateTracker: BridgeState, inspection: AnimationInspection): { documentId: string; filename: string } {

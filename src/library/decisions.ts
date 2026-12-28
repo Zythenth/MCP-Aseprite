@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { agentText, plainText, type ApprovalWindow, type PersonAnswer, type Review, type WindowState } from "../approval/approvalWindow.js";
+import { warningForPeople } from "../approval/labels.js";
 import { listNumbers } from "../image/numberRuns.js";
 import type { ImageBuffer } from "../image/png.js";
 import { resolveAnimationPlayback } from "../mcp/animationSelection.js";
@@ -16,22 +17,14 @@ const REASON_LABELS: Record<string, string> = {
   detail: "detalhe", motion: "movimento", other: "outro",
 };
 
-/** What the person reads. A rule without a name here appears with its own. */
-const RULE_LABELS: Record<string, string> = {
-  broken_outline: "contorno com falha", orphan_pixel: "pixel solto", stray_pixel: "pixel solto", banding: "faixas de cor", pillow_shading: "sombra de almofada",
-  near_twin_colors: "cores quase iguais", off_palette_color: "cor fora da paleta", partial_alpha_edge: "borda meio transparente", tile_seam: "emenda visível",
-  missing_part: "peça que some", outline_loss: "contorno que some", proportion_change: "proporção que muda", foot_sliding: "pé que desliza", visual_center_jump: "pulo", bounds_change_spike: "tamanho que muda de repente",
-  occupied_area_spike: "tamanho que muda de repente", adjacent_pixel_diff_spike: "mudança brusca", palette_variation: "cor que muda", isolated_pixel_flicker: "pixel que pisca",
-  duration_inconsistency: "duração fora do ritmo", loop_continuity_mismatch: "emenda do ciclo", unexpected_duplicate_frame: "quadro repetido", anomalous_cel_position_jump: "camada que pula",
-};
 const MEASURE_LABELS: Record<Measure, string> = {
   canvasWidth: "largura da tela", canvasHeight: "altura da tela", figureWidth: "largura da figura", figureHeight: "altura da figura", colors: "número de cores", frames: "número de quadros",
 };
 const limitForPeople = ({ measure, min, max }: Limit): string =>
   `${MEASURE_LABELS[measure]} ${min === undefined ? `até ${max}` : max === undefined ? `de ${min} para cima` : min === max ? `igual a ${min}` : `de ${min} a ${max}`}`;
-const warningForPeople = (warning: string): string => {
+const measuredWarning = (warning: string): string => {
   const [rule, where] = warning.split(": frame(s) ");
-  return where === undefined ? warning : `${RULE_LABELS[rule] ?? rule} (quadro ${where})`;
+  return where === undefined ? warning : warningForPeople(rule, where);
 };
 
 export type Waiting = { kind: "version"; item: ItemEntry; entry: VersionEntry } | { kind: "standard"; entry: StandardEntry };
@@ -122,7 +115,7 @@ export function reviewVersion(library: ArtLibrary, item: ItemEntry, entry: Versi
   }
   const sheet = buildFrameSheet(frames);
   const { frames: { count }, measured } = card;
-  const warnings = [...asList(measured.warnings).map(warningForPeople), ...asList((measured.standards as any)?.outside).map((text) => {
+  const warnings = [...asList(measured.warnings).map(measuredWarning), ...asList((measured.standards as any)?.outside).map((text) => {
     const [, id, value] = /^(.*?): (.*?), and the rule is /.exec(text) ?? [null, text, null];
     return `fora da regra ${named(id)}${value === null ? "" : ` (tem ${value})`}`;
   })];

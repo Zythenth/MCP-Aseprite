@@ -69,7 +69,7 @@ export async function measureCapture({ frames, inspection }: Capture, palette?: 
     const playback = resolveAnimationPlayback(inspection, tagName === undefined ? {} : { tagName });
     if (playback.frameNumbers.length > MAX_ANALYSIS_FRAMES) { notChecked.push(`motion of ${tagName ?? "the whole sprite"}`); continue; }
     const report = await analyzeAnimationTemporal({ width, height, playback, frameBuffers: playback.frameNumbers.map((frame) => frames[frame - 1]), inspectionLayers: inspection.layers });
-    for (const finding of report.findings) if (finding.severity === "warning") finding.affectedFrames.forEach((frame) => note(finding.ruleId, frame));
+    for (const { rule, frames: where } of report.warnings) where.forEach((frame) => note(rule, frame));
   }
   return {
     canvas: `${width}x${height}`, figureWidth: range(boxes.map((box) => box.width)), figureHeight: range(boxes.map((box) => box.height)),

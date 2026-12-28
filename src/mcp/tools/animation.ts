@@ -13,6 +13,7 @@ import {
   MAX_RIGID_REGIONS,
   MAX_CONTACT_POINTS,
 } from "../../image/temporalAnalysis.js";
+import type { PureTemporalAnalysisInput } from "../../image/temporalAnalysis.js";
 import { analyzeAnimationTemporal } from "../../image/temporalAnalysisTask.js";
 import { buildTemporalEvidence } from "../findingEvidence.js";
 import {
@@ -381,25 +382,29 @@ export function registerAnimationInspectionTools(
           throw new Error("The sprite changed while temporal analysis was being performed; analyze again for coherent results.");
         }
 
-        const analysisResult = await analyzeAnimationTemporal({
+        const analyze = (order: typeof playback, extras: Pick<PureTemporalAnalysisInput, "rigidRegions" | "contactPoints" | "locomotion" | "thresholds"> = {}) => analyzeAnimationTemporal({
           width: inspection.width,
           height: inspection.height,
-          playback,
-          frameBuffers: frames,
+          playback: order,
+          frameBuffers: order.frameNumbers.map((frame) => frames[playback.frameNumbers.indexOf(frame)]),
           inspectionLayers: inspection.layers,
+          ...extras,
+        });
+        const thresholds = {
+          pixelDiffThreshold: params.pixelDiffThreshold,
+          maxAdjacentChangeRatio: params.maxAdjacentChangeRatio,
+          maxCenterShift: params.maxCenterShift,
+          maxAreaChangeRatio: params.maxAreaChangeRatio,
+          maxCelPositionJump: params.maxCelPositionJump,
+          rigidTolerance: params.rigidTolerance,
+          maxContactPointDisplacement: params.maxContactPointDisplacement,
+          checkLoopContinuity: params.checkLoopContinuity,
+        };
+        const analysisResult = await analyze(playback, {
           rigidRegions: params.rigidRegions,
           contactPoints: params.contactPoints,
           locomotion: params.locomotion && { kind: params.locomotion.kind, stridePx: params.locomotion.pxPerFrame, facing: params.locomotion.facing },
-          thresholds: {
-            pixelDiffThreshold: params.pixelDiffThreshold,
-            maxAdjacentChangeRatio: params.maxAdjacentChangeRatio,
-            maxCenterShift: params.maxCenterShift,
-            maxAreaChangeRatio: params.maxAreaChangeRatio,
-            maxCelPositionJump: params.maxCelPositionJump,
-            rigidTolerance: params.rigidTolerance,
-            maxContactPointDisplacement: params.maxContactPointDisplacement,
-            checkLoopContinuity: params.checkLoopContinuity,
-          },
+          thresholds,
         });
 
         const evidence = params.includeEvidence === false
@@ -414,31 +419,31 @@ export function registerAnimationInspectionTools(
           reason: undefined as string | undefined,
         };
 
-        if (workflowState) {
+        // Another order, other limits and more things to check are fine for looking closer. What counts for the work
+        // under review is the order in which the file plays, measured without any choice of who asks.
+        const standing = resolveAnimationPlayback(inspection, { ...params, direction: undefined });
+        const sameOrder = standing.frameNumbers.join() === playback.frameNumbers.join() && standing.loopsContinuously === playback.loopsContinuously;
+        if (workflowState && standing.frameNumbers.length <= MAX_ANALYSIS_FRAMES) {
+          const asIs = sameOrder && !params.rigidRegions && !params.contactPoints && !params.locomotion && Object.values(thresholds).every((limit) => limit === undefined || limit === 0);
+          const measured = asIs ? analysisResult : await analyze(standing);
+          const { totalFrames, totalDurationMs, totalFindings, findingsCount, truncated, warningCount, infoCount } = measured.summary;
           workflowState.registerTemporalAnalysis({
             analysisId,
             revision: effectiveRevision,
-            temporalHash: analysisResult.temporalHash,
+            temporalHash: measured.temporalHash,
             targetSelection: {
-              tagName: playback.tagName ?? undefined,
-              frameRange: { from: playback.fromFrame, to: playback.toFrame },
-              frameNumbers: playback.frameNumbers,
+              tagName: standing.tagName ?? undefined,
+              frameRange: { from: standing.fromFrame, to: standing.toFrame },
+              frameNumbers: standing.frameNumbers,
             },
             playback: {
-              frameNumbers: playback.frameNumbers,
-              tagName: playback.tagName ?? undefined,
-              direction: playback.direction,
-              loop: playback.loopsContinuously,
+              frameNumbers: standing.frameNumbers,
+              tagName: standing.tagName ?? undefined,
+              direction: standing.direction,
+              loop: standing.loopsContinuously,
             },
-            summary: {
-              totalFrames: analysisResult.summary.totalFrames,
-              totalDurationMs: analysisResult.summary.totalDurationMs,
-              totalFindings: analysisResult.summary.totalFindings,
-              findingsCount: analysisResult.summary.findingsCount,
-              truncated: analysisResult.summary.truncated,
-              warningCount: analysisResult.summary.warningCount,
-              infoCount: analysisResult.summary.infoCount,
-            },
+            summary: { totalFrames, totalDurationMs, totalFindings, findingsCount, truncated, warningCount, infoCount },
+            warnings: [...measured.warnings, ...(asIs || !sameOrder ? [] : analysisResult.warnings)],
             recordedAt: new Date().toISOString(),
           });
 

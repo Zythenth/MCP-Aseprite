@@ -2,6 +2,7 @@ import path from "node:path";
 import { APPROVAL_FORMAT, createRequest } from "../approval/approvalRequest.js";
 import { ApprovalStore } from "../approval/approvalStore.js";
 import { agentText, ApprovalWindow, plainText } from "../approval/approvalWindow.js";
+import { roughWidth, TEXT_WIDTH } from "../approval/labels.js";
 import { hashPixels } from "../image/pixelHash.js";
 import { listNumbers } from "../image/numberRuns.js";
 import { decodePngBufferSync } from "../image/png.js";
@@ -50,7 +51,7 @@ export class ApprovalState {
         return this.store.list().filter(({ request }) => isSameDocument(request.document, document));
     }
     /** The receipt, when a person approved exactly what is about to be exported. */
-    requireApproved(approvalId, { document, frames, sequence }) {
+    requireApproved(approvalId, { document, frames, sequences }) {
         if (!approvalId)
             throw new ApprovalError("APPROVAL_REQUIRED", "Final export requires humanApprovalId from request_human_approval.");
         const approval = this.find(approvalId), { request, answer } = approval;
@@ -67,10 +68,22 @@ export class ApprovalState {
         const changed = frames.filter(({ frameNumber, durationMs, image }) => shown.get(frameNumber).durationMs !== durationMs || shown.get(frameNumber).pixels !== hashPixels(image));
         if (changed.length)
             throw new ApprovalError("APPROVAL_STALE", `Frame(s) ${changed.map(({ frameNumber }) => frameNumber).join(", ")} changed after the person approved them. Ask for approval again.`);
-        if (sequence.length > 1 && !request.animations.some(({ frameNumbers }) => frameNumbers.join() === sequence.join())) {
+        if (sequences.some((sequence) => sequence.length > 1 && !request.animations.some(({ frameNumbers }) => frameNumbers.join() === sequence.join()))) {
             throw new ApprovalError("APPROVAL_OF_OTHER_ART", `The person saw these animations: ${request.animations.map(({ name }) => name).join(", ")}. The one to export plays other frames or another order.`);
         }
         return receiptOf(approval);
+    }
+    /** The approval of this art, when there is one. When its open points took more than one window, all that were accepted. */
+    current(art) {
+        const receipts = this.list(art.document).filter(({ answer }) => answer?.decision === "approved").flatMap(({ request }) => {
+            try {
+                return [this.requireApproved(request.approvalId, art)];
+            }
+            catch {
+                return [];
+            }
+        });
+        return receipts.length ? { ...receipts[0], acceptedPoints: receipts.flatMap(({ acceptedPoints }) => acceptedPoints) } : null;
     }
     find(approvalId) {
         const approval = this.store.get(approvalId);
@@ -90,6 +103,7 @@ export function receiptOf({ request, answer }) {
     return {
         approvalId, decision, feedback, decidedAt, contentHash,
         shown: { filename: request.document.filename, frames: listNumbers(request.frames.map(({ frameNumber }) => frameNumber)), animations: request.animations.map(({ name }) => name) },
+        acceptedPoints: decision === "approved" ? request.points : [],
     };
 }
 /** The picture was on disk, where something else may have written. */
@@ -104,16 +118,31 @@ function showsWhatWasFrozen({ request, sheet }) {
     }
 }
 const TIMELINE = /^(?:linha do tempo|quadro \d+)$/;
+/** Two lines of the window for the points of each side. */
+const POINTS_WIDTH = 2 * TEXT_WIDTH;
+const pointsText = (points, from) => {
+    const texts = points.filter((point) => point.from === from).map(({ text }) => text);
+    return texts.length ? [`${from === "program" ? "O programa aponta" : "Em aberto"}: ${texts.join("; ")}`] : [];
+};
+/** The points that fit in the window, one of each side at least. What a person did not see, they did not accept. */
+export function pointsThatFit(points) {
+    const kept = [];
+    for (const point of points) {
+        if (!kept.some(({ from }) => from === point.from) || roughWidth(pointsText([...kept, point], point.from)[0]) <= POINTS_WIDTH)
+            kept.push(point);
+    }
+    return kept;
+}
 function reviewOf({ request, sheet }) {
-    const { width, height, frames, animations, document } = request;
+    const { width, height, frames, animations, document, points } = request;
     const position = new Map(frames.map(({ frameNumber }, index) => [frameNumber, index + 1]));
     const duration = new Map(frames.map(({ frameNumber, durationMs }) => [frameNumber, durationMs]));
     const many = (count, one, more) => `${count} ${count === 1 ? one : more}`;
     const name = plainText(path.basename(document.filename));
     return {
         approvalId: request.approvalId, contentHash: request.contentHash, title: "Aprovação de arte",
-        facts: [`Arquivo "${name.length > 48 ? `${name.slice(0, 45)}...` : name}": ${width}x${height}, ${many(frames.length, "quadro", "quadros")}, ${many(animations.length, "animação", "animações")}`],
-        notes: agentText([request.title, request.summary].filter(Boolean).join(": ")),
+        facts: [`Arquivo "${name.length > 48 ? `${name.slice(0, 45)}...` : name}": ${width}x${height}, ${many(frames.length, "quadro", "quadros")}, ${many(animations.length, "animação", "animações")}`, ...pointsText(points, "program")],
+        notes: [...agentText([request.title, request.summary].filter(Boolean).join(": ")), ...pointsText(points, "agent").flatMap((text) => agentText(text, 99))],
         choices: ALL_CHOICES,
         art: {
             sheetPng: sheet.toString("base64"), columns: sheetColumns(frames.length), frameWidth: width, frameHeight: height,

@@ -69,7 +69,7 @@ export function createMcpServer(dispatcher, stateTracker, options = {}) {
     if (enabledToolsets.has("files"))
         registerFileTools(toolRegistrar, activeDispatcher, activeStateTracker, workflowState, approvalState);
     if (enabledToolsets.has("files"))
-        registerEngineExportTools(toolRegistrar, activeDispatcher, activeStateTracker);
+        registerEngineExportTools(toolRegistrar, activeDispatcher, activeStateTracker, approvalState);
     if (enabledToolsets.has("files"))
         registerBatchExportTools(toolRegistrar, activeDispatcher);
     if (enabledToolsets.has("shapes"))
@@ -91,9 +91,9 @@ export function createMcpServer(dispatcher, stateTracker, options = {}) {
     if (enabledToolsets.has("animation")) {
         registerAnimationInspectionTools(toolRegistrar, activeDispatcher, activeStateTracker, workflowState);
         registerBatchTools(toolRegistrar, activeDispatcher, activeStateTracker);
-        registerWorkflowTools(toolRegistrar, activeDispatcher, activeStateTracker, workflowState, others);
+        registerWorkflowTools(toolRegistrar, activeDispatcher, activeStateTracker, workflowState, others, approvalState);
         registerPixelMotionTools(toolRegistrar, activeDispatcher, activeStateTracker);
-        registerApprovalTools(toolRegistrar, activeDispatcher, activeStateTracker, approvalState);
+        registerApprovalTools(toolRegistrar, activeDispatcher, activeStateTracker, approvalState, workflowState);
         registerDirectionalActionTools(toolRegistrar, activeDispatcher, activeStateTracker);
     }
     if (enabledToolsets.has("pixel-art"))

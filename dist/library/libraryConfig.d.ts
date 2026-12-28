@@ -36,12 +36,12 @@ export declare const libraryConfigSchema: z.ZodEffects<z.ZodObject<{
         category: z.ZodOptional<z.ZodArray<z.ZodEffects<z.ZodString, string, string>, "many">>;
     }, "strict", z.ZodTypeAny, {
         type: string[];
-        faction?: string[] | undefined;
         category?: string[] | undefined;
+        faction?: string[] | undefined;
     }, {
         type?: string[] | undefined;
-        faction?: string[] | undefined;
         category?: string[] | undefined;
+        faction?: string[] | undefined;
     }>>;
     /** Name of the animation that holds the reference pose of an entity. */
     basePose: z.ZodDefault<z.ZodEffects<z.ZodString, string, string>>;
@@ -63,8 +63,8 @@ export declare const libraryConfigSchema: z.ZodEffects<z.ZodObject<{
     };
     vocabulary: {
         type: string[];
-        faction?: string[] | undefined;
         category?: string[] | undefined;
+        faction?: string[] | undefined;
     };
     basePose: string;
     models: string[];
@@ -83,8 +83,8 @@ export declare const libraryConfigSchema: z.ZodEffects<z.ZodObject<{
     } | undefined;
     vocabulary?: {
         type?: string[] | undefined;
-        faction?: string[] | undefined;
         category?: string[] | undefined;
+        faction?: string[] | undefined;
     } | undefined;
     basePose?: string | undefined;
     models?: string[] | undefined;
@@ -103,8 +103,8 @@ export declare const libraryConfigSchema: z.ZodEffects<z.ZodObject<{
     };
     vocabulary: {
         type: string[];
-        faction?: string[] | undefined;
         category?: string[] | undefined;
+        faction?: string[] | undefined;
     };
     basePose: string;
     models: string[];
@@ -123,8 +123,8 @@ export declare const libraryConfigSchema: z.ZodEffects<z.ZodObject<{
     } | undefined;
     vocabulary?: {
         type?: string[] | undefined;
-        faction?: string[] | undefined;
         category?: string[] | undefined;
+        faction?: string[] | undefined;
     } | undefined;
     basePose?: string | undefined;
     models?: string[] | undefined;

@@ -47,6 +47,17 @@ export declare const requestSchema: z.ZodObject<{
         name: string;
         frameNumbers: number[];
     }>, "many">;
+    /** Open points of the work that were on the screen. Approving accepts them, for this art only. */
+    points: z.ZodArray<z.ZodObject<{
+        from: z.ZodEnum<["program", "agent"]>;
+        text: z.ZodString;
+    }, "strip", z.ZodTypeAny, {
+        text: string;
+        from: "program" | "agent";
+    }, {
+        text: string;
+        from: "program" | "agent";
+    }>, "many">;
     contentHash: z.ZodString;
 }, "strip", z.ZodTypeAny, {
     document: {
@@ -61,6 +72,10 @@ export declare const requestSchema: z.ZodObject<{
     width: number;
     height: number;
     format: 1;
+    points: {
+        text: string;
+        from: "program" | "agent";
+    }[];
     approvalId: string;
     contentHash: string;
     title: string;
@@ -83,6 +98,10 @@ export declare const requestSchema: z.ZodObject<{
     width: number;
     height: number;
     format: 1;
+    points: {
+        text: string;
+        from: "program" | "agent";
+    }[];
     approvalId: string;
     contentHash: string;
     title: string;
@@ -129,8 +148,9 @@ export interface ArtToShow {
         name: string;
         frameNumbers: number[];
     }>;
+    points?: ApprovalRequest["points"];
 }
-/** Identity of what the window shows: pixels, durations and the order in which they play. */
-export declare function hashShown({ width, height, frames, animations }: Pick<ApprovalRequest, "width" | "height" | "frames" | "animations">): string;
+/** Identity of what the window shows: pixels, durations, the order in which they play, and the open points. */
+export declare function hashShown({ width, height, frames, animations, points }: Pick<ApprovalRequest, "width" | "height" | "frames" | "animations" | "points">): string;
 export declare function createRequest(art: ArtToShow, about: Pick<ApprovalRequest, "document" | "title" | "summary">, now?: Date): ApprovalRequest;
 //# sourceMappingURL=approvalRequest.d.ts.map

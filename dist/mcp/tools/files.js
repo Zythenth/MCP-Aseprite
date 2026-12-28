@@ -9,7 +9,7 @@ import { validateOpenPath, validateSaveAsPath, validateExportPngPath, getAllowed
 import { decodePngBase64Sync, decodePngBufferSync } from "../../image/png.js";
 import { analyzeImagePalette } from "../../image/pixelArt.js";
 import { resolveAnimationPlayback, } from "../animationSelection.js";
-import { bridgeToolError, bridgeToolResult } from "./common.js";
+import { bridgeToolError, bridgeToolResult, DRAFT } from "./common.js";
 import { approvalFailure, documentOf, readFrames } from "./approval.js";
 import { gifTimingNote } from "./animation.js";
 import { exportFromEditor, saveActiveSprite } from "../editorFiles.js";
@@ -328,7 +328,7 @@ export function registerFileTools(server, dispatcher, stateTracker, workflowStat
             const { outputPath: _, overwrite = false, ...options } = params;
             const [res] = await exportFromEditor(dispatcher, [{ command: "export_png", params: options, target: { path: canonicalPath, overwrite }, timeoutMs: 30_000 }]);
             return {
-                content: [{ type: "text", text: JSON.stringify(res, null, 2) }],
+                content: [{ type: "text", text: JSON.stringify({ ...res, ...DRAFT }, null, 2) }],
             };
         }
         catch (err) {
@@ -377,7 +377,7 @@ export function registerFileTools(server, dispatcher, stateTracker, workflowStat
             const canonicalPath = validateExportPngPath(params.outputPath, params.overwrite ?? false, undefined, true);
             const { outputPath: _, overwrite = false, ...options } = params;
             const [result] = await exportFromEditor(dispatcher, [{ command: "export_sprite_sheet", params: options, target: { path: canonicalPath, overwrite }, timeoutMs: 60_000 }]);
-            return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }] };
+            return { content: [{ type: "text", text: JSON.stringify({ ...result, ...DRAFT }, null, 2) }] };
         }
         catch (error) {
             return bridgeToolError(error);
@@ -592,7 +592,7 @@ export function registerFileTools(server, dispatcher, stateTracker, workflowStat
         columns: z.number().int().min(1).max(64).optional(),
         spacing: z.number().int().min(0).max(64).optional().default(0),
         overwrite: z.boolean().optional().default(false),
-        final: z.boolean().optional().default(false).describe("Whether this export represents final delivery gated by animation workflow completion"),
+        final: z.boolean().optional().default(false).describe("Final delivery: needs a human approval of exactly what is exported, and the workflow complete when it is strict. Without it, the export is a draft"),
         strictWorkflowValidation: z.boolean().optional().default(false).describe("Whether strict workflow validation is enforced"),
         humanApprovalId: z.string().uuid().optional().describe("Approved receipt returned by request_human_approval; required for final exports"),
     }, async (params) => {
@@ -606,71 +606,25 @@ export function registerFileTools(server, dispatcher, stateTracker, workflowStat
             const activeWorkflow = workflowState?.getWorkflow() ?? null;
             const gateRequired = isFinal && (isStrict || Boolean(activeWorkflow?.strictCompletionRequired));
             let completionEvidence;
+            const incomplete = (error, currentRevision, failedGates) => ({
+                content: [{ type: "text", text: JSON.stringify({
+                            success: false, code: "WORKFLOW_COMPLETION_REQUIRED", error, currentRevision, failedGates, failedGateNames: failedGates.map(({ name }) => name),
+                        }) }],
+                isError: true,
+            });
+            /** Points in the open are left for the approval, where a person may have accepted them. */
+            const failing = (accepted) => {
+                const { gates, currentRevision } = workflowState.validateCompletion(accepted);
+                const failed = Object.entries(gates).filter(([name, { passed }]) => !passed && (accepted !== undefined || name !== "pointsSettled")).map(([name, { message }]) => ({ name, message }));
+                return failed.length ? incomplete("Final export blocked: the animation workflow is not complete.", currentRevision, failed) : null;
+            };
             if (gateRequired) {
                 if (!workflowState || !activeWorkflow) {
-                    const currentRevision = workflowState ? workflowState.getRevision() : stateTracker.getRevision();
-                    return {
-                        content: [
-                            {
-                                type: "text",
-                                text: JSON.stringify({
-                                    success: false,
-                                    code: "WORKFLOW_COMPLETION_REQUIRED",
-                                    error: "Final export requires an active animation workflow and completion verification.",
-                                    currentRevision,
-                                    failedGates: [{ name: "workflowExists", message: "No active animation workflow." }],
-                                    failedGateNames: ["workflowExists"],
-                                    unresolvedCounts: { critical: 0, high: 0, medium: 0, low: 0 },
-                                }, null, 2),
-                            },
-                        ],
-                        isError: true,
-                    };
+                    return incomplete("Final export requires an active animation workflow and completion verification.", workflowState?.getRevision() ?? stateTracker.getRevision(), [{ name: "workflowExists", message: "No active animation workflow." }]);
                 }
-                const validation = workflowState.validateCompletion();
-                if (!validation.isComplete) {
-                    const failedGates = Object.entries(validation.gates)
-                        .filter(([_, g]) => !g.passed)
-                        .map(([name, g]) => ({ name, message: g.message }));
-                    return {
-                        content: [
-                            {
-                                type: "text",
-                                text: JSON.stringify({
-                                    success: false,
-                                    code: "WORKFLOW_COMPLETION_REQUIRED",
-                                    error: "Final export blocked: animation workflow completion criteria not met.",
-                                    currentRevision: validation.currentRevision,
-                                    failedGates,
-                                    failedGateNames: failedGates.map((g) => g.name),
-                                    unresolvedCounts: validation.unresolvedFindings,
-                                }, null, 2),
-                            },
-                        ],
-                        isError: true,
-                    };
-                }
-                const evidence = workflowState.getCompletionEvidence();
-                if (!evidence) {
-                    return {
-                        content: [
-                            {
-                                type: "text",
-                                text: JSON.stringify({
-                                    success: false,
-                                    code: "WORKFLOW_COMPLETION_REQUIRED",
-                                    error: "Final export blocked: current completion evidence is unavailable.",
-                                    currentRevision: validation.currentRevision,
-                                    failedGates: [{ name: "completionEvidence", message: "Current completion evidence is unavailable." }],
-                                    failedGateNames: ["completionEvidence"],
-                                    unresolvedCounts: validation.unresolvedFindings,
-                                }, null, 2),
-                            },
-                        ],
-                        isError: true,
-                    };
-                }
-                completionEvidence = evidence;
+                const blocked = failing();
+                if (blocked)
+                    return blocked;
             }
             if (isFinal && !approvalState) {
                 throw new Error("Final export approval gate is unavailable; restart the MCP server with the bundled tools.");
@@ -687,10 +641,19 @@ export function registerFileTools(server, dispatcher, stateTracker, workflowStat
             if (playback.frameNumbers.length > MAX_ANIMATION_EXPORT_FRAMES) {
                 throw new Error(`Animation export is limited to ${MAX_ANIMATION_EXPORT_FRAMES} playback frames.`);
             }
-            const humanApproval = isFinal ? approvalState.requireApproved(params.humanApprovalId, {
-                document: documentOf(stateTracker, inspection), sequence: params.format === "png" ? playback.frameNumbers.slice(0, 1) : playback.frameNumbers,
-                frames: await readFrames(dispatcher, inspection, params.format === "png" ? playback.frameNumbers.slice(0, 1) : playback.frameNumbers),
-            }) : undefined;
+            const exported = params.format === "png" ? playback.frameNumbers.slice(0, 1) : playback.frameNumbers;
+            let humanApproval;
+            if (isFinal) {
+                const art = { document: documentOf(stateTracker, inspection), sequences: [exported], frames: await readFrames(dispatcher, inspection, exported) };
+                const { approvalId } = approvalState.requireApproved(params.humanApprovalId, art);
+                humanApproval = { ...approvalState.current(art), approvalId };
+            }
+            if (gateRequired) {
+                const blocked = failing(humanApproval.acceptedPoints);
+                if (blocked)
+                    return blocked;
+                completionEvidence = workflowState.getCompletionEvidence(humanApproval.acceptedPoints, humanApproval.approvalId) ?? undefined;
+            }
             const roots = getAllowedRoots();
             const projectRoot = resolveProjectRoot(undefined, roots);
             const overwrite = params.overwrite ?? false;
@@ -721,7 +684,7 @@ export function registerFileTools(server, dispatcher, stateTracker, workflowStat
                                 scale,
                                 overwrite,
                                 ...(completionEvidence ? { completionEvidence } : {}),
-                                ...(humanApproval ? { humanApproval } : {}),
+                                ...(humanApproval ? { delivery: "final", humanApproval } : DRAFT),
                             }, null, 2) }] };
             }
             if (params.outputDirectory || params.baseName) {
@@ -748,7 +711,7 @@ export function registerFileTools(server, dispatcher, stateTracker, workflowStat
                                 format: params.format,
                                 playback,
                                 ...(completionEvidence ? { completionEvidence } : {}),
-                                ...(humanApproval ? { humanApproval } : {}),
+                                ...(humanApproval ? { delivery: "final", humanApproval } : DRAFT),
                             }, null, 2) }] };
             }
             const outputPath = validateExportPngPath(params.outputPath, overwrite, roots, true, projectRoot);
@@ -763,7 +726,7 @@ export function registerFileTools(server, dispatcher, stateTracker, workflowStat
                                 playback,
                                 sourceFrame,
                                 ...(completionEvidence ? { completionEvidence } : {}),
-                                ...(humanApproval ? { humanApproval } : {}),
+                                ...(humanApproval ? { delivery: "final", humanApproval } : DRAFT),
                             }, null, 2) }] };
             }
             const [result] = await exportFromEditor(dispatcher, [{ command: "export_sprite_sheet", target: { path: outputPath, overwrite }, timeoutMs: 60_000, params: {
@@ -778,7 +741,7 @@ export function registerFileTools(server, dispatcher, stateTracker, workflowStat
                             format: params.format,
                             playback,
                             ...(completionEvidence ? { completionEvidence } : {}),
-                            ...(humanApproval ? { humanApproval } : {}),
+                            ...(humanApproval ? { delivery: "final", humanApproval } : DRAFT),
                         }, null, 2) }] };
         }
         catch (error) {

@@ -3,7 +3,7 @@ import path from "node:path";
 import { z } from "zod";
 import { getAllowedRoots, isPathWithinRoots, resolveProjectPath, resolveProjectRoot, validateDirectoryPath, validateExportPngPath } from "../../security/fileAccess.js";
 import { checkBeforeOpening } from "../../security/fileIntegrity.js";
-import { bridgeToolError } from "./common.js";
+import { bridgeToolError, DRAFT } from "./common.js";
 import { exportFromEditor } from "../editorFiles.js";
 const MAX_BATCH_FILES = 256;
 async function findSpriteFiles(directory) {
@@ -90,6 +90,7 @@ export function registerBatchExportTools(server, dispatcher) {
                 }
             }
             return { content: [{ type: "text", text: JSON.stringify({
+                            ...DRAFT,
                             success: true, inputDirectory, outputDirectory, format: args.format, filesProcessed: sources.length, outputs,
                             ...(unsaved.size ? { warnings: [`These are open with changes that were not saved. The files have what is on the disk: ${[...unsaved].join(", ")}`] } : {}),
                         }, null, 2) }] };
