@@ -15,7 +15,7 @@ export declare function exportFromEditor(dispatcher: CommandDispatcher, exports:
     text: string | ((exported: string[]) => string);
 }>, 
 /** Called with the finished files right before they take their places. */
-onReady?: (exported: string[], results: Array<Record<string, any>>) => void): Promise<Array<Record<string, any>>>;
+onReady?: (exported: string[], results: Array<Record<string, any>>, texts: string[]) => void): Promise<Array<Record<string, any>>>;
 export interface SavedSprite {
     success: true;
     filename: string;

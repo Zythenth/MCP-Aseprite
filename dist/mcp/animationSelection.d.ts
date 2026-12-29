@@ -10,7 +10,21 @@ export interface AnimationTagSummary {
     to: number;
     direction: AnimationDirection;
     repeats: number;
+    events?: FrameEvent[];
 }
+/** Something that the game does in a frame. `frameNumber` is of the sprite. */
+export interface FrameEvent {
+    frameNumber: number;
+    name: string;
+    payload?: string;
+}
+/**
+ * The events that the tags keep in the file, and the ones of the call. Two with one name in a frame are two when their
+ * payloads differ. One of the call takes the place of the ones of the tags with its name in that frame.
+ */
+export declare function eventsOf(tags: ReadonlyArray<{
+    events?: readonly FrameEvent[];
+}>, called?: readonly FrameEvent[]): FrameEvent[];
 export interface AnimationCelSummary {
     frameNumber: number;
     x: number;

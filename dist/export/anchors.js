@@ -1,4 +1,4 @@
-const WRITTEN = /^\d+:-?\d+,-?\d+(?:\s+\d+:-?\d+,-?\d+)*$/;
+const WRITTEN = /^\d+:(?:-?\d+,-?\d+|none)(?:\s+\d+:(?:-?\d+,-?\d+|none))*$/;
 /** Positions of every frame as a short text: only where they change, and "none" where the point is not in the art. */
 export const POSITIONS = /^(?:\d+:(?:-?\d+,-?\d+|none)(?: |$))*$/;
 export function writePositions(positions) {
@@ -10,6 +10,10 @@ export function readPositions(text, frames) {
     let now = null;
     return Array.from({ length: frames }, (_, index) => { const next = marks.get(index + 1); return now = next === undefined ? now : next; });
 }
+/** Whether its positions are in its data. */
+export const isWritten = ({ data }) => WRITTEN.test(data?.trim() ?? "");
+/** Whether a person moved it by hand, frame by frame. A script reads these places, and cannot write them. */
+export const movedByHand = ({ keys }) => keys.length > 1;
 /** Meant as positions and written in another way, which would otherwise be ignored without a word. */
 const ALMOST_WRITTEN = /^\d+\s*:\s*-?\d+\s*,/;
 /** Slices that mark a point of the art, such as a foot or the tip of a weapon: the ones with a pivot, or with positions written in their data. */
@@ -17,18 +21,18 @@ export const isAnchor = ({ data, keys }) => keys.some(({ pivot }) => pivot !== n
 /**
  * Where an anchor is in each frame, in pixels of the canvas, or null where it is not. A person moves the slice in the
  * editor, frame by frame. A script can only place it once, so an agent writes the other frames in the data of the slice,
- * as in "1:12,20 5:13,20". In both, a position holds until the next one.
+ * as in "1:12,20 5:13,20 9:none". In both, a position holds until the next one.
  */
 export function anchorPositions(slice, frames) {
     const text = slice.data?.trim() ?? "", written = WRITTEN.test(text);
     if (!written && /^\d+\s*:/.test(text)) {
-        throw new Error(`The data of the slice '${slice.name}' looks like positions and cannot be read: ${JSON.stringify(text.slice(0, 80))}. Write each one as frame:x,y, with one space between them, as in "1:12,20 5:13,20".`);
+        throw new Error(`The data of the slice '${slice.name}' looks like positions and cannot be read: ${JSON.stringify(text.slice(0, 80))}. Write each one as frame:x,y, with one space between them, as in "1:12,20 5:13,20 9:none".`);
     }
     if (written && slice.keys.length > 1) {
         throw new Error(`The slice '${slice.name}' has positions in its data and others set by hand in the editor. Clear one of them, so that it is clear which ones count.`);
     }
     const marks = written
-        ? text.split(/\s+/).map((mark) => { const [frameNumber, x, y] = mark.split(/[:,]/).map(Number); return { frameNumber, at: { x, y } }; })
+        ? text.split(/\s+/).map((mark) => { const [frameNumber, x, y] = mark.split(/[:,]/); return { frameNumber: Number(frameNumber), at: x === "none" ? null : { x: Number(x), y: Number(y) } }; })
         // Without a size, the slice was removed from there on.
         : slice.keys.map(({ frameNumber, bounds, pivot }) => ({ frameNumber, at: bounds.width > 0 && bounds.height > 0 ? { x: bounds.x + (pivot?.x ?? 0), y: bounds.y + (pivot?.y ?? 0) } : null }));
     const outside = marks.find(({ frameNumber }) => frameNumber < 1 || (written && frameNumber > frames));

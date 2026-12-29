@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { celPixels, hasRealEditor, hasScreen, RealEditor, sleep } from "./harness/editor.js";
+import { celPixels, hasRealEditor, hasScreen, RealEditor, sleep, SLACK } from "./harness/editor.js";
 
 const RED = "#FF0000FF", GREEN = "#00FF00FF", BLUE = "#0000FFFF";
 const rows = (count: number, color = RED) => Array.from({ length: count }, (_, index) => ({ x: index % 30, y: Math.floor(index / 30), color }));
@@ -93,7 +93,8 @@ describe.skipIf(!hasRealEditor)("painting that the user sees, in the real editor
     await editor.ok("finish_live_painting");
     expect(times[0]).toBeGreaterThan(60 * 48 * 0.85);
     if (!process.env.CI) expect(times[0]).toBeLessThan(60 * 48 * 1.15);
-    expect(times[1]).toBeLessThan(times[0] / 3);
+    // Without the wait, it is 12 times faster. The rest is what the computer takes, and a shared one takes more.
+    expect(times[1]).toBeLessThan(times[0] / (SLACK === 1 ? 3 : 2));
   });
 
   // Windows has no signal that stops a program for a while.

@@ -18,6 +18,8 @@ import { checkAgainstProfile, describeDeviation } from "../../project-profile/ch
 import { loadProfile } from "../../project-profile/profile.js";
 import { readPositions, writePositions } from "../../export/anchors.js";
 import { checkSprite } from "../projectProfile.js";
+import { eventsOf } from "../animationSelection.js";
+import { frameEvent } from "../parameters.js";
 import { summarizeReviews } from "../artReviews.js";
 import { isPlaceIn, isVersionOf, paintedRegion } from "../pointedOut.js";
 import { MOST_ROUNDS, notLookedAgain, outsideReviewOf, shownFrames, stillThere, tellOutside } from "../refinement.js";
@@ -275,8 +277,8 @@ export function registerLibraryTools(server, dispatcher, window, reviews, inUse,
         consulted: z.array(z.object({ id: nameSchema.describe("The id of a reference, or the assetId of an original"), version: z.number().int().positive().optional().describe("Needed for an original, and left out for a reference") })).max(64).optional().describe("References and versions you looked at"),
         opinion: z.string().max(4000).optional().describe("Your opinion: strengths, doubts, what changed. It is shown as the opinion of the agent"),
         trial: z.boolean().optional().default(false).describe("Test piece, kept apart and never sent to the official folder"),
-        events: z.array(z.object({ frameNumber: z.number().int().positive().describe("Frame where it happens"), name: z.string().min(1).max(128), payload: z.string().max(1024).optional() }).strict()).max(256).optional().describe("What the game does on a frame, such as a step. They go with the art, like its anchors"),
-    }, async ({ assetId, consulted, opinion, trial, events = [], ...about }) => {
+        events: z.array(frameEvent()).max(256).optional().describe("What the game does on a frame, such as a step, besides the ones that the tags have. They go with the art, like its anchors"),
+    }, async ({ assetId, consulted, opinion, trial, events: added, ...about }) => {
         try {
             const library = open();
             if (!isPathWithinRoots(library.root, getAllowedRoots()))
@@ -286,6 +288,7 @@ export function registerLibraryTools(server, dispatcher, window, reviews, inUse,
             if (!trial)
                 openDelivery(library, profile)?.plan(assetId, about);
             const capture = await captureActiveSprite(dispatcher, library.root);
+            const events = eventsOf(capture.inspection.tags, added);
             const outsideProfile = profile && await checkSprite(dispatcher, profile, { inspection: capture.inspection, frames: capture.frames, anchors: capture.anchors, events, assetId, subject: about });
             const measured = { ...await measureCapture(capture), ...(outsideProfile ? { outsideProfile: outsideProfile.map(({ rule, message, frames, count }) => ({ rule, message, ...(frames ? { frames } : {}), ...(count ? { count } : {}) })) } : {}) };
             const hashes = capture.frames.map(hashPixels), shown = hashes.map((hash, index) => ({ frameNumber: index + 1, hash })), look = reviews && outsideReviewOf(reviews, shown), again = reviews ? notLookedAgain(reviews, shown) : [];

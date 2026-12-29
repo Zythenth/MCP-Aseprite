@@ -1,3 +1,4 @@
+import { anchorPositions, isAnchor, isWritten, movedByHand, writePositions } from "../../export/anchors.js";
 import { z } from "zod";
 import { decodeBridgeCanvas } from "../../image/bridgeCanvas.js";
 import { buildClusterTween } from "../../image/pixelMotion.js";
@@ -101,7 +102,27 @@ function paintFrame(frameNumber, layerId, source, grid) {
 }
 function newTag(plan, name, frames) {
     const repeats = ["walk", "run", "idle"].includes(plan.action) ? 0 : 1;
-    return { command: "create_tag", params: { name, fromFrame: frames[0], toFrame: frames.at(-1), direction: "forward", repeats } };
+    const events = plan.events.map(({ frameOffset, ...event }) => ({ ...event, frameNumber: frames[frameOffset] }));
+    return { command: "create_tag", params: { name, fromFrame: frames[0], toFrame: frames.at(-1), direction: "forward", repeats, ...(events.length ? { events } : {}) } };
+}
+/**
+ * An anchor with only a pivot is in one place for the whole sprite, so its positions are written, with the copies on the
+ * other side. The ones that are already written go with the frames by themselves, in the bridge.
+ */
+function mirrorAnchors(anchors, { frames, width, from, to }) {
+    const steps = [], notMirrored = [];
+    for (const slice of anchors) {
+        if (!movedByHand(slice) && slice.data?.trim() && isWritten(slice))
+            continue;
+        const before = anchorPositions(slice, frames), copies = before.slice(from - 1, to).map((at) => at && { x: width - 1 - at.x, y: at.y });
+        if (copies.every((at, index) => at?.x === before[from - 1 + index]?.x))
+            continue;
+        if (movedByHand(slice) || slice.data?.trim() || anchors.filter(({ name }) => name === slice.name).length > 1)
+            notMirrored.push(slice.name);
+        else
+            steps.push({ command: "update_slice", params: { name: slice.name, data: writePositions([...before.slice(0, to), ...copies, ...before.slice(to)]) } });
+    }
+    return { steps, notMirrored };
 }
 function keyPoseOutputIndices(keyPoseCount, frameCount) {
     if (keyPoseCount > frameCount)
@@ -176,7 +197,7 @@ function evaluateArmSwing(swing) {
     };
 }
 export function registerDirectionalActionTools(server, dispatcher, state) {
-    server.tool("plan_directional_animation", "Builds a directional pixel-art action plan for walk, run, idle, attack, hit, death, dash, cast, or interaction. It produces per-direction tags, pose choreography, timing, events for engine export, and explicit QA checks; it never invents or paints character pixels.", actionInputSchema, async (args) => {
+    server.tool("plan_directional_animation", "Plans an action in 4 or 8 directions: walk, run, idle, attack, hit, death, dash, cast or interaction. It tells the tags, what each pose does, the timing, the events for the game and what to check. It paints nothing.", actionInputSchema, async (args) => {
         try {
             return { content: [{ type: "text", text: JSON.stringify({ success: true, plan: planFromArgs(args) }) }] };
         }
@@ -184,7 +205,7 @@ export function registerDirectionalActionTools(server, dispatcher, state) {
             return bridgeToolError(error);
         }
     });
-    server.tool("create_directional_animation_timeline", "Creates a complete 4- or 8-direction timeline by duplicating a supplied pose-base frame, applying the requested timing, and creating one tag per direction. The copied frames are deliberate editable pose slots: draw the action poses before QA; the tool does not pretend an unchanged pose is a finished walk, run, or attack.", { ...actionInputSchema, sourceFrame: z.number().int().positive() }, async (args) => {
+    server.tool("create_directional_animation_timeline", "Creates a complete 4- or 8-direction timeline from one base frame, with the timing, a tag for each direction, and the events of the action. The frames are copies: draw each pose in them, because the same pose over and over is no walk, run or attack.", { ...actionInputSchema, sourceFrame: z.number().int().positive() }, async (args) => {
         try {
             const plan = planFromArgs(args);
             const totalFrames = plan.tags.length * plan.framesPerDirection;
@@ -231,7 +252,7 @@ export function registerDirectionalActionTools(server, dispatcher, state) {
             return bridgeToolError(error);
         }
     });
-    server.tool("generate_directional_animation_from_key_poses", "Generates an editable 4- or 8-direction action cycle from two or more artist-drawn key poses per direction. It creates independent output frames, uses crisp same-color cluster interpolation only between supplied poses, applies timing and tags, and returns engine events. It never claims that interpolation replaces visual pose review.", { ...actionInputSchema, keyPoses: z.array(keyPoseSchema).min(4).max(8) }, async (args) => {
+    server.tool("generate_directional_animation_from_key_poses", "Makes a 4- or 8-direction action from two or more key poses that you drew for each direction, with in-betweens of the same colors, timing, tags and events. Look at every in-between afterwards: it is a proposal.", { ...actionInputSchema, keyPoses: z.array(keyPoseSchema).min(4).max(8) }, async (args) => {
         const proposed = [];
         try {
             const plan = planFromArgs(args);
@@ -359,7 +380,7 @@ export function registerDirectionalActionTools(server, dispatcher, state) {
             return proposalOr(error, proposed, "Make the frames and tags with create_directional_animation_timeline, and then paint each pose a part at a time, with observe_painting and paint_intervention.");
         }
     });
-    server.tool("analyze_directional_animation", "Runs deterministic temporal QA for every planned direction. It checks real tags, timings, duplicate frames, bounds, jitter, palette drift, loop seams, and supplied foot-contact coordinates. It reports visual-only checks separately instead of falsely claiming it can infer anatomy or weapon handedness from pixels.", {
+    server.tool("analyze_directional_animation", "Checks every direction of an action: tags, timing, equal frames, bounds, jitter, palette, loop seams and the foot contacts that you give. What only the eye can tell, such as anatomy or the hand of a weapon, is listed apart.", {
         ...actionInputSchema,
         contacts: z.array(contactSchema).max(128).default([]),
         groundContacts: z.array(groundContactSchema).max(32).default([]),
@@ -470,7 +491,7 @@ export function registerDirectionalActionTools(server, dispatcher, state) {
             return bridgeToolError(error);
         }
     });
-    server.tool("assess_directional_mirroring", "Makes the mirrorability decision explicit. It blocks automatic East/West mirroring when the reviewer declares a handed weapon, text, scars, lighting, equipment, or another non-mirrorable trait. A visual review remains mandatory because these semantic traits cannot be identified reliably from raw RGBA pixels alone.", {
+    server.tool("assess_directional_mirroring", "Says whether a side may be the mirror of the other, from what you declare: a weapon in one hand, text, scars, light or equipment on one side forbid it. Look at the art first: pixels do not tell these things.", {
         hasHandedWeapon: z.boolean().optional(),
         hasReadableText: z.boolean().optional(),
         hasAsymmetricScars: z.boolean().optional(),
@@ -478,7 +499,7 @@ export function registerDirectionalActionTools(server, dispatcher, state) {
         hasAsymmetricEquipment: z.boolean().optional(),
         declaredNonMirrorable: z.boolean().optional(),
     }, async (args) => ({ content: [{ type: "text", text: JSON.stringify({ success: true, decision: evaluateMirrorability(args) }) }] }));
-    server.tool("mirror_directional_animation", "Creates independent frames after a source tag, mirrors every layer horizontally, and creates a target tag. It requires an explicit safe mirrorability assessment and confirmation; it never mirrors a declared asymmetric character blindly.", {
+    server.tool("mirror_directional_animation", "Makes a new tag, after the source one, with its frames mirrored in every layer, its events, and its anchors on the other side. An anchor that a person moved by hand stays where it is, and the answer says so. It refuses art that you declare to be different on each side.", {
         sourceTagName: z.string().min(1).max(128),
         targetTagName: z.string().min(1).max(128),
         confirm: z.literal(true),
@@ -504,11 +525,15 @@ export function registerDirectionalActionTools(server, dispatcher, state) {
                 throw new Error("No image layers are available to mirror.");
             const sourceFrames = before.frames.filter((frame) => frame.frameNumber >= sourceTag.from && frame.frameNumber <= sourceTag.to);
             const targetFrames = sourceFrames.map((_, index) => sourceTag.to + 1 + index);
+            const { slices = [] } = await dispatcher.send("list_slices", { withKeys: true }, 30_000);
+            const { steps, notMirrored } = mirrorAnchors(slices.filter(isAnchor), { frames: before.frames.length, width: before.width, from: sourceTag.from, to: sourceTag.to });
             await runTogether(dispatcher, "mirrored animation", [
                 ...sourceFrames.map((frame, index) => newFrame(targetFrames[index], frame.durationMs, frame.frameNumber, true)),
                 { command: "create_tag", params: {
                         name: args.targetTagName, fromFrame: targetFrames[0], toFrame: targetFrames.at(-1), direction: sourceTag.direction, repeats: sourceTag.repeats,
+                        ...(sourceTag.events?.length ? { events: sourceTag.events.map((event) => ({ ...event, frameNumber: event.frameNumber + targetFrames.length })) } : {}),
                     } },
+                ...steps,
             ]);
             const after = await inspect(dispatcher);
             if (!after.tags.some((tag) => tag.name === args.targetTagName))
@@ -525,6 +550,7 @@ export function registerDirectionalActionTools(server, dispatcher, state) {
                             targetFrames,
                             mirroredLayers: [...layerNames.values()],
                             mirrorability: decision,
+                            ...(notMirrored.length ? { warnings: [`These anchors are on the same side as in the source, in frames ${targetFrames[0]} to ${targetFrames.at(-1)}, because a script cannot move them: ${notMirrored.join(", ")}. Move them by hand in Aseprite, or clear what is in their data and write the positions there.`] } : {}),
                             revision: after.revision ?? state.getRevision(),
                         }) }] };
         }

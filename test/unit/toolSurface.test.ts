@@ -41,7 +41,7 @@ describe("what a client gets", () => {
   it("is everything with all, and a complete set next to the standard tools", async () => {
     const all = await surface("all");
     expect([...all.names].sort()).toEqual([...TOOL_NAMES].sort());
-    expect(all.size).toBeLessThan(195_000);
+    expect(all.size).toBeLessThan(200_000);
     const guide = fs.readFileSync(path.join(import.meta.dirname, "../../README.md"), "utf8");
     expect(guide).toContain(`${STANDARD_TOOLS.size} ferramentas`);
     expect(guide).toContain(`as ${TOOL_NAMES.length} |`);

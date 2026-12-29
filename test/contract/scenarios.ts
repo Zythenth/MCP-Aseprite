@@ -345,6 +345,23 @@ export const SCENARIOS: Scenario[] = [
     ],
   },
   {
+    name: "events and anchors follow the frames",
+    steps: [
+      canvas(8, 8), s("set_pixel", { x: 1, y: 1, color: RED }), ...[1, 2, 3, 4, 5].map((frameNumber) => s("duplicate_frame", { frameNumber })),
+      s("create_tag", { name: "fire", fromFrame: 4, toFrame: 6, events: [{ frameNumber: 6, name: "end" }, { frameNumber: 5, name: "shot", payload: "left" }] }), s("create_tag", { name: "bad", fromFrame: 1, toFrame: 2, events: [{ frameNumber: 3, name: "x" }] }),
+      s("create_slice", { name: "muzzle", bounds: { x: 0, y: 0, width: 1, height: 1 }, data: "1:1,1 5:6,2 6:4,4" }), s("list_tags"),
+      s("create_frame", { afterFrame: 1 }), s("list_tags"), s("list_slices"), s("create_frame", { afterFrame: 7, copyFrom: 6, mirror: true, keepTags: true }), s("list_tags"), s("list_slices"),
+      s("move_frame", { fromFrame: 7, toFrame: 5 }), s("list_tags"), s("list_slices"), s("move_frame", { fromFrame: 1, toFrame: 6 }), s("list_tags"), s("list_slices"), s("duplicate_frame", { frameNumber: 7 }), s("list_tags"), s("list_slices"),
+      s("delete_frame", { frameNumber: 7 }), s("delete_frame", { frameNumber: 5 }), s("list_tags"), s("list_slices"),
+      s("update_tag", { name: "fire", events: [{ frameNumber: 5, name: "step" }] }), s("update_tag", { name: "fire", events: [{ frameNumber: 5, name: "step" }] }), s("update_tag", { name: "fire", fromFrame: 6 }), s("update_tag", { name: "fire", events: [{ frameNumber: 1, name: "far" }] }), s("list_tags"),
+      s("undo"), s("list_tags"), s("inspect_animation"),
+      s("create_tag", { name: "pose", fromFrame: 1, toFrame: 1, events: [{ frameNumber: 1, name: "now" }] }), s("create_slice", { name: "late", bounds: { x: 0, y: 0, width: 1, height: 1 }, data: "2:1,1 4:none" }),
+      s("create_frame", { afterFrame: 3, copyFrom: 2, mirror: true }), s("list_slices"), s("move_frame", { fromFrame: 1, toFrame: 3 }), s("list_slices"), s("move_frame", { fromFrame: 3, toFrame: 1 }),
+      s("delete_frame", { frameNumber: 1 }), s("list_tags"), s("list_slices"), s("undo"), s("list_tags"),
+      s("create_slice", { name: "once", bounds: { x: 0, y: 0, width: 8, height: 8 }, pivot: { x: 4, y: 4 }, data: "1:none 2:3,3 3:none" }), s("delete_frame", { frameNumber: 2 }), s("list_slices"),
+    ],
+  },
+  {
     name: "files",
     steps: [
       canvas(4, 4), s("set_pixel", { x: 0, y: 0, color: RED }), s("save_sprite_copy", { filePath: "@DIR@/copy.aseprite" }), s("save_sprite_copy", { filePath: "@DIR@/copy.aseprite" }),
@@ -357,8 +374,8 @@ export const SCENARIOS: Scenario[] = [
       s("create_frame", {}), s("export_sprite_sheet", { outputPath: "@DIR@/sheet.png", fromFrame: 1, toFrame: 2 }),
       s("export_sprite_sheet", { outputPath: "@DIR@/grid.png", frameNumbers: [1, 2, 1], layout: "grid", columns: 2, spacing: 1 }),
       s("render_animation_gif", { frameNumbers: [1, 2], scale: 2 }, ["gifBase64", "sizeBytes", "outputPath"]), s("open_sprite", { filePath: "@DIR@/again.aseprite" }, ["filename"]), s("open_sprite", { filePath: "@DIR@/again.aseprite" }), s("select_document", { documentId: "@SPRITE@" }), s("select_document", { documentId: "another" }), s("aseprite_status", {}, ["filename"]),
-      s("export_file", { filePath: "@DIR@/copy.aseprite", outputPath: "@DIR@/copy.png", format: "png", scale: 3 }, ["unsavedInEditor"]), s("export_file", { filePath: "@DIR@/again.aseprite", outputPath: "@DIR@/copy.png", format: "spritesheet" }),
-      s("set_pixel", { x: 2, y: 2, color: RED, frameNumber: 1 }), s("export_file", { filePath: "@DIR@/again.aseprite", outputPath: "@DIR@/copy.png", format: "spritesheet", overwrite: true }), s("aseprite_status", {}, ["filename"]),
+      s("export_file", { filePath: "@DIR@/copy.aseprite", outputPath: "@DIR@/copy.png", format: "png", scale: 3 }, ["unsavedInEditor"]), s("inspect_file", { filePath: "@DIR@/copy.aseprite" }), s("export_file", { filePath: "@DIR@/again.aseprite", outputPath: "@DIR@/copy.png", format: "spritesheet" }),
+      s("set_pixel", { x: 2, y: 2, color: RED, frameNumber: 1 }), s("export_file", { filePath: "@DIR@/again.aseprite", outputPath: "@DIR@/copy.png", format: "spritesheet", frameNumbers: [1], overwrite: true }), s("aseprite_status", {}, ["filename"]),
     ],
   },
 ];

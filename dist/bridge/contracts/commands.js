@@ -205,10 +205,10 @@ export const COMMAND_CONTRACTS = {
     select_frame: command("context", { frameNumber: "int!" }, { success: "bool!", activeFrame: "int!" }),
     // `copyFrom` copies the cels of a frame, by the number it had before. `keepTags` leaves out the new frame of a tag that ended right before it.
     create_frame: command("structure", { afterFrame: "int", duration: "int", copyFrom: "int", mirror: "bool", keepTags: "bool", ...preview }, {
-        ...edited, frameNumber: "int!", createdFrameNumber: "int!", totalFrames: "int!", durationMs: "int!",
+        ...edited, frameNumber: "int!", createdFrameNumber: "int!", totalFrames: "int!", durationMs: "int!", warnings: "array",
     }),
-    duplicate_frame: command("structure", { frameNumber: "int!", ...preview }, { ...edited, copiedFrom: "int!", newFrameNumber: "int!", totalFrames: "int!" }),
-    delete_frame: command("structure", { frameNumber: "int!", confirm: "bool", ...why, ...preview }, { ...edited, deletedFrame: "int!" }),
+    duplicate_frame: command("structure", { frameNumber: "int!", ...preview }, { ...edited, copiedFrom: "int!", newFrameNumber: "int!", totalFrames: "int!", warnings: "array" }),
+    delete_frame: command("structure", { frameNumber: "int!", confirm: "bool", ...why, ...preview }, { ...edited, deletedFrame: "int!", warnings: "array" }),
     set_frame_duration: command("structure", { frameNumber: "int!", durationMs: "int!", ...preview }, { ...edited, frameNumber: "int!", durationMs: "int!" }),
     set_frame_durations: command("structure", { durations: "array", fromFrame: "int", toFrame: "int", durationMs: "int", ...preview }, {
         ...edited, updatedFrames: "int!", durations: "array!",
@@ -219,13 +219,14 @@ export const COMMAND_CONTRACTS = {
         changedTags: "array", warnings: "array",
     }),
     list_tags: command("read", {}, { tags: "array!" }),
+    // `events` is a list of { frameNumber, name, payload }, by the frames of the sprite. They stay in the file.
     create_tag: command("structure", {
-        name: "string", fromFrame: "int!", toFrame: "int!", color: "color", direction: "enum:forward,reverse,pingpong,pingpong_reverse", repeats: "int", ...preview,
+        name: "string", fromFrame: "int!", toFrame: "int!", color: "color", direction: "enum:forward,reverse,pingpong,pingpong_reverse", repeats: "int", events: "array", ...preview,
     }, { ...edited, tag: "string!", repeats: "int!" }),
     update_tag: command("structure", {
         name: "string!", newName: "string", fromFrame: "int", toFrame: "int", color: "color",
-        direction: "enum:forward,reverse,pingpong,pingpong_reverse", repeats: "int", ...preview,
-    }, { success: "bool!", changed: "bool!", tag: "string!", fromFrame: "int!", toFrame: "int!", repeats: "int!", bounds: "rect", preview: "object", previewError: "string" }),
+        direction: "enum:forward,reverse,pingpong,pingpong_reverse", repeats: "int", events: "array", ...preview,
+    }, { success: "bool!", changed: "bool!", tag: "string!", fromFrame: "int!", toFrame: "int!", repeats: "int!", warnings: "array", bounds: "rect", preview: "object", previewError: "string" }),
     delete_tag: command("structure", { name: "string!", confirm: "bool!", ...preview }, { ...edited, tag: "string!", deleted: "bool!", metadata: "object!" }),
     // --- Several commands as one, and one writer at a time
     // Every step is done, or none is. It counts as one change and as one step of undo.
@@ -253,9 +254,10 @@ export const COMMAND_CONTRACTS = {
     export_png: command("file", { outputPath: "path:write!", frameNumber: "int", scale: "int", overwrite: "bool" }, {
         success: "bool!", outputPath: "string!", frameNumber: "int!", scale: "int!", width: "int!", height: "int!",
     }),
-    // Reads the sprite from the disk and closes it again, without touching what is open in the editor.
+    // These two read a sprite from the disk and close it again, without touching what is open in the editor.
+    inspect_file: command("read", { filePath: "path:read!" }, { success: "bool!", inspection: "object!", slices: "array!" }),
     export_file: command("file", {
-        filePath: "path:read!", outputPath: "path:write!", format: "enum:png,spritesheet!", columns: "int", spacing: "int", scale: "int", overwrite: "bool",
+        filePath: "path:read!", outputPath: "path:write!", format: "enum:png,spritesheet!", frameNumbers: "array", columns: "int", spacing: "int", scale: "int", overwrite: "bool",
     }, {
         success: "bool!", outputPath: "string!", width: "int!", height: "int!", scale: "int!", columns: "int", frames: "int!", unsavedInEditor: "bool!",
     }),
@@ -288,7 +290,7 @@ export function canBeStep(name) {
 /** Looking around needs these, and none of them changes a sprite or a file. */
 const NAVIGATION = new Set(["open_sprite", "select_document", "select_layer", "select_frame"]);
 /** These choose a sprite, or name the one they are for in their own parameters. */
-const WITHOUT_DOCUMENT = new Set(["new_sprite", "open_sprite", "select_document", "mark_sprite_saved", "export_file"]);
+const WITHOUT_DOCUMENT = new Set(["new_sprite", "open_sprite", "select_document", "mark_sprite_saved", "inspect_file", "export_file"]);
 /** Commands that must say which sprite, and which revision of it, they were written for. */
 export function needsDocument(name, params = {}) {
     if (name === "render_animation_gif")

@@ -61,6 +61,61 @@ describe.skipIf(!hasRealEditor)("exporting many files", () => {
     expect(fs.readdirSync(output)).toHaveLength(2);
   });
 
+  it("writes for each sprite what export_engine_assets does, and leaves out loose frames when asked", async () => {
+    fs.mkdirSync(path.join(input, "units"));
+    for (const [name, loose] of [["units/scout", 1], ["rock", 0]] as const) {
+      await editor.ok("new_sprite", { width: 12, height: 10 });
+      await editor.ok("set_pixels", { pixels: [{ x: 3 + loose, y: 3, color: RED }] });
+      for (let frame = 1; frame <= 3 + loose; frame++) if (frame > 1) await editor.ok("duplicate_frame", { frameNumber: frame - 1 });
+      await editor.ok("create_tag", { name: "fire", fromFrame: 1 + loose, toFrame: 3 + loose, repeats: 1 });
+      await editor.ok("update_tag", { name: "fire", events: [{ frameNumber: 2 + loose, name: "shot" }] });
+      await editor.ok("create_slice", { name: "muzzle", bounds: { x: 0, y: 0, width: 1, height: 1 }, data: `${1 + loose}:5,5 ${3 + loose}:7,5` });
+      await editor.ok("save_sprite_as", { filePath: path.join(input, `${name}.aseprite`) });
+    }
+    const before = await editor.lua(VIEW), scout = path.join(output, "units/scout"), files = [`${scout}_spritesheet.png`, `${scout}.tres`, `${scout}.engine.json`];
+    const args = { format: "engine", scales: [2], godotFolder: "res://art" }, at2 = files.map((file) => file.replace("scout", "scout@2x"));
+    const { outputs } = await batch(args);
+    expect(outputs).toEqual([
+      expect.objectContaining({ godotPath: path.join(output, "rock@2x.tres"), frames: 3, tags: ["fire"], anchors: ["muzzle"], events: 1 }),
+      expect.objectContaining({ godotPath: at2[1], frames: 4, warnings: [expect.stringContaining("Frame 1 is in no animation, and went in the sheet.")] }),
+    ]);
+    expect(await editor.lua(VIEW)).toBe(before);
+    expect(fs.readFileSync(at2[1], "utf8")).toContain('path="res://art/units/scout@2x_spritesheet.png"');
+
+    // The same as one by one, frame by frame.
+    await editor.ok("open_sprite", { filePath: path.join(input, "units/scout.aseprite") });
+    expect((await editor.ok("export_engine_assets", { outputDirectory: output, baseName: "alone", id: "scout", scale: 2 })).warnings).toEqual([expect.stringContaining("Frame 1")]);
+    const atlas = (file: string): any => { const { image: { file: _name, ...image }, ...rest } = JSON.parse(fs.readFileSync(file, "utf8")); return { ...rest, image }; };
+    expect(atlas(at2[2])).toEqual(atlas(path.join(output, "alone.engine.json")));
+
+    // Only what is missing is done again.
+    fs.rmSync(at2[1]);
+    expect(await batch(args)).toMatchObject({ alreadyDone: 1, outputs: [{ alreadyDone: true, columns: 2, tags: ["fire"], events: 1 }, { frames: 4 }] });
+    expect((await batch(args)).outputs[1]).toMatchObject({ alreadyDone: true, warnings: [expect.stringContaining("Frame 1")] });
+    expect(files.map((file) => fs.existsSync(file.replace("scout", "scout@2x")))).toEqual([true, true, true]);
+    fs.writeFileSync(at2[2], "of the user");
+    expect((await editor.call("batch_export_sprites", { inputDirectory: input, outputDirectory: output, ...args })).text).toContain("Refusing to overwrite 1 existing");
+    fs.rmSync(at2[2]);
+
+    const [, tagged] = (await batch({ ...args, scales: [1], onlyTagged: true })).outputs;
+    expect([tagged.frames, tagged.warnings]).toEqual([3, undefined]);
+    const { frames, animations } = atlas(files[2]);
+    expect(frames.map(({ anchors, events }: any) => [anchors.muzzle.x, events.map(({ name }: any) => name)])).toEqual([[5, []], [5, ["shot"]], [7, []]]);
+    expect(animations).toMatchObject([{ name: "fire", loop: false, frames: [0, 1, 2] }]);
+    expect(await editor.lua(`return Image{fromFile=${JSON.stringify(files[0])}}.width`)).toBe("24");
+  });
+
+  it("refuses two sprites that would be the same file", async () => {
+    await sources(1);
+    for (const [other, scales] of [["art01.ase", [1]], ["art01@2x.aseprite", [1, 2]]] as const) {
+      fs.copyFileSync(path.join(input, "art01.aseprite"), path.join(input, other));
+      const { text } = await editor.call("batch_export_sprites", { inputDirectory: input, outputDirectory: output, format: "engine", scales, overwrite: true });
+      expect(text).toMatch(/art01.*art01.* would both be written to/);
+      fs.rmSync(path.join(input, other));
+    }
+    expect(fs.readdirSync(output)).toEqual([]);
+  });
+
   it("goes on in another server when the first one is killed in the middle", async () => {
     await sources(40);
     const args = { inputDirectory: input, outputDirectory: output, scales: [1, 2] }, first = await editor.connectClient();

@@ -15,6 +15,8 @@ import {
 import { HEX_COLOR, checkCommandParams } from "../bridge/contracts/validate.js";
 import { writeMockFile, type MockFile } from "./mockFiles.js";
 
+interface TagEvent { frameNumber: number; name: string; payload?: string }
+
 export const MAX_CHANGE_JOURNAL_ENTRIES = 128;
 
 export interface PixelJournalEntry {
@@ -276,7 +278,7 @@ export class MockAsepriteEngine {
   public redoStack: MockTransaction[] = [];
   public changeJournal: PixelJournalEntry[] = [];
   public palette: Uint32Array = new Uint32Array(256);
-  public tags: Array<{ name: string; from: number; to: number; color?: string; direction: "forward" | "reverse" | "pingpong" | "pingpong_reverse"; repeats: number; data?: string }> = [];
+  public tags: Array<{ name: string; from: number; to: number; color?: string; direction: "forward" | "reverse" | "pingpong" | "pingpong_reverse"; repeats: number; data?: string; events?: TagEvent[] }> = [];
   public slices: MockSlice[] = [];
   public selectionPixels = new Set<number>();
   public tilesets: MockTileset[] = [];
@@ -657,6 +659,37 @@ export class MockAsepriteEngine {
     return pixels;
   }
 
+  /** What is told about frames by their number goes with them. `came` tells which frame each one was, or the one that a new one was copied from. */
+  private keepFrameNotes(came: (frame: number) => { was?: number; source?: number }, mirror = false): string[] | undefined {
+    const warnings: string[] = [], frames = this.frames.map((_, index) => came(index + 1));
+    const now = new Map(frames.flatMap(({ was }, index) => was === undefined ? [] : [[was, index + 1]]));
+    for (const tag of this.tags) if (tag.events) this.setTagEvents(tag, tag.events.map((event) => ({ ...event, frameNumber: now.get(event.frameNumber) ?? 0 })), warnings);
+    for (const slice of this.slices) {
+      if (!/^\s*\d+:(-?\d+,-?\d+|none)(\s+\d+:(-?\d+,-?\d+|none))*\s*$/.test(slice.data)) continue;
+      const marks = new Map(slice.data.trim().split(/\s+/).map((mark) => { const [frame, x, y] = mark.split(/[:,]/); return [Number(frame), x === "none" ? null : { x: Number(x), y: Number(y) }]; }));
+      const at: Array<{ x: number; y: number } | null> = [];
+      for (let frame = 1; frame <= Math.max(...marks.keys(), this.frames.length + 1); frame++) at[frame] = marks.has(frame) ? marks.get(frame)! : at[frame - 1] ?? null;
+      let before: { x: number; y: number } | null = null;
+      slice.data = frames.flatMap(({ was, source }, index) => {
+        const from = was ?? source, found = from === undefined ? before : at[from], here = found && was === undefined && source !== undefined && mirror ? { x: this.width - 1 - found.x, y: found.y } : found;
+        const changed = !isDeepStrictEqual(here, before);
+        before = here;
+        return changed ? [`${index + 1}:${here ? `${here.x},${here.y}` : "none"}`] : [];
+      }).join(" ") || "1:none";
+    }
+    return warnings.length ? warnings : undefined;
+  }
+
+  private setTagEvents(tag: MockAsepriteEngine["tags"][number], events: TagEvent[], warnings: string[]): void {
+    const inside = events.filter(({ frameNumber }) => frameNumber >= tag.from && frameNumber <= tag.to);
+    for (const event of events) if (!inside.includes(event)) warnings.push(`The event '${event.name}' was taken out of the tag '${tag.name}', because its frame is not there anymore.`);
+    tag.events = inside.length ? inside.sort((left, right) => left.frameNumber - right.frameNumber || (left.name < right.name ? -1 : 1)) : undefined;
+  }
+
+  private requireTagEvents(events: TagEvent[] | undefined, from: number, to: number): void {
+    for (const { name, frameNumber } of events ?? []) if (frameNumber < from || frameNumber > to) throw new Error(`The event '${name}' is on frame ${frameNumber}, and the tag has the frames ${from} to ${to}.`);
+  }
+
   private mirrored({ bounds, pixels }: MockCel): Pick<MockCel, "bounds" | "pixels"> {
     return {
       bounds: { ...bounds, x: this.width - bounds.x - bounds.width },
@@ -833,7 +866,7 @@ export class MockAsepriteEngine {
 
   /** In the order of the editor: by the first frame, and the longer ones first. */
   private listTags(): object[] {
-    return [...this.tags].sort((left, right) => left.from - right.from || right.to - left.to).map(({ data: _data, ...tag }) => tag);
+    return [...this.tags].sort((left, right) => left.from - right.from || right.to - left.to).map(({ data: _data, events, ...tag }) => ({ ...tag, ...(events ? { events: structuredClone(events) } : {}) }));
   }
 
   private describeNewLayer(layer: MockLayer): { layerId: string; warnings?: string[] } {
@@ -2515,10 +2548,11 @@ export class MockAsepriteEngine {
           bounds,
           center,
           pivot,
-          color: params.color ? rgbaToHex(hexToRgba(params.color)) : null,
+          color: params.color ? rgbaToHex(hexToRgba(params.color)) : "#00000000",
           data: params.data ?? "",
         };
-        this.slices.push(slice);
+        // The editor lists the newest one first.
+        this.slices.unshift(slice);
         return this.finishMutation(params, { slice: structuredClone(slice) }, bounds, "slices");
       }
 
@@ -2890,12 +2924,14 @@ export class MockAsepriteEngine {
           if (tag.to >= targetPos || (tag.to === targetPos - 1 && !params.keepTags)) tag.to++;
         }
         this.activeFrameNumber = targetPos;
+        const warnings = this.keepFrameNotes((frame) => frame === targetPos ? { source: params.copyFrom } : { was: frame < targetPos ? frame : frame - 1 }, params.mirror);
 
         return this.finishMutation(params, {
           frameNumber: targetPos,
           createdFrameNumber: targetPos,
           totalFrames: this.frames.length,
           durationMs: durMs,
+          warnings,
         }, { x: 0, y: 0, width: this.width, height: this.height }, "frames", targetPos, true);
       }
 
@@ -2910,8 +2946,13 @@ export class MockAsepriteEngine {
         }
         this.frames.splice(this.frames.indexOf(srcFrame) + 1, 0, newFrame);
         this.reindexFrames(newFrame);
+        for (const tag of this.tags) {
+          if (tag.from > params.frameNumber) tag.from++;
+          if (tag.to >= params.frameNumber) tag.to++;
+        }
+        const warnings = this.keepFrameNotes((frame) => frame === params.frameNumber + 1 ? { source: params.frameNumber } : { was: frame <= params.frameNumber ? frame : frame - 1 });
         return this.finishMutation(params, {
-          copiedFrom: params.frameNumber, newFrameNumber: newFrame.frameNumber, totalFrames: this.frames.length,
+          copiedFrom: params.frameNumber, newFrameNumber: newFrame.frameNumber, totalFrames: this.frames.length, warnings,
         }, { x: 0, y: 0, width: this.width, height: this.height }, "frames", newFrame.frameNumber, true);
       }
 
@@ -2924,7 +2965,15 @@ export class MockAsepriteEngine {
         const activeFrame = this.frames.find((frame) => frame.frameNumber === this.activeFrameNumber);
         this.frames.splice(idx, 1);
         this.reindexFrames(activeFrame);
-        return this.finishMutation(params, { deletedFrame: params.frameNumber }, { x: 0, y: 0, width: this.width, height: this.height }, "frames", this.activeFrameNumber, true);
+        const gone = this.tags.filter((tag) => tag.from === tag.to && tag.from === params.frameNumber).map(({ name, events = [] }) => `The tag '${name}' went away with its only frame${events.length ? `, and ${events.length} event${events.length > 1 ? "s" : ""} with it` : ""}.`);
+        this.tags = this.tags.filter((tag) => tag.from !== tag.to || tag.from !== params.frameNumber);
+        for (const tag of this.tags) {
+          if (tag.from > params.frameNumber) tag.from--;
+          if (tag.to >= params.frameNumber) tag.to--;
+        }
+        gone.push(...this.keepFrameNotes((frame) => ({ was: frame < params.frameNumber ? frame : frame + 1 })) ?? []);
+        const warnings = gone.length ? gone : undefined;
+        return this.finishMutation(params, { deletedFrame: params.frameNumber, warnings }, { x: 0, y: 0, width: this.width, height: this.height }, "frames", this.activeFrameNumber, true);
       }
 
       case "set_frame_duration": {
@@ -2986,13 +3035,15 @@ export class MockAsepriteEngine {
         this.cels = newCels;
 
         this.activeFrameNumber = remap(this.activeFrameNumber);
+        const cameFrom = new Map(this.frames.map((_, index) => [remap(index + 1), index + 1]));
+        const leftBehind = this.keepFrameNotes((frame) => ({ was: cameFrom.get(frame) })) ?? [];
 
         return this.finishMutation(params, {
           fromFrame,
           toFrame,
           moved: true,
           changedTags,
-          warnings: changedTags.length > 0 ? changedTags.map((tag) => `Tag '${tag.name}' is still on frames ${tag.fromFrame} to ${tag.toFrame}, and has other art now: frame ${tag.entered} came in, and frame ${tag.left} went out. Use update_tag if the tag should follow the art.`) : undefined,
+          warnings: changedTags.length > 0 || leftBehind.length > 0 ? [...changedTags.map((tag) => `Tag '${tag.name}' is still on frames ${tag.fromFrame} to ${tag.toFrame}, and has other art now: frame ${tag.entered} came in, and frame ${tag.left} went out. Use update_tag if the tag should follow the art.`), ...leftBehind] : undefined,
           totalFrames: this.frames.length,
         }, { x: 0, y: 0, width: this.width, height: this.height }, "frames", toFrame, true);
       }
@@ -3088,6 +3139,7 @@ export class MockAsepriteEngine {
         if (!Number.isInteger(repeats) || repeats < 0 || repeats > 65535) {
           throw new Error("repeats must be an integer between 0 and 65535.");
         }
+        this.requireTagEvents(params.events, from, to);
         this.tags.push({
           name: params.name,
           from,
@@ -3096,6 +3148,7 @@ export class MockAsepriteEngine {
           direction,
           repeats,
         });
+        this.setTagEvents(this.tags.at(-1)!, params.events ?? [], []);
         return this.finishMutation(params, { tag: params.name, repeats }, { x: 0, y: 0, width: this.width, height: this.height }, "tags");
       }
 
@@ -3148,7 +3201,11 @@ export class MockAsepriteEngine {
         const directionChanged = finalDirection !== tag.direction;
         const repeatsChanged = finalRepeats !== (tag.repeats ?? 0);
 
-        if (!nameChanged && !rangeChanged && !directionChanged && !repeatsChanged && !colorChanged) {
+        this.requireTagEvents(params.events, finalFrom, finalTo);
+        const sorted = (events: TagEvent[]): string[] => events.map(({ frameNumber, name, payload }) => JSON.stringify([frameNumber, name, payload])).sort();
+        const eventsChanged = params.events !== undefined && !isDeepStrictEqual(sorted(params.events), sorted(tag.events ?? []));
+
+        if (!nameChanged && !rangeChanged && !directionChanged && !repeatsChanged && !colorChanged && !eventsChanged) {
           return {
             success: true,
             changed: false,
@@ -3167,6 +3224,8 @@ export class MockAsepriteEngine {
         if (params.color !== undefined) {
           tag.color = finalColor;
         }
+        const warnings: string[] = [];
+        this.setTagEvents(tag, params.events ?? tag.events ?? [], warnings);
 
         return this.finishMutation(params, {
           changed: true,
@@ -3174,6 +3233,7 @@ export class MockAsepriteEngine {
           fromFrame: tag.from,
           toFrame: tag.to,
           repeats: tag.repeats ?? 0,
+          ...(warnings.length ? { warnings } : {}),
         }, { x: 0, y: 0, width: this.width, height: this.height }, "tags");
       }
 
@@ -3315,6 +3375,14 @@ export class MockAsepriteEngine {
         };
       }
 
+      case "inspect_file": {
+        const file = this.savedDocuments.get(params.filePath), shown = this.takeSnapshot();
+        try {
+          if (file) this.restoreSnapshot(file);
+          return { success: true, inspection: this.runCommand("inspect_animation", {}), slices: this.runCommand("list_slices", { withKeys: true }).slices };
+        } finally { this.restoreSnapshot(shown); }
+      }
+
       case "export_file": {
         const open = this.filename === params.filePath && this.hasActiveSprite;
         const file = this.savedDocuments.get(params.filePath);
@@ -3322,7 +3390,7 @@ export class MockAsepriteEngine {
         try {
           if (file) this.restoreSnapshot(file);
           const { outputPath, scale, spacing, overwrite } = params;
-          const frameNumbers = this.frames.map((_, index) => index + 1);
+          const frameNumbers: number[] = params.frameNumbers ?? this.frames.map((_, index) => index + 1);
           const oneRow = frameNumbers.length <= 64 && frameNumbers.length * (this.width * (scale ?? 1) + (spacing ?? 0)) <= SHEET_LIMITS.side;
           const { width, height, scale: used, columns } = params.format === "png"
             ? this.runCommand("export_png", { outputPath, scale, overwrite, frameNumber: 1 })

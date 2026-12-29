@@ -3,6 +3,11 @@ export declare const hexColor: () => z.ZodString;
 /** Every tool that takes a layer takes any of these. */
 export declare const layerName: (role?: string) => z.ZodString;
 export declare const layerIndex: (role?: string) => z.ZodNumber;
+export declare const frameEvent: () => z.ZodObject<{
+    frameNumber: z.ZodNumber;
+    name: z.ZodString;
+    payload: z.ZodOptional<z.ZodString>;
+}, z.core.$strict>;
 export declare const frameDuration: (description?: string) => z.ZodNumber;
 export interface CheckedInput {
     args: Record<string, unknown>;

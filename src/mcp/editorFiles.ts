@@ -20,7 +20,7 @@ export async function exportFromEditor(
   exports: EditorExport[],
   texts: Array<{ target: WriteTarget; text: string | ((exported: string[]) => string) }> = [],
   /** Called with the finished files right before they take their places. */
-  onReady?: (exported: string[], results: Array<Record<string, any>>) => void
+  onReady?: (exported: string[], results: Array<Record<string, any>>, texts: string[]) => void
 ): Promise<Array<Record<string, any>>> {
   const { result, files } = await writeFilesSafely(
     [...exports, ...texts].map((item) => item.target),
@@ -33,7 +33,7 @@ export async function exportFromEditor(
       return results;
     },
     (results, index) => ({ width: results[index]?.width, height: results[index]?.height }),
-    onReady && ((temporaries, results) => onReady(temporaries.slice(0, exports.length), results))
+    onReady && ((temporaries, results) => onReady(temporaries.slice(0, exports.length), results, temporaries.slice(exports.length)))
   );
   return result.map((item, index) => ({ ...item, outputPath: exports[index].target.path, sizeBytes: files[index].sizeBytes }));
 }

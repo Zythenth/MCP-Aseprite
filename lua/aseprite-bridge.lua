@@ -1720,7 +1720,7 @@ end
 -- Command Contract
 -- ------------------------------------------------------------------------------
 -- BEGIN GENERATED CONTRACT (npm run generate:contract; do not edit by hand)
-local BRIDGE_VERSION, BRIDGE_BUILD = "0.1.0", "c0b1bd1d1b8f"
+local BRIDGE_VERSION, BRIDGE_BUILD = "0.1.0", "1f814a366422"
 local COMMAND_CONTRACT = {
   aseprite_status = { access = "read", readOnly = true, params = { } },
   get_sprite_info = { access = "read", readOnly = true, params = { } },
@@ -1802,8 +1802,8 @@ local COMMAND_CONTRACT = {
   set_frame_durations = { access = "structure", needsDocument = true, params = { durations = "array", fromFrame = "int", toFrame = "int", durationMs = "int", returnPreview = "bool" } },
   move_frame = { access = "structure", needsDocument = true, params = { fromFrame = "int!", toFrame = "int!", returnPreview = "bool" } },
   list_tags = { access = "read", readOnly = true, params = { } },
-  create_tag = { access = "structure", needsDocument = true, params = { name = "string", fromFrame = "int!", toFrame = "int!", color = "color", direction = "enum:forward,reverse,pingpong,pingpong_reverse", repeats = "int", returnPreview = "bool" } },
-  update_tag = { access = "structure", needsDocument = true, params = { name = "string!", newName = "string", fromFrame = "int", toFrame = "int", color = "color", direction = "enum:forward,reverse,pingpong,pingpong_reverse", repeats = "int", returnPreview = "bool" } },
+  create_tag = { access = "structure", needsDocument = true, params = { name = "string", fromFrame = "int!", toFrame = "int!", color = "color", direction = "enum:forward,reverse,pingpong,pingpong_reverse", repeats = "int", events = "array", returnPreview = "bool" } },
+  update_tag = { access = "structure", needsDocument = true, params = { name = "string!", newName = "string", fromFrame = "int", toFrame = "int", color = "color", direction = "enum:forward,reverse,pingpong,pingpong_reverse", repeats = "int", events = "array", returnPreview = "bool" } },
   delete_tag = { access = "structure", needsDocument = true, params = { name = "string!", confirm = "bool!", returnPreview = "bool" } },
   run_together = { access = "composite", needsDocument = true, params = { label = "string!", steps = "array!", intention = "string" } },
   reserve_document = { access = "context", needsDocument = true, params = { seconds = "int!", reason = "string!" } },
@@ -1814,7 +1814,8 @@ local COMMAND_CONTRACT = {
   save_sprite_copy = { access = "file", needsDocument = true, params = { filePath = "path:write!", expectedFilePath = "string" } },
   mark_sprite_saved = { access = "file", params = { filePath = "path:read!", documentId = "string!", expectedRevision = "int!" } },
   export_png = { access = "file", needsDocument = true, params = { outputPath = "path:write!", frameNumber = "int", scale = "int", overwrite = "bool" } },
-  export_file = { access = "file", params = { filePath = "path:read!", outputPath = "path:write!", format = "enum:png,spritesheet!", columns = "int", spacing = "int", scale = "int", overwrite = "bool" } },
+  inspect_file = { access = "read", readOnly = true, params = { filePath = "path:read!" } },
+  export_file = { access = "file", params = { filePath = "path:read!", outputPath = "path:write!", format = "enum:png,spritesheet!", frameNumbers = "array", columns = "int", spacing = "int", scale = "int", overwrite = "bool" } },
   export_sprite_sheet = { access = "file", needsDocument = true, params = { outputPath = "path:write!", frameNumbers = "array", tagName = "string", fromFrame = "int", toFrame = "int", layerNames = "array", layout = "enum:horizontal,vertical,grid", columns = "int", spacing = "int", scale = "int", overwrite = "bool" } },
   render_animation_gif = { access = "file", needsDocument = true, params = { frameNumbers = "array!", tagName = "string", scale = "int", loop = "bool", outputPath = "path:write", overwrite = "bool" } },
   load_reference_image = { access = "read", readOnly = true, params = { filePath = "path:read!" } },
@@ -4404,28 +4405,13 @@ handlers.inspect_animation = function(params)
       celCount = frameCelCounts[frame.frameNumber] or 0
     })
   end
-  local tags = listOf()
-  for _, tag in ipairs(spr.tags) do
-    local direction = "forward"
-    if tag.aniDir == AniDir.REVERSE then direction = "reverse"
-    elseif tag.aniDir == AniDir.PING_PONG then direction = "pingpong"
-    elseif tag.aniDir == AniDir.PING_PONG_REVERSE then direction = "pingpong_reverse" end
-    table.insert(tags, {
-      name = tag.name,
-      from = tag.fromFrame.frameNumber,
-      to = tag.toFrame.frameNumber,
-      direction = direction,
-      repeats = tag.repeats or 0,
-      color = tag.color and string.format("#%02X%02X%02X%02X", tag.color.red, tag.color.green, tag.color.blue, tag.color.alpha) or nil
-    })
-  end
   return {
     success = true,
     width = spr.width,
     height = spr.height,
     colorMode = getColorModeString(spr.colorMode),
     frames = frames,
-    tags = tags,
+    tags = documents.listTags(spr),
     layers = layers,
     totalLayers = totalLayers,
     totalCels = totalCels,
@@ -4587,6 +4573,119 @@ function documents.mirrorCel(spr, layer, frame)
   if not layer.isBackground then cel.position = position end
 end
 
+-- What is told about frames by their number, and has to follow them when others come and go: the events of a tag,
+-- counted from its first frame, and the positions of an anchor in the data of its slice, counted from the first one.
+function documents.tagEvents(tag)
+  local events, hidden, first, last = listOf(), {}, tag.fromFrame.frameNumber, tag.toFrame.frameNumber
+  local kept = tag.properties("aseprite-mcp").events
+  for _, event in ipairs(type(kept) == "table" and kept or {}) do
+    -- The file may come from anybody: what is not an event does not count.
+    if type(event) == "table" and math.type(event.frame) == "integer" and event.frame >= 1 and type(event.name) == "string" and event.name ~= "" then
+      local number, payload = first + event.frame - 1, type(event.payload) == "string" and event.payload or nil
+      table.insert(number <= last and events or hidden, { frameNumber = number, name = event.name, payload = payload })
+    end
+  end
+  return events, hidden
+end
+
+-- Answers a warning for each event whose frame is not in the tag. `hidden` are the ones that a person left after its
+-- end by making it shorter: they follow their frames too, and come back when the tag reaches them again.
+function documents.setTagEvents(tag, events, warnings, hidden)
+  local kept, first, last = {}, tag.fromFrame.frameNumber, tag.toFrame.frameNumber
+  local function keep(event, limit)
+    if event.frameNumber and event.frameNumber >= first and event.frameNumber <= limit then
+      table.insert(kept, { frame = event.frameNumber - first + 1, name = event.name, payload = event.payload })
+    else
+      table.insert(warnings, "The event '" .. event.name .. "' was taken out of the tag '" .. tag.name .. "', because its frame is not there anymore.")
+    end
+  end
+  for _, event in ipairs(events) do keep(event, last) end
+  for _, event in ipairs(hidden or {}) do keep(event, math.huge) end
+  table.sort(kept, function(left, right) if left.frame ~= right.frame then return left.frame < right.frame end return left.name < right.name end)
+  local now = tag.properties("aseprite-mcp").events
+  if #kept > 0 or now then tag.properties("aseprite-mcp").events = #kept > 0 and kept or nil end
+end
+
+function documents.requireTagEvents(events, first, last)
+  for _, event in ipairs(events) do
+    if type(event) ~= "table" or type(event.name) ~= "string" or event.name == "" or (event.payload ~= nil and type(event.payload) ~= "string") or math.type(event.frameNumber) ~= "integer" then
+      error("Each event needs a frameNumber and a name, and may have a payload.")
+    end
+    if event.frameNumber < first or event.frameNumber > last then
+      error("The event '" .. event.name .. "' is on frame " .. event.frameNumber .. ", and the tag has the frames " .. first .. " to " .. last .. ".")
+    end
+  end
+end
+
+function documents.sameEvents(left, right)
+  if #left ~= #right then return false end
+  local count = {}
+  local function key(event) return event.frameNumber .. "\0" .. event.name .. "\0" .. (event.payload and "=" .. event.payload or "") end
+  for _, event in ipairs(left) do count[key(event)] = (count[key(event)] or 0) + 1 end
+  for _, event in ipairs(right) do
+    if (count[key(event)] or 0) == 0 then return false end
+    count[key(event)] = count[key(event)] - 1
+  end
+  return true
+end
+
+function documents.frameNotes(spr)
+  local notes = { tags = {}, slices = {} }
+  for _, tag in ipairs(spr.tags) do
+    local events, hidden = documents.tagEvents(tag)
+    if #events + #hidden > 0 then table.insert(notes.tags, { tag = tag, events = events, hidden = hidden }) end
+  end
+  for _, slice in ipairs(spr.slices) do
+    local text, marks, last = slice.data or "", {}, 0
+    if text:match("%d") and text:gsub("%d+:%-?%d+,%-?%d+", ""):gsub("%d+:none", ""):match("^%s*$") then
+      for number, at in text:gmatch("(%d+):(%S+)") do
+        local x, y = at:match("^(%-?%d+),(%-?%d+)$")
+        -- False where the point is not in the art.
+        marks[tonumber(number)] = x and { x = tonumber(x), y = tonumber(y) } or false
+        last = math.max(last, tonumber(number))
+      end
+      -- One that names a frame that does not exist is for the user to put right.
+      if last <= #spr.frames and marks[0] == nil then
+        for number = 1, #spr.frames do if marks[number] == nil then marks[number] = marks[number - 1] or false end end
+        table.insert(notes.slices, { slice = slice, at = marks })
+      end
+    end
+  end
+  return notes
+end
+
+-- `came(number)` answers which frame that one was, or nil for a new one, and the frame that a new one was copied from.
+function documents.keepFrameNotes(spr, notes, came, mirrored)
+  local warnings, now = {}, {}
+  if #notes.tags == 0 and #notes.slices == 0 then return nil end
+  for number = 1, #spr.frames do
+    local was = came(number)
+    if was then now[was] = number end
+  end
+  for _, noted in ipairs(notes.tags) do
+    for _, list in ipairs({ noted.events, noted.hidden }) do
+      for _, event in ipairs(list) do event.frameNumber = now[event.frameNumber] end
+    end
+    documents.setTagEvents(noted.tag, noted.events, warnings, noted.hidden)
+  end
+  for _, noted in ipairs(notes.slices) do
+    local written, before = {}, false
+    for number = 1, #spr.frames do
+      local was, source = came(number)
+      local at = before
+      if was or source then at = noted.at[was or source] end
+      if at and not was and mirrored then at = { x = spr.width - 1 - at.x, y = at.y } end
+      if at and (not before or at.x ~= before.x or at.y ~= before.y) then table.insert(written, number .. ":" .. at.x .. "," .. at.y)
+      elseif before and not at then table.insert(written, number .. ":none") end
+      before = at
+    end
+    -- With no data at all, an anchor that has a pivot would be on it in every frame.
+    local text = #written > 0 and table.concat(written, " ") or "1:none"
+    if text ~= noted.slice.data then noted.slice.data = text end
+  end
+  return #warnings > 0 and warnings or nil
+end
+
 handlers.create_frame = function(params)
   local spr = app.sprite
   if not spr then error("No active sprite.") end
@@ -4614,6 +4713,7 @@ handlers.create_frame = function(params)
     end
   end
 
+  local notes, warnings = documents.frameNotes(spr), nil
   local f = executeMcpMutation(function()
     local newF = nil
     newF = spr:newEmptyFrame(pos)
@@ -4625,6 +4725,10 @@ handlers.create_frame = function(params)
       app.frame = newF
     end
     for _, tag in ipairs(endedBefore) do tag.toFrame = spr.frames[pos - 1] end
+    warnings = documents.keepFrameNotes(spr, notes, function(number)
+      if number == pos then return nil, params.copyFrom end
+      return number < pos and number or number - 1
+    end, params.mirror)
     app.refresh()
     return newF
   end)
@@ -4633,7 +4737,8 @@ handlers.create_frame = function(params)
     frameNumber = f.frameNumber,
     createdFrameNumber = f.frameNumber,
     totalFrames = #spr.frames,
-    durationMs = frameDurationMs(f)
+    durationMs = frameDurationMs(f),
+    warnings = warnings
   }, "frames", rectToTable(spr.bounds), f.frameNumber, true)
 end
 
@@ -4645,6 +4750,7 @@ handlers.duplicate_frame = function(params)
     error("Invalid frameNumber: " .. tostring(frameNumber))
   end
 
+  local notes, warnings = documents.frameNotes(spr), nil
   local newFrame = executeMcpMutation(function()
     -- The copy comes right after the frame, and what newFrame answers is the original.
     spr:newFrame(frameNumber)
@@ -4653,6 +4759,10 @@ handlers.duplicate_frame = function(params)
     for _, layer in ipairs(spr.layers) do
       if layer.isBackground then documents.copyNotes(layer:cel(frameNumber), layer:cel(f)) end
     end
+    warnings = documents.keepFrameNotes(spr, notes, function(number)
+      if number == frameNumber + 1 then return nil, frameNumber end
+      return number <= frameNumber and number or number - 1
+    end)
     app.frame = f
     app.refresh()
     return f
@@ -4661,7 +4771,8 @@ handlers.duplicate_frame = function(params)
   return finishMutation(params, {
     copiedFrom = frameNumber,
     newFrameNumber = newFrame.frameNumber,
-    totalFrames = #spr.frames
+    totalFrames = #spr.frames,
+    warnings = warnings
   }, "frames", rectToTable(spr.bounds), newFrame.frameNumber, true)
 end
 
@@ -4672,12 +4783,31 @@ handlers.delete_frame = function(params)
     fail("CANNOT_DELETE_LAST_FRAME", "Cannot delete the only remaining frame in the sprite.")
   end
   if not spr.frames[params.frameNumber] then error("Frame not found.") end
+  -- The editor goes to another frame, also when the one that the user looks at stays.
+  local shown = app.frame.frameNumber
+  if shown > params.frameNumber or shown == #spr.frames then shown = shown - 1 end
+  local notes, warnings, gone = documents.frameNotes(spr), nil, {}
+  -- The editor deletes a tag with its only frame.
+  for _, tag in ipairs(spr.tags) do
+    if tag.frames == 1 and tag.fromFrame.frameNumber == params.frameNumber then
+      local events, hidden = documents.tagEvents(tag)
+      local count = #events + #hidden
+      table.insert(gone, "The tag '" .. tag.name .. "' went away with its only frame" .. (count > 0 and ", and " .. count .. (count > 1 and " events" or " event") .. " with it." or "."))
+    end
+  end
+  for index = #notes.tags, 1, -1 do
+    local tag = notes.tags[index].tag
+    if tag.frames == 1 and tag.fromFrame.frameNumber == params.frameNumber then table.remove(notes.tags, index) end
+  end
   executeMcpMutation(function()
     for _, layer in ipairs(spr.layers) do documents.separateBackground(spr, layer, { params.frameNumber }) end
     spr:deleteFrame(spr.frames[params.frameNumber])
+    warnings = documents.keepFrameNotes(spr, notes, function(number) return number < params.frameNumber and number or number + 1 end)
+    app.frame = spr.frames[shown]
     app.refresh()
   end)
-  return finishMutation(params, { deletedFrame = params.frameNumber }, "frames", rectToTable(spr.bounds), nil, true)
+  for _, warning in ipairs(warnings or {}) do table.insert(gone, warning) end
+  return finishMutation(params, { deletedFrame = params.frameNumber, warnings = #gone > 0 and gone or nil }, "frames", rectToTable(spr.bounds), nil, true)
 end
 
 handlers.set_frame_duration = function(params)
@@ -4736,6 +4866,7 @@ handlers.move_frame = function(params)
   elseif shown > fromFrame and shown <= toFrame then shown = shown - 1
   elseif shown < fromFrame and shown >= toFrame then shown = shown + 1 end
 
+  local notes, leftBehind = documents.frameNotes(spr), nil
   executeMcpMutation(function()
     local totalFrames = #spr.frames
     local originalDurations = {}
@@ -4803,6 +4934,11 @@ handlers.move_frame = function(params)
       spr.frames[toFrame].duration = originalDurations[fromFrame]
     end
 
+    leftBehind = documents.keepFrameNotes(spr, notes, function(number)
+      if number == toFrame then return fromFrame end
+      if number >= fromFrame and number < toFrame then return number + 1 end
+      return number > toFrame and number <= fromFrame and number - 1 or number
+    end)
     app.frame = spr.frames[shown]
     app.refresh()
   end)
@@ -4822,6 +4958,7 @@ handlers.move_frame = function(params)
         .. " went out. Use update_tag if the tag should follow the art.")
     end
   end
+  for _, warning in ipairs(leftBehind or {}) do table.insert(warnings, warning) end
   return finishMutation(params, {
     fromFrame = fromFrame,
     toFrame = toFrame,
@@ -4932,6 +5069,7 @@ handlers.create_tag = function(params)
     error("fromFrame must be <= toFrame")
   end
 
+  if params.events then documents.requireTagEvents(params.events, fromFrame, toFrame) end
   local tag = executeMcpMutation(function()
     local t = spr:newTag(fromFrame, toFrame)
     if params.name then t.name = params.name end
@@ -4953,32 +5091,38 @@ handlers.create_tag = function(params)
       local rgba = parseHexRgba(params.color)
       t.color = Color{ r = rgba.r, g = rgba.g, b = rgba.b, a = rgba.a }
     end
+    if params.events then documents.setTagEvents(t, params.events, {}) end
     return t
   end)
 
   return finishMutation(params, { tag = tag.name, repeats = tag.repeats or 0 }, "tags", rectToTable(spr.bounds), nil, false)
 end
 
+function documents.listTags(spr)
+  local tags = listOf()
+  for _, tag in ipairs(spr.tags) do
+    local direction = "forward"
+    if tag.aniDir == AniDir.REVERSE then direction = "reverse"
+    elseif tag.aniDir == AniDir.PING_PONG then direction = "pingpong"
+    elseif tag.aniDir == AniDir.PING_PONG_REVERSE then direction = "pingpong_reverse" end
+    local events = documents.tagEvents(tag)
+    table.insert(tags, {
+      name = tag.name,
+      from = tag.fromFrame.frameNumber,
+      to = tag.toFrame.frameNumber,
+      direction = direction,
+      repeats = tag.repeats or 0,
+      color = tag.color and string.format("#%02X%02X%02X%02X", tag.color.red, tag.color.green, tag.color.blue, tag.color.alpha) or nil,
+      events = #events > 0 and events or nil
+    })
+  end
+  return tags
+end
+
 handlers.list_tags = function(params)
   local spr = app.sprite
   if not spr then error("No active sprite.") end
-  local tags = listOf()
-  for _, t in ipairs(spr.tags) do
-    local direction = "forward"
-    if t.aniDir == AniDir.REVERSE then direction = "reverse"
-    elseif t.aniDir == AniDir.PING_PONG then direction = "pingpong"
-    elseif t.aniDir == AniDir.PING_PONG_REVERSE then direction = "pingpong_reverse" end
-    local item = {
-      name = t.name,
-      from = t.fromFrame.frameNumber,
-      to = t.toFrame.frameNumber,
-      color = t.color and string.format("#%02X%02X%02X%02X", t.color.red, t.color.green, t.color.blue, t.color.alpha) or nil,
-      direction = direction,
-      repeats = t.repeats or 0
-    }
-    table.insert(tags, item)
-  end
-  return { tags = tags }
+  return { tags = documents.listTags(spr) }
 end
 
 handlers.update_tag = function(params)
@@ -5054,12 +5198,15 @@ handlers.update_tag = function(params)
     end
   end
 
+  local eventsBefore, hiddenBefore = documents.tagEvents(targetTag)
+  if params.events then documents.requireTagEvents(params.events, finalFrom, finalTo) end
+  local eventsChanged = params.events ~= nil and (#hiddenBefore > 0 or not documents.sameEvents(params.events, eventsBefore))
   local nameChanged = (finalName ~= targetTag.name)
   local rangeChanged = (finalFrom ~= targetTag.fromFrame.frameNumber or finalTo ~= targetTag.toFrame.frameNumber)
   local dirChanged = (finalDir ~= targetTag.aniDir)
   local repeatsChanged = (finalRepeats ~= (targetTag.repeats or 0))
 
-  if not nameChanged and not rangeChanged and not dirChanged and not repeatsChanged and not colorChanged then
+  if not nameChanged and not rangeChanged and not dirChanged and not repeatsChanged and not colorChanged and not eventsChanged then
     return {
       success = true,
       changed = false,
@@ -5070,6 +5217,7 @@ handlers.update_tag = function(params)
     }
   end
 
+  local warnings = {}
   local updatedTag = executeMcpMutation(function()
     local finalTag = targetTag
     local name = finalName
@@ -5092,11 +5240,13 @@ handlers.update_tag = function(params)
       if tagData ~= nil then
         pcall(function() finalTag.data = tagData end)
       end
+      documents.setTagEvents(finalTag, params.events or eventsBefore, warnings, params.events == nil and hiddenBefore or nil)
     else
       finalTag.name = name
       finalTag.aniDir = dir
       finalTag.repeats = rep
       if col then finalTag.color = col end
+      if eventsChanged then documents.setTagEvents(finalTag, params.events, warnings) end
     end
     app.refresh()
     return finalTag
@@ -5107,7 +5257,8 @@ handlers.update_tag = function(params)
     tag = updatedTag.name,
     fromFrame = updatedTag.fromFrame.frameNumber,
     toFrame = updatedTag.toFrame.frameNumber,
-    repeats = updatedTag.repeats or 0
+    repeats = updatedTag.repeats or 0,
+    warnings = #warnings > 0 and warnings or nil
   }, "tags", rectToTable(spr.bounds), nil, false)
 end
 
@@ -5450,20 +5601,41 @@ handlers.export_sprite_sheet = function(params)
   }
 end
 
+-- Runs with the sprite of a file as the active one, and then leaves the user where they were.
+function documents.withFile(filePath, run)
+  local shown, layer, frame = app.sprite, app.layer, app.frame
+  local opened, spr = pcall(function() return Sprite{ fromFile = filePath } end)
+  if not opened or not spr or spr == shown then
+    fail("OPEN_FAILED", "The editor could not open '" .. filePath .. "'. The file may be damaged or of an unsupported version.")
+  end
+  local ok, result = pcall(function()
+    app.sprite = spr
+    return run(spr)
+  end)
+  spr:close()
+  if shown then
+    app.sprite = shown
+    if layer then app.layer = layer end
+    if frame then app.frame = frame end
+  end
+  if not ok then error(result, 0) end
+  return result
+end
+
+handlers.inspect_file = function(params)
+  return documents.withFile(params.filePath, function()
+    return { success = true, inspection = handlers.inspect_animation({}), slices = handlers.list_slices({ withKeys = true }).slices }
+  end)
+end
+
 handlers.export_file = function(params)
   local unsaved = false
   for _, open in ipairs(app.sprites) do
     if open.isModified and documents.samePath(open.filename, params.filePath) then unsaved = true end
   end
-  local shown, layer, frame = app.sprite, app.layer, app.frame
-  local opened, spr = pcall(function() return Sprite{ fromFile = params.filePath } end)
-  if not opened or not spr or spr == shown then
-    fail("OPEN_FAILED", "The editor could not open '" .. params.filePath .. "'. The file may be damaged or of an unsupported version.")
-  end
-  local frames = {}
-  for number = 1, #spr.frames do frames[number] = number end
-  local ok, result = pcall(function()
-    app.sprite = spr
+  local frames = params.frameNumbers or {}
+  local result = documents.withFile(params.filePath, function(spr)
+    if not params.frameNumbers then for number = 1, #spr.frames do frames[number] = number end end
     if params.format == "png" then
       return handlers.export_png({ outputPath = params.outputPath, frameNumber = 1, scale = params.scale, overwrite = params.overwrite })
     end
@@ -5474,13 +5646,6 @@ handlers.export_file = function(params)
       spacing = params.spacing, scale = params.scale, overwrite = params.overwrite
     })
   end)
-  spr:close()
-  if shown then
-    app.sprite = shown
-    if layer then app.layer = layer end
-    if frame then app.frame = frame end
-  end
-  if not ok then error(result, 0) end
   return {
     success = true, outputPath = result.outputPath, width = result.width, height = result.height,
     scale = result.scale, columns = result.columns, frames = #frames, unsavedInEditor = unsaved

@@ -15,7 +15,7 @@ onReady) {
         for (const [index, { text }] of texts.entries())
             fs.writeFileSync(temporaries[exports.length + index], typeof text === "string" ? text : text(temporaries.slice(0, exports.length)), "utf8");
         return results;
-    }, (results, index) => ({ width: results[index]?.width, height: results[index]?.height }), onReady && ((temporaries, results) => onReady(temporaries.slice(0, exports.length), results)));
+    }, (results, index) => ({ width: results[index]?.width, height: results[index]?.height }), onReady && ((temporaries, results) => onReady(temporaries.slice(0, exports.length), results, temporaries.slice(exports.length))));
     return result.map((item, index) => ({ ...item, outputPath: exports[index].target.path, sizeBytes: files[index].sizeBytes }));
 }
 /**

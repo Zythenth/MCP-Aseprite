@@ -255,13 +255,13 @@ describe("Lua Bridge Contract Parity Tests (100% Parity)", () => {
       expect(createBody).toMatch(/Color\s*\{\s*r\s*=\s*rgba\.r/);
 
       // list_tags includes canonical #RRGGBBAA color
-      const listTagsMatch = /handlers\.list_tags\s*=\s*function\s*\(params\)([\s\S]*?)(?:\n\s*handlers\.|\n\s*--)/.exec(luaContent);
+      const listTagsMatch = /function documents\.listTags\(spr\)([\s\S]*?)\nend/.exec(luaContent);
       expect(listTagsMatch).not.toBeNull();
       const listBody = listTagsMatch![1];
 
       expect(listBody).toMatch(/string\.format\s*\(\s*["']#%02X%02X%02X%02X["']/);
-      expect(listBody).toContain("from = t.fromFrame.frameNumber");
-      expect(listBody).toContain("to = t.toFrame.frameNumber");
+      expect(listBody).toContain("from = tag.fromFrame.frameNumber");
+      expect(listBody).toContain("to = tag.toFrame.frameNumber");
     });
 
     it("validates find_palette_color respects findNearest, exact matches, non-exact rejection, and required return fields", () => {

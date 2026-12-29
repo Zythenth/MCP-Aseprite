@@ -4,7 +4,7 @@ import { z } from "zod";
 import { CommandDispatcher } from "../../bridge/dispatcher.js";
 import { BridgeState } from "../../bridge/state.js";
 import { bridgeToolError, bridgeToolResult, confirmationError, requireBridgeCapability } from "./common.js";
-import { frameDuration, hexColor } from "../parameters.js";
+import { frameDuration, frameEvent, hexColor } from "../parameters.js";
 
 export function registerFrameTools(
   server: McpServer,
@@ -207,7 +207,7 @@ export function registerFrameTools(
 
   server.tool(
     "update_tag",
-    "Updates an existing animation tag's name, range, direction, repeats, or UI color atomically.",
+    "Updates an existing animation tag's name, range, direction, repeats, UI color, or events atomically.",
     {
       name: z.string().min(1).max(128).describe("Exact current tag name"),
       newName: z.string().min(1).max(128).optional(),
@@ -216,6 +216,7 @@ export function registerFrameTools(
       color: hexColor().optional(),
       direction: z.enum(["forward", "reverse", "pingpong", "pingpong_reverse"]).optional(),
       repeats: z.number().int().min(0).max(65535).optional(),
+      events: z.array(frameEvent()).max(256).optional().describe("What the game does in a frame, such as 'shot', to stay in the file and go in the export. It replaces the ones there were"),
       returnPreview: z.boolean().optional().default(false),
     },
     async (params) => {

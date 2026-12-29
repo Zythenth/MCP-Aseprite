@@ -5,7 +5,7 @@ import path from "node:path";
 const MAX_KEPT = 64;
 
 /** One file of a batch that was ready to take its place, so that a batch that was cut knows what it had already done. */
-export interface WrittenFile { output: string; source: string; sourceHash: string; hash: string; frames: number; columns?: number }
+export interface WrittenFile { output: string; source: string; sourceHash: string; hash: string; frames: number; columns?: number; /** What the answer said of it, to say it again when the batch goes on. */ told?: Record<string, unknown> }
 
 export const hashFile = (file: string): string => createHash("sha256").update(fs.readFileSync(file)).digest("hex");
 

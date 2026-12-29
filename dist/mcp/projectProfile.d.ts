@@ -1,18 +1,19 @@
 import type { CommandDispatcher } from "../bridge/dispatcher.js";
-import { anchorPositions } from "../export/anchors.js";
+import { anchorPositions, type SliceWithKeys } from "../export/anchors.js";
 import type { ImageBuffer } from "../image/png.js";
 import type { Subject } from "../library/cards.js";
 import { type Deviation } from "../project-profile/check.js";
 import type { ProjectProfile } from "../project-profile/profile.js";
-import type { AnimationInspection } from "./animationSelection.js";
+import { type AnimationInspection } from "./animationSelection.js";
 export interface AnchorTrack {
     name: string;
     positions: ReturnType<typeof anchorPositions>;
 }
 /** The slices that work as anchors, or the ones that were asked for, with their place in every frame. */
 export declare function readAnchors(dispatcher: CommandDispatcher, frames: number, wanted?: readonly string[]): Promise<AnchorTrack[]>;
+export declare function anchorsOf(slices: readonly SliceWithKeys[], frames: number, wanted?: readonly string[]): AnchorTrack[];
 /** Compares the sprite of the editor, whose frames were already read, with the profile. */
-export declare function checkSprite(dispatcher: CommandDispatcher, profile: ProjectProfile, { inspection, frames, ...about }: {
+export declare function checkSprite(dispatcher: CommandDispatcher, profile: ProjectProfile, { inspection, frames, events, ...about }: {
     inspection: AnimationInspection;
     frames: readonly ImageBuffer[];
     assetId?: string;

@@ -7,6 +7,9 @@ export const hexColor = () => z.string().regex(HEX_COLOR, "Use a hex color: #RGB
 /** Every tool that takes a layer takes any of these. */
 export const layerName = (role = "Layer") => z.string().min(1).max(256).describe(`${role}: its name, or its layerId`);
 export const layerIndex = (role = "Layer") => z.number().int().min(1).describe(`${role} by its layerIndex, which counts from 1 at the bottom`);
+export const frameEvent = () => z.object({
+    frameNumber: z.number().int().positive().describe("Frame where it happens"), name: z.string().min(1).max(128), payload: z.string().max(1024).optional(),
+}).strict();
 export const frameDuration = (description = "Frame duration in milliseconds") => z.number().int().min(1).max(MAX_FRAME_DURATION_MS).describe(description);
 /** One name for each concept. The older ones are still accepted, with a warning. */
 const FORMER_NAMES = {

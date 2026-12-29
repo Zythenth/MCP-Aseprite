@@ -1,3 +1,13 @@
+/**
+ * The events that the tags keep in the file, and the ones of the call. Two with one name in a frame are two when their
+ * payloads differ. One of the call takes the place of the ones of the tags with its name in that frame.
+ */
+export function eventsOf(tags, called = []) {
+    const place = ({ frameNumber, name }) => `${frameNumber}:${name}`, taken = new Set(called.map(place));
+    const kept = tags.flatMap(({ events = [] }) => events).filter((event) => !taken.has(place(event)));
+    // Two tags over the same frame may tell the same event.
+    return [...new Map([...kept, ...called].map((event) => [JSON.stringify([event.frameNumber, event.name, event.payload]), event])).values()].sort((left, right) => left.frameNumber - right.frameNumber);
+}
 /** A tag without a name plays in the editor and cannot be asked for anywhere else. */
 export function requireTagNames(tags) {
     const unnamed = tags.find(({ name }) => !name.trim());

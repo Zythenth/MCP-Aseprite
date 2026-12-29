@@ -5,7 +5,8 @@ export interface WrittenFile {
     sourceHash: string;
     hash: string;
     frames: number;
-    columns?: number;
+    columns?: number; /** What the answer said of it, to say it again when the batch goes on. */
+    told?: Record<string, unknown>;
 }
 export declare const hashFile: (file: string) => string;
 /**

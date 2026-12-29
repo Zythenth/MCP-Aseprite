@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { bridgeToolError, bridgeToolResult, confirmationError, requireBridgeCapability } from "./common.js";
-import { frameDuration, hexColor } from "../parameters.js";
+import { frameDuration, frameEvent, hexColor } from "../parameters.js";
 export function registerFrameTools(server, dispatcher, stateTracker) {
     // list_frames
     server.tool("list_frames", "Lists all animation frames with their frame numbers and durations in milliseconds.", {}, async () => {
@@ -151,7 +151,7 @@ export function registerFrameTools(server, dispatcher, stateTracker) {
             return bridgeToolError(error);
         }
     });
-    server.tool("update_tag", "Updates an existing animation tag's name, range, direction, repeats, or UI color atomically.", {
+    server.tool("update_tag", "Updates an existing animation tag's name, range, direction, repeats, UI color, or events atomically.", {
         name: z.string().min(1).max(128).describe("Exact current tag name"),
         newName: z.string().min(1).max(128).optional(),
         fromFrame: z.number().int().positive().optional(),
@@ -159,6 +159,7 @@ export function registerFrameTools(server, dispatcher, stateTracker) {
         color: hexColor().optional(),
         direction: z.enum(["forward", "reverse", "pingpong", "pingpong_reverse"]).optional(),
         repeats: z.number().int().min(0).max(65535).optional(),
+        events: z.array(frameEvent()).max(256).optional().describe("What the game does in a frame, such as 'shot', to stay in the file and go in the export. It replaces the ones there were"),
         returnPreview: z.boolean().optional().default(false),
     }, async (params) => {
         try {
