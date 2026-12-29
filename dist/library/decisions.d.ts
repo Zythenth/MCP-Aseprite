@@ -47,6 +47,8 @@ export declare function decideWaiting(library: ArtLibrary, window: ApprovalWindo
     stopped: WindowState["state"] | null;
     at: Waiting | null;
 }>;
+/** The decision is already on disk, so a copy that fails must not look like a decision that failed. */
+export declare function tryToDeliver(delivery: ProjectDelivery, assetId: string): Promise<ProjectCopy>;
 export declare function reviewVersion(library: ArtLibrary, item: ItemEntry, entry: VersionEntry): Review;
 export declare function reviewStandard({ card, proposalHash }: StandardEntry): Review;
 /** A correction beside what was criticized. What is approved is the example, and not the piece that it came from. */

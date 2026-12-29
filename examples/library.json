@@ -21,5 +21,7 @@
   "models": [],
   "rejectionReasons": ["silhouette", "proportion", "palette", "outline", "weight", "facing", "detail", "motion", "other"],
   "chatApprovals": false,
+  "alwaysConsult": [],
+  "lessonPictures": "shown",
   "outsideReview": "told"
 }

@@ -194,7 +194,8 @@ export const FEEDBACK_ASPECTS = ["contact", "anatomy", "proportion", "silhouette
 
 /**
  * What a person said about art, or about the way of painting it, outside of the decision window. The agent wrote it down,
- * so it proves nothing: `target` keeps a method that pleased apart from art that did not, and art is only approved by a press.
+ * so it proves nothing: `target` keeps a method that pleased apart from art that did not. Art is approved by a press or,
+ * where the owner of the library lets a chat count, by a "verdict" about one version, with where they said it.
  * A `style` is what they like in outside references, as a set: a direction to follow, and no approval of any picture in it.
  * A `lesson` is what they said of a correction that a lesson shows.
  */
@@ -203,7 +204,7 @@ export const feedbackCardSchema = z.object({
   kind: z.literal("feedback"),
   id: nameSchema,
   target: z.enum(["method", "art", "style", "lesson"]),
-  /** Whether they want to go on with the way of painting. Art has no such field: it is only approved by a press. */
+  /** Whether they want to go on with the way of painting. Art has no such field. */
   keepMethod: z.boolean().optional(),
   /** Only for a style: the tags of the references that show it. */
   referenceTags: z.array(nameSchema).min(1).max(8).optional(),
@@ -214,16 +215,26 @@ export const feedbackCardSchema = z.object({
   /** Where they said it, so that somebody else can read it there: the link or the number of a message. */
   saidIn: z.string().min(1).max(300).optional(),
   subject: subjectSchema,
-  item: z.object({ assetId: nameSchema, version: versionSchema.optional() }).strict().optional(),
+  /** The hash is of the version that they saw, written by the server when there is a verdict about it. */
+  item: z.object({ assetId: nameSchema, version: versionSchema.optional(), hash: hashSchema.optional() }).strict().optional(),
+  /** When and where they saw that version, if that was before it was in the library. */
+  shown: z.object({ at: dateSchema, in: z.string().min(1).max(300) }).strict().optional(),
   points: z.array(z.object({ aspect: z.enum(FEEDBACK_ASPECTS), text: z.string().min(1).max(300) }).strict()).min(1).max(12),
   /** Their words, as they were written. */
   quote: z.string().min(1).max(2000),
   saidAt: dateSchema,
   reportedBy: z.literal("agent"),
   addedAt: dateSchema,
-}).strict().superRefine(({ target, keepMethod, referenceTags, lesson, verdict, saidIn }, context) => {
+}).strict().superRefine(({ target, keepMethod, referenceTags, lesson, verdict, saidIn, item, shown }, context) => {
   const wrong = (field: string, message: string): void => context.addIssue({ code: "custom", path: [field], message });
-  if (target !== "lesson" && (lesson || verdict)) wrong(lesson ? "lesson" : "verdict", "Only for target 'lesson'.");
+  if (target !== "lesson" && lesson) wrong("lesson", "Only for target 'lesson'.");
+  if (verdict && target !== "lesson" && target !== "art") wrong("verdict", "Only for target 'art' or 'lesson'.");
+  if (shown && !(target === "art" && verdict)) wrong("shown", "Only for a verdict about a version.");
+  if (target === "art" && verdict) {
+    if (verdict === "withdrawn") wrong("verdict", "Of a version, say 'refused' or 'changes'. Only a criticism is withdrawn.");
+    if (item?.version === undefined) wrong("item", "Say which version they saw. Submit the art first, if it is not in the library.");
+    if (verdict === "approved" && !saidIn) wrong("saidIn", "An approval needs the place where they said it, so that it can be read there.");
+  }
   if (target === "lesson") {
     if (keepMethod !== undefined) wrong("keepMethod", "Only for target 'method'.");
     if (!lesson) wrong("lesson", "Say which lesson it is about.");
@@ -233,7 +244,7 @@ export const feedbackCardSchema = z.object({
   }
   if (target !== "style" && referenceTags) context.addIssue({ code: "custom", path: ["referenceTags"], message: "Only a style is about references. Use target 'style'." });
   if (target === "style" && keepMethod !== undefined) context.addIssue({ code: "custom", path: ["keepMethod"], message: "Only for target 'method'." });
-  if (target === "art" && keepMethod !== undefined) context.addIssue({ code: "custom", path: ["keepMethod"], message: "This is about art, and only the press of a person approves art, in the window that library_request_decision opens." });
+  if (target === "art" && keepMethod !== undefined) context.addIssue({ code: "custom", path: ["keepMethod"], message: "This is about art. What they decided of one version goes in 'verdict'." });
 });
 export type FeedbackCard = z.infer<typeof feedbackCardSchema>;
 

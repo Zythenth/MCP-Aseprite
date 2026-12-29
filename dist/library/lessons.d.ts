@@ -1,6 +1,6 @@
 import { type ImageBuffer } from "../image/png.js";
 import { type CorrectionAnswer, type CorrectionCard, type FeedbackCard, type LessonCard, type LessonPicture, type Subject } from "./cards.js";
-import type { ArtLibrary, FeedbackEntry, LibraryProblem } from "./library.js";
+import type { ArtLibrary, FeedbackEntry, ItemEntry, LibraryProblem, VersionEntry } from "./library.js";
 /**
  * Worked out from the files, like the state of a version. `approved` is a press of the person. `approved_in_chat` is what
  * an agent reported, with their words and where they are, in a library whose owner lets that count. `said_approved` is the
@@ -59,6 +59,19 @@ type ReadCard = <T>(schema: {
 } | null;
 /** They did not take it, for good or as it is. */
 export declare const isNo: (said: CorrectionState | FeedbackCard["verdict"]) => boolean;
+interface Press {
+    answer: "approved" | "refused";
+    answeredAt: string;
+}
+type Settled<P extends Press> = Pick<CorrectionEntry, "state" | "said"> & {
+    answer: P | null;
+};
+/**
+ * Goes through what they pressed and were reported to say, in the order of time. A refusal always counts, and at the same
+ * instant it goes last. After it, only an approval brings the correction back: praise does not, and neither does the press
+ * that came before. What they refused by a press is not changed by any report. It is the same for a version and a correction.
+ */
+export declare function settle<P extends Press>(answers: readonly P[], reports: readonly FeedbackEntry[], chatApprovals: boolean): Settled<P>;
 /** Every lesson with its corrections. What cannot be read is told in `problems` and stays out. */
 export declare function readLessons(library: ArtLibrary, read: ReadCard, feedback: readonly FeedbackEntry[], problems: LibraryProblem[]): LessonEntry[];
 /** The correction to show: the last one that they took as good, or the last one tried. */
@@ -102,6 +115,8 @@ export declare class ArtLessons {
 export declare const CLOCK_SLACK_MS: number;
 /** What has to be true before the words of a person about a correction are filed. Gives back the hash of what they saw. */
 export declare function checkSaidOfLesson(lessons: readonly LessonEntry[], { lesson, verdict, saidAt }: Pick<FeedbackCard, "lesson" | "verdict" | "saidAt">, inspect: (entry: CorrectionEntry) => string | null): string | undefined;
+/** The same for one version of a piece. Gives back the hash of what they saw. */
+export declare function checkSaidOfVersion(item: ItemEntry | null, { item: about, saidAt, shown }: Pick<FeedbackCard, "item" | "saidAt" | "shown">, inspect: (entry: VersionEntry) => string | null, now: Date): string;
 /** What the search asks about: what will be drawn, and what it has. */
 export interface LessonTopic extends Subject {
     traits?: string[];

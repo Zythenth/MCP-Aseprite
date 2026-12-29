@@ -30,6 +30,11 @@ export declare const libraryConfigSchema: z.ZodObject<{
     assetIdPattern: z.ZodOptional<z.ZodString>;
     rejectionReasons: z.ZodDefault<z.ZodArray<z.ZodString>>;
     chatApprovals: z.ZodDefault<z.ZodBoolean>;
+    alwaysConsult: z.ZodDefault<z.ZodArray<z.ZodString>>;
+    lessonPictures: z.ZodDefault<z.ZodEnum<{
+        shown: "shown";
+        asked: "asked";
+    }>>;
     outsideReview: z.ZodDefault<z.ZodEnum<{
         told: "told";
         required: "required";

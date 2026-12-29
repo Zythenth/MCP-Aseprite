@@ -314,6 +314,54 @@ describe("the look of somebody who did not make it", () => {
       expect((await call("request_human_approval")).body).toMatchObject({ code: "STILL_TO_FIX", error: expect.stringContaining("already criticized this place") });
     });
 
+    it("is not solved by another drawing that they approved and that has the same there", async () => {
+      configure({ chatApprovals: true });
+      await said("hook", { target: "art", quote: "There should be a hook here.", saidAt: "2026-01-02T10:00:00Z" });
+      await call("library_record_lesson", { id: "no-hook", from: ["hook"], aspects: ["contact"], traits: ["attachment"], type: "structure", entity: "crane", diagnosis: "Nothing hangs from the bar.", principle: "What lifts has something to lift with.", lookFor: "What does it lift with?", picture: { region: [20, 12, 8, 8] } });
+      const pointed = async (): Promise<string[]> => ((await call("review_artwork")).body.theyPointedHere ?? []).map(({ lesson }: any) => lesson);
+      expect(await pointed()).toContain("no-hook");
+      await call("save_sprite_as", { filePath: path.join(harness.directory, "crane.aseprite") });
+      await call("new_sprite", { width: 32, height: 32 });
+      await box(2, 2, 6, 6, "#ff0000");
+      await call("library_submit", { assetId: "button", type: "structure", entity: "button" });
+      expect((await said("button-yes", { target: "art", item: { assetId: "button", version: 1 }, verdict: "approved", quote: "I approve the button.", saidAt: new Date().toISOString(), saidIn: "message 8" })).body).toMatchObject({ inForce: 1 });
+      await call("new_sprite", { width: 32, height: 32 });
+      await box(6, 4, 10, 24, "#8a6b3c");
+      await box(16, 7, 12, 2, "#5a6482");
+      expect(await pointed(), "empty there in both").toContain("no-hook");
+    });
+
+    it("tells what is open before it is shown in a chat, and again when they approve it", async () => {
+      configure({ chatApprovals: true, outsideReview: "required" });
+      await reviewItself([weak, { point: "weak-2", verdict: "fix", at: [8, 20], seen: "The foot is too thin for what it carries." }]);
+      const { body } = await call("library_submit", { assetId: "crane", type: "structure", entity: "crane" });
+      expect(body.notReadyForThem).toMatch(/still to fix: "The foot is too thin[^]*look of somebody who did not make it/);
+      expect(body.next).toMatch(/not ready for the person yet[^]*tell them each of those things[^]*'verdict'/);
+      expect(body.next).not.toMatch(/window/);
+      const answer = (await said("yes", { target: "art", item: { assetId: "crane", version: 1 }, verdict: "approved", quote: "I approve the crane.", saidAt: new Date().toISOString(), saidIn: "message 8" })).body;
+      expect(answer, "their word counts, and they know").toMatchObject({ inForce: 1, leftOpen: [expect.stringContaining("The foot is too thin"), expect.stringContaining("already criticized this place"), expect.stringContaining("did not make it")], aboutLeftOpen: expect.stringContaining("Tell them now") });
+      expect((await call("library_query", { mode: "detail", ids: ["crane"] })).body.entries[0].openWhenApproved).toHaveLength(3);
+      expect((await call("library_query", { mode: "history", assetId: "crane" })).body.versions[0].openWhenApproved).toHaveLength(3);
+      await call("library_submit", { assetId: "crane-2", type: "structure", entity: "crane" });
+      expect((await said("yes-2", { target: "art", item: { assetId: "crane-2", version: 1 }, verdict: "approved", quote: "I approve the crane.", saidAt: new Date().toISOString(), saidIn: "message 8" })).body.sameMessage).toMatch(/already approved crane\./);
+    });
+
+    it("ends when they approve the whole piece with that place as it is, and is back once the place changes", async () => {
+      configure({ chatApprovals: true });
+      const pointed = async (): Promise<unknown> => (await call("review_artwork")).body.theyPointedHere;
+      await call("library_submit", { assetId: "crane", type: "structure", entity: "crane" });
+      expect(await pointed(), "submitted is not approved").toHaveLength(1);
+      const verdict = (id: string, one: string, more: object = {}) => said(id, { target: "art", item: { assetId: "crane", version: 1 }, verdict: one, quote: `${one}: the crane.`, saidAt: new Date().toISOString(), saidIn: "message 8", ...more });
+      expect((await verdict("nice", "better")).body).toMatchObject({ state: "candidate" });
+      expect(await pointed(), "nor is praise").toHaveLength(1);
+      expect((await verdict("yes", "approved")).body).toMatchObject({ item: "crane v1", state: "approved_in_chat", inForce: 1, officialCopy: "ok", approval: expect.stringContaining("It was not pressed") });
+      expect(await pointed()).toBeUndefined();
+      await box(6, 27, 1, 1, "#000000");
+      expect(await pointed(), "another corner of the next version").toBeUndefined();
+      await box(16, 7, 12, 1, "#223344");
+      expect(await pointed()).toHaveLength(1);
+    });
+
     it("ends when they approve how it was solved, or take the criticism back", async () => {
       configure({ chatApprovals: true });
       const held = async (): Promise<string> => { await reviewItself(); return (await call("request_human_approval", { asIs: undefined })).text; };

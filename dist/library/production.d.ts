@@ -1,5 +1,5 @@
 import { type Subject } from "./cards.js";
-import type { ArtLibrary, LibraryProblem } from "./library.js";
+import { type ArtLibrary, type LibraryProblem } from "./library.js";
 /** After this, a piece that somebody took and never submitted goes to whoever asks. */
 export declare const ABANDONED_AFTER_MS: number;
 export type ProductionState = "expected" | "in_progress" | "submitted" | "returned" | "approved" | "set_aside";

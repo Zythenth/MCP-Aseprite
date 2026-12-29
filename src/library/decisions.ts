@@ -85,7 +85,7 @@ export async function decideWaiting(library: ArtLibrary, window: ApprovalWindow,
 }
 
 /** The decision is already on disk, so a copy that fails must not look like a decision that failed. */
-async function tryToDeliver(delivery: ProjectDelivery, assetId: string): Promise<ProjectCopy> {
+export async function tryToDeliver(delivery: ProjectDelivery, assetId: string): Promise<ProjectCopy> {
   try { return await delivery.deliver(assetId); } catch (error) {
     return { state: "failed", files: [], detail: `The decision is registered, but the files did not go to the project: ${error instanceof Error ? error.message : String(error)} library_repair sends them later.` };
   }
@@ -163,7 +163,10 @@ export function reviewVersion(library: ArtLibrary, item: ItemEntry, entry: Versi
       ...(card.markers ? [cut(markersForPeople(card.markers))] : []),
       ...(card.basedOn !== (item.current?.version ?? null) ? [`A base mudou: esta versão partiu ${card.basedOn === null ? "do zero" : `da v${card.basedOn}`}, e ${item.current ? `a v${item.current.version} está em vigor` : "ela não está mais em vigor"}.`] : []),
     ],
-    notes: agentText(card.agentOpinion?.text ?? ""),
+    notes: [
+      ...(entry.said?.card.verdict === "approved" ? agentText(`A IA anotou que você aprovou numa conversa em ${entry.said.card.saidAt.slice(0, 10)} (${entry.said.card.saidIn}): ${entry.said.card.quote}`, 6) : []),
+      ...agentText(card.agentOpinion?.text ?? ""),
+    ],
     choices: [{ decision: "rejected", label: "Recusar", needsReason: true }, { decision: "changes_requested", label: "Pedir mudanças", needsReason: true }, { decision: "approved", label: "Aprovar" }],
     reasons: library.config.rejectionReasons.map((id) => ({ id, label: REASON_LABELS[id] ?? id })),
     art: { sheetPng: sheet.png.toString("base64"), columns: sheet.columns, frameWidth: width, frameHeight: height, animations },

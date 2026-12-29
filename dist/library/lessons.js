@@ -16,9 +16,9 @@ export const isNo = (said) => said === "refused" || said === "changes";
 /**
  * Goes through what they pressed and were reported to say, in the order of time. A refusal always counts, and at the same
  * instant it goes last. After it, only an approval brings the correction back: praise does not, and neither does the press
- * that came before. What they refused by a press is not changed by any report.
+ * that came before. What they refused by a press is not changed by any report. It is the same for a version and a correction.
  */
-function settle(answers, reports, chatApprovals) {
+export function settle(answers, reports, chatApprovals) {
     const events = [
         ...answers.map((press) => ({ at: Date.parse(press.answeredAt), no: press.answer === "refused", press, said: null })),
         // Never later than when it was filed, so that a clock ahead gives nobody the last word.
@@ -36,7 +36,8 @@ function settle(answers, reports, chatApprovals) {
             continue;
         else if (said.card.verdict === "approved")
             now = { state: chatApprovals ? "approved_in_chat" : "said_approved", answer: null, said };
-        else if (!isNo(now.state))
+        // Praise takes nothing away from an approval either.
+        else if (now.state === "waiting")
             now = { state: "better", answer: null, said };
     }
     return now;
@@ -248,6 +249,23 @@ export function checkSaidOfLesson(lessons, { lesson, verdict, saidAt }, inspect)
     if (Date.parse(saidAt) < Date.parse(correction.card.shown?.at ?? correction.card.addedAt))
         throw new LibraryError("SAID_BEFORE", `They said this before they could see correction ${correction.number} (${correction.card.shown?.at ?? correction.card.addedAt}), so it is not about it. Show it to them and hear what they say, or give the exact time of their message.`);
     return correction.hash;
+}
+/** The same for one version of a piece. Gives back the hash of what they saw. */
+export function checkSaidOfVersion(item, { item: about, saidAt, shown }, inspect, now) {
+    const name = `${about.assetId} v${about.version}`, entry = item?.versions.find(({ version }) => version === about.version);
+    if (!entry?.candidateHash || !entry.card)
+        throw new LibraryError("NOT_FOUND", `The library has no ${name} that can be decided. Submit the art first. A test piece takes no verdict.`);
+    const damage = ["altered", "conflict"].includes(entry.state) ? entry.detail ?? "It was changed." : inspect(entry);
+    if (damage)
+        throw new LibraryError("ALTERED", `${name} is no longer the one that they saw. ${damage}`);
+    if (entry.decision && entry.decision.decision !== "approved")
+        throw new LibraryError("ALREADY_DECIDED", `They pressed '${entry.decision.decision}' for ${name}, and no report changes that. Submit the corrected art as a new version.`);
+    if (shown && Date.parse(shown.at) > now.getTime())
+        throw new LibraryError("BAD_CARD", "shown.at is in the future.");
+    const seen = shown?.at ?? entry.card.createdAt;
+    if (Date.parse(saidAt) < Date.parse(seen))
+        throw new LibraryError("SAID_BEFORE", `They said this before they could see ${name} (${seen}), so it is not about it. Show it to them and hear what they say, or tell in 'shown' when and where they saw this very art.`);
+    return entry.candidateHash;
 }
 const sameWord = (left, right) => left.toLowerCase() === right.toLowerCase();
 /** How much each thing in common says. A shared trait crosses kinds of drawing: the joint of a claw is one for a leg. */

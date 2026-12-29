@@ -38,6 +38,43 @@ async function make(shade: number, { decision = "approved" as "approved" | "reje
   return version;
 }
 
+it("sends what was approved in a chat only where the owner lets it count, and the atlas says so", async () => {
+  await make(1, { decision: null });
+  const said = { id: "yes", target: "art" as const, verdict: "approved" as const, saidIn: "message 4", item: { assetId: crab.assetId, version: 1 }, points: [{ aspect: "light" as const, text: "Large planes." }], quote: "I approve the crab.", saidAt: new Date().toISOString() };
+  await library.addFeedback(said);
+  await expect(sender().deliver(crab.assetId)).rejects.toMatchObject({ code: "NOT_APPROVED" });
+  const file = path.join(folder, "library/library.json");
+  fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file, "utf8")), chatApprovals: true }));
+  library = new ArtLibrary(path.join(folder, "library"));
+  expect((await sender().deliver(crab.assetId)).state).toBe("ok");
+  expect(JSON.parse(fs.readFileSync(sent("art/coral/crab-walk.json"), "utf8"))).toMatchObject({ delivery: "final", humanApproval: { approvalId: "crab-walk v1, reported from a chat", decidedAt: item().current!.approval!.at } });
+});
+
+it("says that the project still has a piece that they no longer approve, and does not delete it", async () => {
+  await make(1);
+  await sender().deliver(crab.assetId);
+  const say = (id: string, version: number) => library.addFeedback({ id, target: "art", verdict: "changes", item: { assetId: crab.assetId, version }, points: [{ aspect: "light", text: "Too flat." }], quote: "Now I see that it is flat.", saidAt: new Date().toISOString() });
+  await say("no", 1);
+  expect(sender().inspect(item())).toMatchObject({ state: "not_approved", files: ["art/coral/crab-walk.png", "art/coral/crab-walk.json", "source/crab-walk.aseprite"], detail: expect.stringContaining("tell the person") });
+  expect(fs.existsSync(sent("art/coral/crab-walk.png"))).toBe(true);
+  // With a file of the library that broke, nobody took anything back.
+  const other = { ...crab, assetId: "crab-hit" };
+  await make(7, { more: other });
+  await sender().deliver(other.assetId);
+  const hit = () => library.findItem(library.scan(), other.assetId)!, candidate = path.join(library.root, hit().versions[0].folder, "candidate.json"), kept = fs.readFileSync(candidate, "utf8");
+  swapFile(candidate, `${kept}\n`);
+  expect(sender().inspect(hit())).toMatchObject({ state: "failed", detail: expect.stringMatching(/did not take it back, so leave it there/) });
+  swapFile(candidate, kept);
+  await make(8, { more: other, decision: null });
+  swapFile(candidate, "{ nothing");
+  expect(sender().inspect(hit()), "it does not say what it cannot know").toMatchObject({ state: "failed", detail: expect.stringMatching(/nothing here tells whether they took it back/) });
+  swapFile(candidate, kept);
+  for (const name of ["art/coral/crab-walk.png", "art/coral/crab-walk.json", "source/crab-walk.aseprite"]) fs.rmSync(sent(name));
+  expect(state(), "somebody took it away").toBe("none");
+  await make(2);
+  expect((await sender().deliver(crab.assetId)).state).toBe("ok");
+});
+
 it("sends exactly what was approved, with the atlas that a game reads", async () => {
   await make(1);
   expect(state()).toBe("missing");

@@ -72,10 +72,14 @@ export const libraryConfigSchema = z.object({
     }),
     rejectionReasons: z.array(nameSchema).min(1).max(40).default([...DEFAULT_REJECTION_REASONS]),
     /**
-     * For who approves in a chat and never sees the window of the editor. With true, a correction whose approval an agent
-     * reports, with the words and where they were said, serves as a good example. It is still told apart from a press.
+     * For who approves in a chat and never sees the window of the editor. With true, a version or a correction whose approval
+     * an agent reports, with the words and where they were said, counts. It is still told apart from a press.
      */
     chatApprovals: z.boolean().default(false),
+    /** Outside references to look at before every drawing, whatever it is of. */
+    alwaysConsult: z.array(nameSchema).max(12).default([]),
+    /** With "asked", the pictures of lessons only come in mode detail, so that a refused drawing does not lead the next one. */
+    lessonPictures: z.enum(["shown", "asked"]).default("shown"),
     /** With "required", a version only goes to the person after somebody who did not make it looked at it, with record_art_review. */
     outsideReview: z.enum(["told", "required"]).default("told"),
 }).strict().superRefine((config, context) => {

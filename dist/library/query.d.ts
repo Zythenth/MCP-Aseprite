@@ -1,6 +1,6 @@
 import { type ImageBuffer } from "../image/png.js";
 import type { Subject } from "./cards.js";
-import type { ArtLibrary } from "./library.js";
+import { type ArtLibrary } from "./library.js";
 import { type LessonEntry } from "./lessons.js";
 /** What is going to be drawn, or what is being looked for. */
 export interface Topic extends Subject {

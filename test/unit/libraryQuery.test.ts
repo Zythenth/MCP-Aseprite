@@ -72,7 +72,7 @@ describe("library query", () => {
     expect(ids(query.browse({ type: "structure" }))).toEqual(["tower-idle"]);
     expect(ids(query.browse({ animation: "idle", type: "unit" }))).toEqual(["crab-idle", "fern-idle"]);
     expect(ids(query.browse({ category: "melee" }))).toEqual(["fern-idle"]);
-    expect(ids(query.browse({ faction: "sand" }))).toEqual([]);
+    expect((query.browse({ faction: "sand" }).body.originals as string[]).every((row) => row.includes("another kind of drawing")), "nothing of it is approved yet").toBe(true);
   });
 
   it("never offers refused, waiting, trial or edited art as an example, and brings the reason of a refusal back", async () => {

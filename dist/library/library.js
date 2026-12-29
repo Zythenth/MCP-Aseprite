@@ -5,10 +5,24 @@ import { buildFrameSheet, cutFrameSheet, hashArtwork } from "./artHash.js";
 import { candidateCardSchema, decisionCardSchema, feedbackCardSchema, referenceCardSchema, standardAnswerSchema, standardCardSchema, markersSchema, } from "./cards.js";
 import { describeIssues, LIBRARY_FORMAT, LibraryError, loadLibraryConfig, nameSchema, SUBJECT_FIELDS, } from "./libraryConfig.js";
 import { shrink } from "../image/scaling.js";
-import { ArtLessons, checkSaidOfLesson, CLOCK_SLACK_MS, readLessons } from "./lessons.js";
+import { ArtLessons, checkSaidOfLesson, checkSaidOfVersion, CLOCK_SLACK_MS, isNo, readLessons, settle } from "./lessons.js";
 import { ArtProduction } from "./production.js";
 import { compareWithStandards } from "./standards.js";
 import { cardText, LibraryStorage, sha256, syncClashes } from "./storage.js";
+const NOBODY = { decision: null, approval: null, said: null, reports: [] };
+/** Why they did not take a version, with their words, whichever way they said it. */
+export function whyNot({ decision, said }) {
+    if (said && isNo(said.card.verdict))
+        return { at: said.card.saidAt, category: said.card.points[0].aspect, text: said.card.quote };
+    return decision?.reason ? { at: decision.decidedAt, ...decision.reason } : null;
+}
+export const isApproved = ({ state }) => state === "approved" || state === "approved_in_chat";
+/** Said the same everywhere, so that a report is never read as a press. */
+export function describeApproval({ approval }) {
+    if (!approval)
+        return undefined;
+    return approval.by === "press" ? `the person pressed Approve on ${approval.at.slice(0, 10)}` : `an agent reports that the person approved it in a chat on ${approval.at.slice(0, 10)} (${approval.in}). It was not pressed`;
+}
 const CANDIDATE = "candidate.json";
 const DECISION = "decision.json";
 const STANDARD = "standard.json";
@@ -51,14 +65,15 @@ export class ArtLibrary {
                 problems.push(this.problem(error, folder));
             }
         }
-        const items = [...this.itemFolders(problems)].map(([folder, trial]) => this.readItem(folder, trial, problems)).filter((item) => item !== null);
+        const feedback = this.readFeedback(problems), verdicts = feedback.filter(({ card }) => card.target === "art" && card.verdict);
+        const items = [...this.itemFolders(problems)].map(([folder, trial]) => this.readItem(folder, trial, trial ? [] : verdicts, problems)).filter((item) => item !== null);
         items.sort((left, right) => left.assetId.localeCompare(right.assetId, "en") || left.folder.localeCompare(right.folder, "en"));
         for (const [index, item] of items.entries()) {
             const twin = items.slice(0, index).find((other) => other.trial === item.trial && sameText(other.assetId, item.assetId));
             if (twin)
                 problems.push({ code: "duplicate_item", path: item.folder, detail: `'${item.assetId}' also exists in ${twin.folder}.` });
         }
-        const standards = this.readStandards(problems), feedback = this.readFeedback(problems);
+        const standards = this.readStandards(problems);
         return { items, references, standards, feedback, lessons: readLessons(this, (schema, file) => this.card(schema, file), feedback, problems), problems };
     }
     /** Compares the files of a version with its card, pixel by pixel. Returns null when everything matches. */
@@ -171,7 +186,7 @@ export class ArtLibrary {
             const item = this.findItem(contents, assetId, trial);
             if (!item && contents.references.some((entry) => sameText(entry.id, assetId)))
                 throw new LibraryError("NAME_TAKEN", `'${assetId}' is already the name of an outside reference. Choose another assetId.`);
-            const same = item?.versions.find((entry) => entry.card?.artHash === artHash && entry.state !== "altered" && JSON.stringify(entry.card.markers) === JSON.stringify(markers));
+            const same = item?.versions.find((entry) => entry.card?.artHash === artHash && entry.state !== "altered" && !(entry.decision?.decision === "approved" && !entry.approval) && JSON.stringify(entry.card.markers) === JSON.stringify(markers));
             if (same)
                 throw new LibraryError("SAME_ART", this.describeSameArt(assetId, same));
             const folder = item?.folder ?? this.itemFolder(assetId, subject, trial);
@@ -190,7 +205,7 @@ export class ArtLibrary {
             const target = `${folder}/versions/${versionFolder(version)}`;
             if (await this.storage.createFolder(target, [{ name: card.art.file, bytes: input.artFile.bytes }, { name: card.sheet.file, bytes: sheet.png }, { name: CANDIDATE, bytes: text }], { readOnly: true })) {
                 await this.refreshIndex();
-                return { version, folder: target, state: "candidate", card, candidateHash: sha256(text), decision: null };
+                return { version, folder: target, state: "candidate", card, candidateHash: sha256(text), ...NOBODY };
             }
         }
         throw new LibraryError("BUSY", "Other submissions of this item kept taking the next number. Try again.");
@@ -244,16 +259,27 @@ export class ArtLibrary {
     }
     /**
      * Files what a person said about art or about the way of making it, as the agent heard it. It is a record to look at
-     * before the next drawing: no state changes, and art cannot be called approved here. What they say of the correction
-     * of a lesson is kept as a report too, and is told apart from a press everywhere.
+     * before the next drawing. What they decided of one version, or of the correction of a lesson, is kept as a report too,
+     * and is told apart from a press everywhere: an approval only counts where library.json lets it, and a refusal always does.
      */
     async addFeedback(input) {
         const contents = this.scan(), lessons = new ArtLessons(this);
         const hash = input.target === "lesson" && input.lesson && input.verdict ? checkSaidOfLesson(contents.lessons, input, (entry) => lessons.inspect(entry)) : undefined;
+        const seen = input.target === "art" && input.verdict && input.item?.version !== undefined ? checkSaidOfVersion(this.findItem(contents, input.item.assetId), input, (entry) => this.inspectVersion(entry), this.now()) : undefined;
         const card = this.parseCard(feedbackCardSchema, {
-            format: LIBRARY_FORMAT, kind: "feedback", ...input, ...(hash ? { lesson: { ...input.lesson, hash } } : {}), subject: this.checkSubject(input.subject ?? {}), reportedBy: "agent", addedAt: this.now().toISOString(),
+            format: LIBRARY_FORMAT, kind: "feedback", ...input, ...(hash ? { lesson: { ...input.lesson, hash } } : {}), ...(seen ? { item: { ...input.item, hash: seen } } : {}), subject: this.checkSubject(input.subject ?? {}), reportedBy: "agent", addedAt: this.now().toISOString(),
         });
-        if (Date.parse(card.saidAt) > this.now().getTime() + (card.target === "lesson" ? CLOCK_SLACK_MS : 86_400_000))
+        if (seen && card.verdict === "approved") {
+            const seenArt = contents.items.find((one) => !one.trial && one.assetId === card.item.assetId).versions.find((one) => one.version === card.item.version).card.artHash;
+            const pressed = contents.items.filter(({ trial }) => !trial).flatMap((one) => one.versions.map((entry) => ({ one, entry }))).find(({ one, entry }) => entry.card?.artHash === seenArt && entry.decision && entry.decision.decision !== "approved" && (one.assetId === card.item.assetId || Date.parse(entry.decision.decidedAt) >= Date.parse(card.saidAt)));
+            if (pressed)
+                throw new LibraryError("REFUSED_LATER", `They pressed '${pressed.entry.decision.decision}' for this very art, as ${pressed.one.assetId} v${pressed.entry.version}, on ${pressed.entry.decision.decidedAt}. No report changes that, only their press.`);
+            const drawn = (assetId, version) => contents.items.find((one) => !one.trial && one.assetId === assetId)?.versions.find((one) => one.version === version)?.card?.artHash;
+            const later = contents.feedback.find((one) => one.card.target === "art" && isNo(one.card.verdict) && one.card.item?.version !== undefined && one.card.item.version !== card.item.version && Date.parse(one.card.saidAt) >= Date.parse(card.saidAt) && drawn(one.card.item.assetId, one.card.item.version) === drawn(card.item.assetId, card.item.version));
+            if (later)
+                throw new LibraryError("REFUSED_LATER", `After this, on ${later.card.saidAt}, they did not take this very art, as ${later.card.item.assetId} v${later.card.item.version}: ${JSON.stringify(later.card.quote.slice(0, 200))}. Ask them again.`);
+        }
+        if (Date.parse(card.saidAt) > this.now().getTime() + (card.verdict ? CLOCK_SLACK_MS : 86_400_000))
             throw new LibraryError("BAD_CARD", "saidAt is in the future.");
         if (card.item) {
             const item = this.findItem(contents, card.item.assetId) ?? this.findItem(contents, card.item.assetId, true);
@@ -263,8 +289,9 @@ export class ArtLibrary {
         const folder = `${this.config.paths.feedback}/${card.id}`;
         if (contents.feedback.some((entry) => sameText(entry.id, card.id)) || !await this.storage.createFolder(folder, [{ name: FEEDBACK, bytes: cardText(card) }]))
             throw new LibraryError("NAME_TAKEN", `There is already feedback called '${card.id}'. What was said does not change: file the new words under another id.`);
+        const publication = seen && card.verdict === "approved" && this.config.chatApprovals ? await this.tryToPublish(card.item.assetId, false) : undefined;
         await this.refreshIndex();
-        return { id: card.id, folder, card };
+        return { id: card.id, folder, card, ...(publication ? { publication } : {}) };
     }
     /** Writes what a person answered to a proposed rule. As with decisions, no tool leads here. */
     async recordPersonStandard(id, choice) {
@@ -346,7 +373,8 @@ export class ArtLibrary {
             }
             const official = this.inspectOfficial(item), lost = this.undecidedOfficial(item);
             if (lost)
-                problems.push({ code: "missing_decision", path: `${item.folder}/versions/${versionFolder(lost)}`, detail: `The official copy is of version ${lost}, which has no ${DECISION}. The file may still be arriving from another computer.` });
+                problems.push(whyNot(lost) ? { code: "official_not_approved", path: item.folder, detail: `The official copy is of version ${lost.version}, which the person no longer approves. Move it away.` }
+                    : { code: "missing_decision", path: lost.folder, detail: `The official copy is of version ${lost.version}, which has no ${DECISION}. The file may still be arriving from another computer.` });
             if (repair && (official === "missing" || official === "outdated") && !this.inspectVersion(item.current)) {
                 await this.publish(item.assetId);
                 repaired.push(`official copy of ${item.assetId}`);
@@ -383,7 +411,7 @@ export class ArtLibrary {
             format: LIBRARY_FORMAT, kind: "index", project: this.config.project,
             items: items.map((item) => ({
                 assetId: item.assetId, folder: item.folder, trial: item.trial, current: item.current?.version ?? null,
-                versions: item.versions.map(({ version, state, card, decision }) => ({ version, state, artHash: card?.artHash ?? null, decidedAt: decision?.decidedAt ?? null })),
+                versions: item.versions.map(({ version, state, card, decision, said }) => ({ version, state, artHash: card?.artHash ?? null, decidedAt: (state === "candidate" ? null : said?.card.saidAt) ?? decision?.decidedAt ?? null })),
             })),
             standards: standards.map(({ id, state, card }) => ({ id, state, subject: card.subject, rule: card.rule, limit: card.limit })),
             ...(feedback.length ? { feedback: feedback.map(({ id, card }) => ({ id, target: card.target, keepMethod: card.keepMethod, subject: card.subject, item: card.item, aspects: [...new Set(card.points.map(({ aspect }) => aspect))] })) } : {}),
@@ -517,12 +545,22 @@ export class ArtLibrary {
     versionNumbers(folder) {
         return this.storage.folders(`${folder}/versions`).map((name) => Number(VERSION_FOLDER.exec(name)?.[1] ?? 0)).filter(Boolean).sort((left, right) => left - right);
     }
-    readItem(folder, trial, problems) {
+    readItem(folder, trial, verdicts, problems) {
         // A program that syncs folders keeps both sides of a clash, as "v002 (1)", and one of them would vanish without a word.
         for (const name of this.storage.names(`${folder}/versions`))
             if (!VERSION_FOLDER.test(name))
                 problems.push({ code: "unexpected_name", path: `${folder}/versions/${name}`, detail: "This is not a version and is ignored. If a sync program made it, compare it with the version of the same number and submit it again." });
-        const versions = this.versionNumbers(folder).map((version) => this.readVersion(`${folder}/versions/${versionFolder(version)}`, version, trial));
+        const numbers = this.versionNumbers(folder), of = (schema, version, name) => { try {
+            return this.card(schema, `${folder}/versions/${versionFolder(version)}/${name}`)?.value ?? null;
+        }
+        catch {
+            return null;
+        } };
+        const art = new Map(numbers.map((version) => [version, of(candidateCardSchema, version, CANDIDATE)?.artHash]));
+        const versions = numbers.map((version) => {
+            const same = numbers.filter((other) => other !== version && art.get(other) !== undefined && art.get(other) === art.get(version));
+            return this.readVersion(`${folder}/versions/${versionFolder(version)}`, version, trial, verdicts, { versions: same, pressedNo: same.some((other) => { const pressed = of(decisionCardSchema, other, DECISION)?.decision; return pressed !== undefined && pressed !== "approved"; }) });
+        });
         const owner = versions.find((entry) => entry.card)?.card?.assetId;
         if (!owner) {
             if (versions.length)
@@ -535,17 +573,39 @@ export class ArtLibrary {
             if (entry.state === "altered" || entry.state === "conflict")
                 problems.push({ code: `${entry.state}_version`, path: entry.folder, detail: entry.detail ?? "" });
         }
-        // The last approval rules. If that version is damaged, no older one comes back by itself.
-        const approvals = versions.filter((entry) => entry.decision?.decision === "approved")
-            .sort((left, right) => left.decision.decidedAt.localeCompare(right.decision.decidedAt) || left.version - right.version);
+        // The last approval rules. If that version is damaged, or if what they decided of a newer one cannot be read, no older one comes back by itself.
+        const approvals = versions.filter(({ approval }) => approval).sort((left, right) => Date.parse(left.approval.at) - Date.parse(right.approval.at) || left.version - right.version);
         const last = approvals.at(-1);
         for (const entry of approvals)
-            if (entry !== last && entry.state === "approved")
+            if (entry !== last && isApproved(entry))
                 entry.state = "superseded";
-        return { assetId: owner, folder, trial, versions, current: last?.state === "approved" ? last : null };
+        const unsure = last && isApproved(last) ? this.lostApproval(owner, folder, versions, verdicts, last.version) : null;
+        if (unsure)
+            problems.push({ code: "lost_decision", path: unsure.folder, detail: `The person decided something of version ${unsure.version}, and it cannot be read. Version ${last.version}, from before it, is not put in force by itself: bring the file back, or ask them.` });
+        return { assetId: owner, folder, trial, versions, current: last && isApproved(last) && !unsure ? last : null };
     }
-    readVersion(folder, version, trial) {
-        const entry = { version, folder, state: "altered", card: null, candidateHash: null, decision: null };
+    /** A version newer than the one that would rule, that may have been approved: its files are there and say nothing that can be read. */
+    lostApproval(assetId, folder, versions, verdicts, after) {
+        const named = this.officialVersion({ assetId, folder });
+        return versions.filter(({ version }) => version > after).find((entry) => {
+            const about = verdicts.filter(({ card: { item } }) => item.assetId === assetId && item.version === entry.version), said = about.sort((left, right) => Date.parse(left.card.saidAt) - Date.parse(right.card.saidAt)).at(-1)?.card.verdict === "approved";
+            if (entry.card === null || entry.state === "altered" || entry.state === "conflict") {
+                let pressed;
+                try {
+                    pressed = this.card(decisionCardSchema, `${entry.folder}/${DECISION}`)?.value.decision ?? null;
+                }
+                catch {
+                    pressed = "unreadable";
+                }
+                return pressed === "approved" || pressed === "unreadable" || (said && !pressed);
+            }
+            // It was taken to the official place, and nothing tells why any more.
+            return named === entry.version && entry.state === "candidate" && !said;
+        }) ?? null;
+    }
+    /** `sameArt` has the other versions with the very same drawing: a no to one of them is a no to all, and no report changes a pressed one. */
+    readVersion(folder, version, trial, verdicts, sameArt) {
+        const entry = { version, folder, state: "altered", card: null, candidateHash: null, ...NOBODY };
         try {
             const candidate = this.card(candidateCardSchema, `${folder}/${CANDIDATE}`);
             if (!candidate)
@@ -558,16 +618,36 @@ export class ArtLibrary {
                 return { ...entry, detail: "Trial and original pieces have separate folders, and this one is in the wrong one." };
             const decision = this.card(decisionCardSchema, `${folder}/${DECISION}`);
             entry.decision = decision?.value ?? null;
+            const about = verdicts.filter(({ card: { item } }) => item.assetId === candidate.value.assetId), own = about.filter(({ card }) => card.item.version === version);
+            const noes = about.filter(({ card }) => isNo(card.verdict) && sameArt.versions.includes(card.item.version));
+            // Sent again after a no, it waits for a new answer. What they had said before that no is no answer to it.
+            entry.reports = [...own.filter(({ card }) => card.verdict !== "approved" || !(sameArt.pressedNo || noes.some((no) => Date.parse(no.card.saidAt) >= Date.parse(card.saidAt)))), ...noes.filter(({ card }) => Date.parse(card.saidAt) >= Date.parse(candidate.value.createdAt))];
+            const press = entry.decision && { ...entry.decision, answer: entry.decision.decision === "approved" ? "approved" : "refused", answeredAt: entry.decision.decidedAt };
+            const settled = settle(press ? [press] : [], entry.reports, this.config.chatApprovals), told = settled.said?.card;
+            entry.said = settled.said;
+            if (settled.state === "approved")
+                entry.approval = { at: press.answeredAt, by: "press" };
+            else if (settled.state === "approved_in_chat")
+                entry.approval = { at: told.saidAt < told.addedAt ? told.saidAt : told.addedAt, by: "chat", in: told.saidIn };
             // Programs that sync folders keep both sides of a clash, as "decision (1).json".
             const copies = fs.readdirSync(this.storage.resolve(folder)).filter((name) => /^(decision|candidate)/i.test(name) && name !== DECISION && name !== CANDIDATE);
             if (copies.length)
                 return { ...entry, state: "conflict", detail: `There is more than one card: ${copies.join(", ")}. Keep only the right one.` };
-            if (!entry.decision)
-                return { ...entry, state: "candidate" };
-            if (entry.decision.assetId !== entry.card.assetId || entry.decision.version !== version || entry.decision.artHash !== entry.card.artHash || entry.decision.candidateHash !== entry.candidateHash) {
+            if (own.some(({ card }) => card.item.hash !== entry.candidateHash))
+                return { ...entry, detail: "The version was changed after a person saw it." };
+            if (entry.decision && (entry.decision.assetId !== entry.card.assetId || entry.decision.version !== version || entry.decision.artHash !== entry.card.artHash || entry.decision.candidateHash !== entry.candidateHash)) {
                 return { ...entry, detail: "The decision was made about other art." };
             }
-            return { ...entry, state: entry.decision.decision };
+            if (entry.approval)
+                return { ...entry, state: entry.approval.by === "press" ? "approved" : "approved_in_chat" };
+            if (told && isNo(told.verdict))
+                return { ...entry, state: told.verdict === "refused" ? "rejected" : "changes_requested" };
+            if (entry.decision?.decision === "approved") {
+                // A no ended the press, and what they were said to approve after it does not count here. The no stands until they press again.
+                const no = entry.reports.filter(({ card }) => isNo(card.verdict)).sort((left, right) => Date.parse(left.card.saidAt) - Date.parse(right.card.saidAt)).at(-1);
+                return { ...entry, said: no, state: no.card.verdict === "refused" ? "rejected" : "changes_requested" };
+            }
+            return { ...entry, state: entry.decision?.decision ?? "candidate" };
         }
         catch (error) {
             return { ...entry, state: "altered", detail: error?.message ?? String(error) };
@@ -631,9 +711,9 @@ export class ArtLibrary {
             throw new LibraryError("BAD_NAME", "'versions' cannot be the name of a folder of an item.");
         return folder;
     }
-    describeSameArt(assetId, { version, state, decision }) {
-        const reason = decision?.reason ? ` Reason given (${decision.reason.category}): ${JSON.stringify(decision.reason.text)}.` : "";
-        return `This is the same art as version ${version} of '${assetId}', which is ${state}.${reason}`;
+    describeSameArt(assetId, entry) {
+        const why = whyNot(entry), reason = why ? ` Reason given (${why.category}): ${JSON.stringify(why.text)}.` : "";
+        return `This is the same art as version ${entry.version} of '${assetId}', which is ${entry.state}.${reason}`;
     }
     officialFiles(item, { card, folder, candidateHash }) {
         if (!card)
@@ -649,21 +729,25 @@ export class ArtLibrary {
             { path: `${base}.json`, hash: sha256(summary), bytes: () => Buffer.from(summary) },
         ];
     }
-    /** The version that the official copy names, when nothing says that a person approved it. */
+    /** The version that the official copy names, when nothing says that a person approves it. */
     undecidedOfficial(item) {
-        const file = `${item.folder}/${item.assetId}.json`;
+        const named = this.officialVersion(item);
+        return item.versions.find((entry) => entry.version === named && (entry.state === "candidate" || (!item.current && whyNot(entry)))) ?? null;
+    }
+    officialVersion({ assetId, folder }) {
+        const file = `${folder}/${assetId}.json`;
         if (!this.storage.isFile(file))
             return null;
         try {
             const { kind, version } = JSON.parse(this.storage.read(file).toString("utf8"));
-            return kind === "official" && item.versions.some((entry) => entry.version === version && entry.state === "candidate") ? version : null;
+            return kind === "official" ? version : null;
         }
         catch {
             return null;
         }
     }
     belongsToAnOlderVersion(item, file, hash) {
-        return item.versions.some((entry) => entry.decision?.decision === "approved" && this.officialFiles(item, entry)?.some((other) => other.path === file && other.hash === hash));
+        return item.versions.some((entry) => (entry.decision?.decision === "approved" || entry.reports.some(({ card }) => card.verdict === "approved")) && this.officialFiles(item, entry)?.some((other) => other.path === file && other.hash === hash));
     }
     readIndex() { return this.storage.isFile(this.config.paths.index) ? this.storage.read(this.config.paths.index).toString("utf8") : null; }
     /** The index is only a summary, so failing to write it does not undo what was registered. verify points it out. */

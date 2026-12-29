@@ -74,7 +74,7 @@ export async function decideWaiting(library, window, waiting, deadline, delivery
     return { decided, skipped, stopped: null, at: null };
 }
 /** The decision is already on disk, so a copy that fails must not look like a decision that failed. */
-async function tryToDeliver(delivery, assetId) {
+export async function tryToDeliver(delivery, assetId) {
     try {
         return await delivery.deliver(assetId);
     }
@@ -152,7 +152,10 @@ export function reviewVersion(library, item, entry) {
             ...(card.markers ? [cut(markersForPeople(card.markers))] : []),
             ...(card.basedOn !== (item.current?.version ?? null) ? [`A base mudou: esta versão partiu ${card.basedOn === null ? "do zero" : `da v${card.basedOn}`}, e ${item.current ? `a v${item.current.version} está em vigor` : "ela não está mais em vigor"}.`] : []),
         ],
-        notes: agentText(card.agentOpinion?.text ?? ""),
+        notes: [
+            ...(entry.said?.card.verdict === "approved" ? agentText(`A IA anotou que você aprovou numa conversa em ${entry.said.card.saidAt.slice(0, 10)} (${entry.said.card.saidIn}): ${entry.said.card.quote}`, 6) : []),
+            ...agentText(card.agentOpinion?.text ?? ""),
+        ],
         choices: [{ decision: "rejected", label: "Recusar", needsReason: true }, { decision: "changes_requested", label: "Pedir mudanças", needsReason: true }, { decision: "approved", label: "Aprovar" }],
         reasons: library.config.rejectionReasons.map((id) => ({ id, label: REASON_LABELS[id] ?? id })),
         art: { sheetPng: sheet.png.toString("base64"), columns: sheet.columns, frameWidth: width, frameHeight: height, animations },

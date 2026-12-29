@@ -353,7 +353,8 @@ export type Verdict = (typeof VERDICTS)[number];
 export declare const FEEDBACK_ASPECTS: readonly ["contact", "anatomy", "proportion", "silhouette", "light", "shade", "volume", "palette", "outline", "detail", "coherence", "motion", "process", "other"];
 /**
  * What a person said about art, or about the way of painting it, outside of the decision window. The agent wrote it down,
- * so it proves nothing: `target` keeps a method that pleased apart from art that did not, and art is only approved by a press.
+ * so it proves nothing: `target` keeps a method that pleased apart from art that did not. Art is approved by a press or,
+ * where the owner of the library lets a chat count, by a "verdict" about one version, with where they said it.
  * A `style` is what they like in outside references, as a set: a direction to follow, and no approval of any picture in it.
  * A `lesson` is what they said of a correction that a lesson shows.
  */
@@ -394,6 +395,11 @@ export declare const feedbackCardSchema: z.ZodObject<{
     item: z.ZodOptional<z.ZodObject<{
         assetId: z.ZodString;
         version: z.ZodOptional<z.ZodNumber>;
+        hash: z.ZodOptional<z.ZodString>;
+    }, z.core.$strict>>;
+    shown: z.ZodOptional<z.ZodObject<{
+        at: z.ZodString;
+        in: z.ZodString;
     }, z.core.$strict>>;
     points: z.ZodArray<z.ZodObject<{
         aspect: z.ZodEnum<{

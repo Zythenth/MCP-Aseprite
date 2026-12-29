@@ -50,7 +50,7 @@ describe("what a person said, in the library", () => {
   });
 
   it("never approves art, nor changes the state of a version", async () => {
-    await expect(said("praise", { keepMethod: true })).rejects.toThrow(/only the press of a person approves art/);
+    await expect(said("praise", { keepMethod: true })).rejects.toThrow(/goes in 'verdict'/);
     await submit();
     await said("about-crab", { item: { assetId: "crab-base", version: 1 } });
     const { items, feedback } = library.scan();

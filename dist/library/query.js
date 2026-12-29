@@ -2,10 +2,16 @@ import path from "node:path";
 import { encodeRgbaToPngBase64 } from "../image/png.js";
 import { parseHexColor } from "../image/pixelArt.js";
 import { composeComparison, composeContactSheet, composeDetail, SHEET_CAPACITY } from "./contactSheet.js";
+import { describeApproval, isApproved, whyNot } from "./library.js";
 import { ArtLessons, bestCorrection, criticizedIn, describeCorrection, findLessons, goesOn } from "./lessons.js";
 import { LibraryError, SUBJECT_FIELDS } from "./libraryConfig.js";
+import { openWhenApproved } from "./openPoints.js";
 import { appliesTo, limitText, suggestStandards } from "./standards.js";
-const REASONS = ["same item", "base pose of the entity", "entity it evolves from", "same entity", "same group", "same animation", "chosen as model", "matches the search"];
+const REASONS = ["same item", "base pose of the entity", "entity it evolves from", "same entity", "same group", "same animation", "chosen as model", "matches the search", "another kind of drawing: its look, not its shape"];
+const OTHER_KIND = 8;
+/** With fewer close pieces than this, some approved ones of other kinds show the look that the person already took. */
+const CLOSE_ENOUGH = 3;
+const MAX_OTHER_KINDS = 2;
 const MAX_REFUSALS = 3;
 const MAX_RULES = 8;
 const MAX_FEEDBACK = 6;
@@ -48,19 +54,30 @@ function closeness({ config }, topic, wanted, item, subject) {
             return 5;
         return config.models.includes(item.assetId) ? 6 : null;
     }
-    if (!topic.assetId && matches(topic, subject, []))
+    // With only what the drawing has, nothing says of what it is.
+    if (!topic.assetId && (Object.keys(pickSubject(topic)).length || !topic.traits) && matches(topic, subject, []))
         return config.models.includes(item.assetId) ? 6 : 7;
     return config.models.includes(item.assetId) && !Object.keys(topic).length ? 6 : null;
+}
+/** Approved art of other kinds. It tells how light, outline, values and detail were solved, and says nothing of the form of this one. */
+function otherKinds({ config }, { items }, wanted, close) {
+    if (close.length >= CLOSE_ENOUGH)
+        return [];
+    const alike = ({ card }) => ["faction", "type", "category"].filter((field) => wanted[field] !== undefined && wanted[field] === card.subject[field]).length;
+    return items.flatMap((item) => !item.trial && item.current?.card && !close.some((one) => one.item === item) ? [{ item, entry: item.current, rank: OTHER_KIND }] : [])
+        .sort((left, right) => Number(config.models.includes(right.item.assetId)) - Number(config.models.includes(left.item.assetId)) || alike(right.entry) - alike(left.entry)
+        || right.entry.approval.at.localeCompare(left.entry.approval.at) || left.item.assetId.localeCompare(right.item.assetId, "en")).slice(0, MAX_OTHER_KINDS);
 }
 function refusals(contents, topic) {
     const entity = topic.entity ?? subjectOf(contents, topic.assetId).entity;
     const all = contents.items.filter((item) => !item.trial).flatMap((item) => item.versions.map((entry) => ({ item, entry })))
+        .flatMap(({ item, entry }) => { const why = whyNot(entry); return why ? [{ item, entry, why }] : []; })
         .filter(({ item, entry }) => (entry.state === "rejected" || entry.state === "changes_requested")
         && (topic.assetId === item.assetId || (entity ? entry.card.subject.entity === entity : !topic.assetId && matches(topic, entry.card.subject, []))))
         .sort((left, right) => Number(right.item.assetId === topic.assetId) - Number(left.item.assetId === topic.assetId)
-        || right.entry.decision.decidedAt.localeCompare(left.entry.decision.decidedAt));
+        || right.why.at.localeCompare(left.why.at));
     const rows = all.slice(0, MAX_REFUSALS)
-        .map(({ item, entry: { version, state, decision } }) => ({ art: `${item.assetId} v${version} ${state}`, about: decision.reason.category, quoted: quote(decision.reason.text, 80) }));
+        .map(({ item, entry: { version, state }, why }) => ({ art: `${item.assetId} v${version} ${state}`, about: why.category, quoted: quote(why.text, 80) }));
     return { refused: optional(rows), moreRefused: Math.max(0, all.length - rows.length) || undefined };
 }
 /** Confirmed rules for the subject, how many proposals wait, and habits seen in approved art, each with its own name. */
@@ -95,7 +112,7 @@ function feedbackFor(contents, project, topic, wanted, told) {
         .sort((left, right) => right.card.saidAt.localeCompare(left.card.saidAt) || left.id.localeCompare(right.id, "en"));
     return {
         feedback: optional(mine.slice(0, MAX_FEEDBACK).map(({ id, card }) => ({
-            id, about: card.target === "art" ? "the finished art, which this does not approve" : card.target === "style" ? "the look they like, shown by outside references: a direction for original art, which approves no picture" : `the way of painting${card.keepMethod === undefined ? "" : `. The agent reports that they want to ${card.keepMethod ? "go on with it" : "change it"}`}. It says nothing of the art`, at: card.saidAt.slice(0, 10), referenceTags: card.referenceTags,
+            id, about: card.target === "art" ? card.verdict === "approved" ? "the finished art" : "the finished art, which this does not approve" : card.target === "style" ? "the look they like, shown by outside references: a direction for original art, which approves no picture" : `the way of painting${card.keepMethod === undefined ? "" : `. The agent reports that they want to ${card.keepMethod ? "go on with it" : "change it"}`}. It says nothing of the art`, at: card.saidAt.slice(0, 10), referenceTags: card.referenceTags,
             item: card.item && `${card.item.assetId}${card.item.version ? ` v${card.item.version}` : ""}`, quoted: quote(card.quote, 240), summaryOfAgent: card.points.map(({ aspect, text }) => `${aspect}: ${quote(text, 140)}`),
             theyTookBack: optional(takenBack.filter((entry) => entry.card.from.includes(id)).map((entry) => {
                 const when = feedback.find((one) => one.card.lesson?.id === entry.id && one.card.verdict === "withdrawn").card.saidAt.slice(0, 10);
@@ -106,14 +123,15 @@ function feedbackFor(contents, project, topic, wanted, told) {
     };
 }
 /** An agent that does not know what is there does not ask for it. The tags are the words to search with, the most used first. */
-function waitingReferences({ references }) {
+function waitingReferences({ references }, always) {
     const usable = references.filter(({ card }) => card.allowedUse !== "none"), uses = new Map();
     for (const { card } of usable)
         for (const tag of card.tags)
             uses.set(tag, (uses.get(tag) ?? 0) + 1);
     // A tag that they all have finds nothing in particular.
     const tags = [...uses].filter(([, count]) => count < usable.length).sort((left, right) => right[1] - left[1] || left[0].localeCompare(right[0], "en")).slice(0, MAX_TAGS).map(([tag, count]) => `${tag} ${count}`);
-    return usable.length ? { outsideReferences: `${usable.length}, not shown. Look at 2 to 5 of them with includeExternal and tags.`, referenceTags: optional(tags) } : {};
+    const asked = always.filter((id) => usable.some((entry) => entry.id === id));
+    return usable.length ? { outsideReferences: `${usable.length}, not shown. ${asked.length ? `This project asks to look at these before every drawing: ${asked.join(", ")}. They come first with includeExternal. Then look` : "Look"} at 2 to 5 ${asked.length ? "others" : "of them"} with includeExternal and tags.`, referenceTags: optional(tags) } : {};
 }
 const inReview = ({ frame, aspect, lesson, seen }) => `frame ${frame}, ${lesson ? `${aspect} ${lesson}` : aspect}: ${quote(seen, 140)}`;
 const optional = (list) => list.length ? list : undefined;
@@ -128,12 +146,15 @@ export class LibraryQuery {
     browse(topic, { limit = SHEET_CAPACITY, external = false, sheet = true } = {}) {
         const contents = this.library.scan();
         const wanted = { ...subjectOf(contents, topic.assetId), ...topic };
-        const ranked = contents.items.flatMap((item) => {
+        const close = contents.items.flatMap((item) => {
             if (item.trial || !item.current?.card)
                 return [];
             const rank = closeness(this.library, topic, wanted, item, item.current.card.subject);
             return rank === null || (topic.tags?.length ?? 0) > 0 ? [] : [{ item, entry: item.current, rank }];
         }).sort((left, right) => left.rank - right.rank || left.item.assetId.localeCompare(right.item.assetId, "en"));
+        // Somebody who only looks for a faction or a type gets that, when there is some.
+        const forDrawing = !topic.tags?.length && (topic.assetId || wanted.entity || topic.traits || (close.length === 0 && Object.keys(pickSubject(topic)).length > 0));
+        const ranked = forDrawing ? [...close, ...otherKinds(this.library, contents, wanted, close)] : close;
         const warnings = [], shown = [];
         for (const candidate of ranked) {
             if (shown.length === limit)
@@ -148,10 +169,15 @@ export class LibraryQuery {
         }
         // One short line for each, because this answer is read before every drawing.
         const originals = shown.map(({ item, entry: { version, card }, rank }, index) => `${index + 1}. ${item.assetId} v${version}, ${REASONS[rank]}, ${size(card.frames)}, ${card.frames.count} frame(s)`);
+        // What they said when they approved it is about another drawing, and still tells what they like.
+        const others = shown.filter(({ rank }) => rank === OTHER_KIND), told = others.flatMap(({ item, entry: { version, said } }) => said ? [{ art: `${item.assetId} v${version}`, quoted: quote(said.card.quote, 240), summaryOfAgent: said.card.points.map(({ aspect, text }) => `${aspect}: ${quote(text, 200)}`) }] : []);
         const pictures = sheet && shown.length ? [picture(composeContactSheet(shown.map(({ image }, index) => ({ number: index + 1, image }))))] : [];
-        const { lessons, rows, pictures: compared } = this.lessonsFor(contents, topic, wanted, pictures.length, sheet, warnings);
+        const { lessons, rows, pictures: compared } = this.lessonsFor(contents, topic, wanted, pictures.length, sheet && this.library.config.lessonPictures === "shown", warnings);
         pictures.push(...compared);
-        const body = { originals, more: Math.max(0, ranked.length - shown.length - warnings.length) || undefined, ...rows, ...refusals(contents, topic), ...standardsFor(contents, this.library.config.project, pickSubject(wanted)), ...feedbackFor(contents, this.library.config.project, topic, pickSubject(wanted), new Set(lessons.filter((entry) => saysAll(entry, contents)).map(({ card }) => card.from[0]))) };
+        const body = {
+            originals, ...(others.length ? { otherKinds: optional(told), aboutOtherKinds: "The person approved these, and they are not of what you will draw. Take how they treat light, outline, values, color and detail, and never their anatomy, parts or pose." } : {}),
+            ...(shown.length && contents.references.length ? { whatComesFirst: "What the person approved comes before any outside reference." } : {}), more: Math.max(0, ranked.length - shown.length - warnings.length) || undefined, ...rows, ...refusals(contents, topic), ...standardsFor(contents, this.library.config.project, pickSubject(wanted)), ...feedbackFor(contents, this.library.config.project, topic, pickSubject(wanted), new Set(lessons.filter((entry) => saysAll(entry, contents)).map(({ card }) => card.from[0]))),
+        };
         if (external) {
             const { rows: outside, image, more } = this.externals(contents, topic, limit, shown.length, warnings);
             Object.assign(body, { externalReferences: outside, moreExternal: more || undefined });
@@ -159,7 +185,7 @@ export class LibraryQuery {
                 pictures.push(picture(image));
         }
         else
-            Object.assign(body, waitingReferences(contents));
+            Object.assign(body, waitingReferences(contents, this.library.config.alwaysConsult));
         if (contents.problems.length)
             warnings.push(`${contents.problems.length} problem(s) in the library. library_verify lists them.`);
         return { pictures, body: { ...body, warnings: warnings.length ? warnings.slice(0, 5) : undefined, notice: NOTICE }, lessons };
@@ -186,7 +212,7 @@ export class LibraryQuery {
                 uses.set(trait, (uses.get(trait) ?? 0) + 1);
         const words = [...uses].sort((left, right) => right[1] - left[1] || left[0].localeCompare(right[0], "en")).slice(0, MAX_TAGS).map(([trait]) => trait), hidden = found.length - shown.length + others.length;
         return { lessons: shown.map(({ entry }) => entry), pictures, rows: {
-                lessons: optional(rows), ...(shown.length ? { aboutLessons: "Problems that were pointed out in earlier drawings. Look for them in yours. They ask that it convinces, and do not say which shape it must have." } : {}),
+                lessons: optional(rows), ...(shown.length ? { aboutLessons: "Problems that were pointed out in earlier drawings. Look for them in yours. They ask that it convinces, and do not say which shape it must have." + (this.library.config.lessonPictures === "asked" ? " Their pictures are of refused art, and only come with mode detail." : "") } : {}),
                 ...(hidden ? { otherLessons: `${hidden}, about: ${words.join(", ")}. If your drawing has some of these, ask again with them in traits.` } : {}),
             } };
     }
@@ -209,13 +235,20 @@ export class LibraryQuery {
     }
     externals(contents, topic, limit, after, warnings) {
         const fields = SUBJECT_FIELDS.filter((field) => topic[field] !== undefined);
+        // Whatever will be drawn, the ones that the project asks for come first. A search by tags is about other ones.
+        const always = topic.tags?.length ? [] : this.library.config.alwaysConsult, first = (id) => { const at = always.indexOf(id); return at < 0 ? always.length : at; };
+        const lost = always.filter((id) => !contents.references.some((entry) => entry.id === id));
+        if (lost.length)
+            warnings.push(`library.json asks for ${lost.join(", ")} in alwaysConsult, and the library does not have it.`);
         const ranked = contents.references.filter(({ card }) => card.allowedUse !== "none").flatMap((entry) => {
             const { subject, tags } = entry.card;
+            if (always.includes(entry.id))
+                return [{ entry, shared: 0 }];
             if (!(topic.tags ?? []).every((tag) => tags.includes(tag)) || fields.some((field) => subject[field] !== undefined && subject[field] !== topic[field]))
                 return [];
             const shared = fields.filter((field) => subject[field] === topic[field]).length;
             return fields.length && shared === 0 && !topic.tags?.length ? [] : [{ entry, shared }];
-        }).sort((left, right) => right.shared - left.shared || left.entry.id.localeCompare(right.entry.id, "en"));
+        }).sort((left, right) => first(left.entry.id) - first(right.entry.id) || right.shared - left.shared || left.entry.id.localeCompare(right.entry.id, "en"));
         const intact = [];
         for (const { entry } of ranked) {
             if (intact.length === limit)
@@ -227,7 +260,7 @@ export class LibraryQuery {
                 intact.push({ entry, image: this.library.readReferencePreview(entry) });
         }
         const rows = intact.map(({ entry: { id, card }, image }, index) => ({
-            n: after + index + 1, id, size: size(card.file), use: card.allowedUse, license: licenseOf(card), picture: image ? undefined : "none", quoted: quote(card.title, 60),
+            n: after + index + 1, id, ...(always.includes(id) ? { why: "to look at before every drawing" } : {}), size: size(card.file), use: card.allowedUse, license: licenseOf(card), picture: image ? undefined : "none", quoted: quote(card.title, 60),
         }));
         const pictured = intact.flatMap(({ image }, index) => image ? [{ number: after + index + 1, image }] : []);
         return { rows, image: pictured.length ? composeContactSheet(pictured) : null, more: ranked.length - intact.length };
@@ -244,16 +277,17 @@ export class LibraryQuery {
                 if (!entry?.card)
                     throw new LibraryError("NOT_FOUND", `The library has no version ${version} of '${id}' that can be read.`);
                 const damage = this.library.inspectVersion(entry);
-                const { card, state, decision } = entry;
+                const { card, state, decision } = entry, why = whyNot(entry);
                 if (!damage)
                     pictures.push(picture(composeDetail(this.library.readFrames(entry))));
                 entries.push({
-                    kind: "original", id, version: entry.version, state, model: state === "approved" && !damage, picture: damage ? damage : pictures.length, subject: card.subject,
+                    kind: "original", id, version: entry.version, state, model: isApproved(entry) && !damage, approval: describeApproval(entry), ...(entry.approval?.by === "chat" ? { openWhenApproved: openWhenApproved(card, this.library.config.outsideReview === "required") } : {}), picture: damage ? damage : pictures.length, subject: card.subject,
                     size: size(card.frames), durationsMs: new Set(card.frames.durationsMs).size === 1 ? `${card.frames.count} x ${card.frames.durationsMs[0]}` : card.frames.durationsMs.join(","),
                     tags: optional(card.frames.tags.map(({ name, from, to }) => `${quote(name, 40)} ${from}-${to}`)), consulted: optional(card.consulted.map((entry) => entry.version ? `${entry.id} v${entry.version}` : entry.id)),
                     measuredByServer: Object.keys(card.measured).length ? card.measured : undefined, agentOpinion: quote(card.agentOpinion?.text, 400), agentStillToFix: optional((card.selfReview?.toFix ?? []).slice(0, 6).map(inReview)), agentTookBack: optional((card.selfReview?.takenBack ?? []).slice(0, 6).map(inReview)),
                     doubtsAgentSetAside: optional((card.selfReview?.doubtsSetAside ?? []).slice(0, 6).map(inReview)),
-                    decision: decision ? { at: decision.decidedAt, about: decision.reason?.category, quoted: quote(decision.reason?.text ?? decision.comment, 400) } : undefined,
+                    decision: decision || why ? { at: why?.at ?? decision.decidedAt, about: why?.category, quoted: quote(why?.text ?? decision?.comment, 400) } : undefined,
+                    said: optional(entry.reports.map(({ card: report }) => ({ verdictByAgent: report.verdict, at: report.saidAt, in: quote(report.saidIn, 300), quoted: quote(report.quote, 400) }))),
                 });
             }
             else if (reference) {
@@ -293,9 +327,13 @@ export class LibraryQuery {
             throw new LibraryError("NOT_FOUND", `The library has no '${assetId}'.`);
         return { pictures: [], body: {
                 id: item.assetId, inForce: item.current?.version ?? null, officialCopy: this.library.inspectOfficial(item),
-                versions: item.versions.map(({ version, state, card, decision, detail }) => ({
-                    version, state, basedOn: card?.basedOn ?? undefined, submittedAt: card?.createdAt, decidedAt: decision?.decidedAt, about: decision?.reason?.category, quoted: quote(decision?.reason?.text ?? decision?.comment, 200), detail,
-                })),
+                versions: item.versions.map((entry) => {
+                    const { version, state, card, decision, detail, said, approval } = entry, why = whyNot(entry);
+                    return {
+                        version, state, basedOn: card?.basedOn ?? undefined, submittedAt: card?.createdAt, decidedAt: why?.at ?? approval?.at ?? decision?.decidedAt, about: why?.category, ...(approval?.by === "chat" ? { approval: describeApproval(entry), openWhenApproved: openWhenApproved(card, this.library.config.outsideReview === "required") } : {}),
+                        quoted: quote(why?.text ?? decision?.comment ?? (approval && said ? said.card.quote : null), 200), detail,
+                    };
+                }),
                 notice: NOTICE,
             } };
     }

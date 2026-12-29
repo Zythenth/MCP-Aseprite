@@ -117,7 +117,7 @@ describe("what was learned from art that a person criticized", () => {
     for (const verdict of ["approved", "refused", "better"] as const) await expect(theySaid("old", verdict, { saidAt: before }), `${verdict}: it cannot be about it, and it is not filed in silence`).rejects.toMatchObject({ code: "SAID_BEFORE" });
     await theySaid("nicer", "better");
     expect(state(), "praise is not an approval").toEqual(["better"]);
-    await expect(say("art", { verdict: "approved" })).rejects.toThrow(/Only for target 'lesson'/);
+    await expect(say("art", { verdict: "approved" })).rejects.toThrow(/Say which version they saw/);
     await expect(theySaid("other", "approved", { lesson: { id: "claw-joint", correction: 2 } })).rejects.toMatchObject({ code: "NOT_FOUND" });
     // Shown in the chat before it was filed: the time and the place of that are written down.
     const shown = { at: now().toISOString(), in: "chat, message 20" }, saidAt = now().toISOString();

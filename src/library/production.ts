@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { subjectSchema, type Subject } from "./cards.js";
-import type { ArtLibrary, ItemEntry, LibraryProblem } from "./library.js";
+import { whyNot, type ArtLibrary, type ItemEntry, type LibraryProblem } from "./library.js";
 import { LIBRARY_FORMAT, LibraryError, nameSchema, SUBJECT_FIELDS } from "./libraryConfig.js";
 import { cardText } from "./storage.js";
 
@@ -146,7 +146,7 @@ export class ArtProduction {
     if (item?.current) return { cards: 0, state: "approved", version: item.current.version };
     const cards = Math.max(0, ...this.workCards(folder, next));
     const work = cards ? this.library.storage.readCard(workCardSchema, this.workFile(folder, next, cards)) : null;
-    const reason = last?.decision?.reason, told = [reason?.text, last?.decision?.comment, last?.detail].filter(Boolean).join(" ");
+    const told = [last && whyNot(last)?.text, last?.decision?.comment, last?.detail].filter(Boolean).join(" ");
     const because = last ? `v${last.version} is ${last.state.replace("_", " ")}${told ? `: ${told}` : ""}` : undefined;
     if (work) return { cards, state: work.kind === "work" ? "in_progress" : "set_aside", version: next, worker: work.worker, since: work.at, ...(work.why ?? because ? { because: work.why ?? because } : {}) };
     return { cards, state: last ? "returned" : "expected", version: next, ...(because ? { because } : {}) };

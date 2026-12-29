@@ -3,7 +3,7 @@ import {
   correctionAnswerSchema, correctionCardSchema, lessonCardSchema,
   type CorrectionAnswer, type CorrectionCard, type FeedbackCard, type LessonCard, type LessonPicture, type Subject,
 } from "./cards.js";
-import type { ArtLibrary, FeedbackEntry, LibraryProblem } from "./library.js";
+import type { ArtLibrary, FeedbackEntry, ItemEntry, LibraryProblem, VersionEntry } from "./library.js";
 import { LIBRARY_FORMAT, LibraryError } from "./libraryConfig.js";
 import { cardText, sha256 } from "./storage.js";
 
@@ -52,26 +52,28 @@ const correctionFolder = (lesson: string, number: number): string => `${lesson}/
 /** They did not take it, for good or as it is. */
 export const isNo = (said: CorrectionState | FeedbackCard["verdict"]): boolean => said === "refused" || said === "changes";
 
-type Settled = Pick<CorrectionEntry, "state" | "answer" | "said">;
+interface Press { answer: "approved" | "refused"; answeredAt: string }
+type Settled<P extends Press> = Pick<CorrectionEntry, "state" | "said"> & { answer: P | null };
 /**
  * Goes through what they pressed and were reported to say, in the order of time. A refusal always counts, and at the same
  * instant it goes last. After it, only an approval brings the correction back: praise does not, and neither does the press
- * that came before. What they refused by a press is not changed by any report.
+ * that came before. What they refused by a press is not changed by any report. It is the same for a version and a correction.
  */
-function settle(answers: readonly CorrectionAnswer[], reports: readonly FeedbackEntry[], chatApprovals: boolean): Settled {
+export function settle<P extends Press>(answers: readonly P[], reports: readonly FeedbackEntry[], chatApprovals: boolean): Settled<P> {
   const events = [
     ...answers.map((press) => ({ at: Date.parse(press.answeredAt), no: press.answer === "refused", press, said: null })),
     // Never later than when it was filed, so that a clock ahead gives nobody the last word.
     ...reports.map((said) => ({ at: Math.min(Date.parse(said.card.saidAt), Date.parse(said.card.addedAt)), no: isNo(said.card.verdict), press: null, said })),
   ].sort((left, right) => left.at - right.at || Number(left.no) - Number(right.no));
-  let now: Settled = { state: "waiting", answer: null, said: null };
+  let now: Settled<P> = { state: "waiting", answer: null, said: null };
   for (const { press, said } of events) {
     if (press) now = { state: press.answer, answer: press, said: null };
     else if (now.answer?.answer === "refused") break;
     else if (isNo(said!.card.verdict)) now = { state: said!.card.verdict as "refused" | "changes", answer: null, said };
     else if (now.answer) continue;
     else if (said!.card.verdict === "approved") now = { state: chatApprovals ? "approved_in_chat" : "said_approved", answer: null, said };
-    else if (!isNo(now.state)) now = { state: "better", answer: null, said };
+    // Praise takes nothing away from an approval either.
+    else if (now.state === "waiting") now = { state: "better", answer: null, said };
   }
   return now;
 }
@@ -241,6 +243,19 @@ export function checkSaidOfLesson(lessons: readonly LessonEntry[], { lesson, ver
   // approval, and a refusal with only its day written down would be filed and change nothing.
   if (Date.parse(saidAt) < Date.parse(correction.card.shown?.at ?? correction.card.addedAt)) throw new LibraryError("SAID_BEFORE", `They said this before they could see correction ${correction.number} (${correction.card.shown?.at ?? correction.card.addedAt}), so it is not about it. Show it to them and hear what they say, or give the exact time of their message.`);
   return correction.hash;
+}
+
+/** The same for one version of a piece. Gives back the hash of what they saw. */
+export function checkSaidOfVersion(item: ItemEntry | null, { item: about, saidAt, shown }: Pick<FeedbackCard, "item" | "saidAt" | "shown">, inspect: (entry: VersionEntry) => string | null, now: Date): string {
+  const name = `${about!.assetId} v${about!.version}`, entry = item?.versions.find(({ version }) => version === about!.version);
+  if (!entry?.candidateHash || !entry.card) throw new LibraryError("NOT_FOUND", `The library has no ${name} that can be decided. Submit the art first. A test piece takes no verdict.`);
+  const damage = ["altered", "conflict"].includes(entry.state) ? entry.detail ?? "It was changed." : inspect(entry);
+  if (damage) throw new LibraryError("ALTERED", `${name} is no longer the one that they saw. ${damage}`);
+  if (entry.decision && entry.decision.decision !== "approved") throw new LibraryError("ALREADY_DECIDED", `They pressed '${entry.decision.decision}' for ${name}, and no report changes that. Submit the corrected art as a new version.`);
+  if (shown && Date.parse(shown.at) > now.getTime()) throw new LibraryError("BAD_CARD", "shown.at is in the future.");
+  const seen = shown?.at ?? entry.card.createdAt;
+  if (Date.parse(saidAt) < Date.parse(seen)) throw new LibraryError("SAID_BEFORE", `They said this before they could see ${name} (${seen}), so it is not about it. Show it to them and hear what they say, or tell in 'shown' when and where they saw this very art.`);
+  return entry.candidateHash;
 }
 
 /** What the search asks about: what will be drawn, and what it has. */

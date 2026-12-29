@@ -5,8 +5,17 @@ import { type LibraryConfig } from "./libraryConfig.js";
 import { type LessonEntry } from "./lessons.js";
 import { type StandardEntry } from "./standards.js";
 import { LibraryStorage } from "./storage.js";
-/** Always worked out from the files. No card has a field that says "approved" for someone to edit. */
-export type VersionState = "candidate" | "changes_requested" | "rejected" | "approved" | "superseded" | "conflict" | "altered";
+/**
+ * Always worked out from the files. `approved` is a press of the person. `approved_in_chat` is what an agent reported, with
+ * their words and where they are, in a library whose owner lets that count. Where it does not, the version goes on waiting.
+ */
+export type VersionState = "candidate" | "changes_requested" | "rejected" | "approved" | "approved_in_chat" | "superseded" | "conflict" | "altered";
+/** How the approval in force was given. */
+export interface Approval {
+    at: string;
+    by: "press" | "chat";
+    in?: string;
+}
 export type OfficialState = "none" | "ok" | "missing" | "outdated" | "altered";
 export interface VersionEntry {
     version: number;
@@ -15,6 +24,11 @@ export interface VersionEntry {
     card: CandidateCard | null;
     candidateHash: string | null;
     decision: DecisionCard | null;
+    /** Null once they said no after it. */
+    approval: Approval | null;
+    /** The report that gave it this state, when no press did, and everything that was reported of it, in order. */
+    said: FeedbackEntry | null;
+    reports: FeedbackEntry[];
     /** Why the version is altered or in conflict. */
     detail?: string;
 }
@@ -26,7 +40,16 @@ export interface ItemEntry {
     /** The version in force: the last one a person approved. */
     current: VersionEntry | null;
 }
-/** Only what the agent wrote down from the words of a person. Nothing is approved or refused by it. */
+/** Why they did not take a version, with their words, whichever way they said it. */
+export declare function whyNot({ decision, said }: Pick<VersionEntry, "decision" | "said">): {
+    at: string;
+    category: string;
+    text: string;
+} | null;
+export declare const isApproved: ({ state }: Pick<VersionEntry, "state">) => boolean;
+/** Said the same everywhere, so that a report is never read as a press. */
+export declare function describeApproval({ approval }: Pick<VersionEntry, "approval">): string | undefined;
+/** What the agent wrote down from the words of a person. Only a verdict about one version or correction changes a state. */
 export interface FeedbackEntry {
     id: string;
     folder: string;
@@ -83,10 +106,10 @@ export interface NewVersion extends Artwork {
     outsideReview?: CandidateCard["outsideReview"];
     pointedOut?: CandidateCard["pointedOut"];
 }
-export type NewFeedback = Pick<FeedbackCard, "id" | "target" | "keepMethod" | "referenceTags" | "verdict" | "saidIn" | "points" | "quote" | "saidAt"> & {
+export type NewFeedback = Pick<FeedbackCard, "id" | "target" | "keepMethod" | "referenceTags" | "verdict" | "saidIn" | "shown" | "points" | "quote" | "saidAt"> & {
     lesson?: Omit<NonNullable<FeedbackCard["lesson"]>, "hash">;
     subject?: Subject;
-    item?: FeedbackCard["item"];
+    item?: Omit<NonNullable<FeedbackCard["item"]>, "hash">;
 };
 export type NewStandard = Pick<StandardCard, "id" | "rule" | "source" | "limit" | "replaces"> & {
     subject?: Subject;
@@ -139,10 +162,12 @@ export declare class ArtLibrary {
     proposeStandard(input: NewStandard): Promise<StandardEntry>;
     /**
      * Files what a person said about art or about the way of making it, as the agent heard it. It is a record to look at
-     * before the next drawing: no state changes, and art cannot be called approved here. What they say of the correction
-     * of a lesson is kept as a report too, and is told apart from a press everywhere.
+     * before the next drawing. What they decided of one version, or of the correction of a lesson, is kept as a report too,
+     * and is told apart from a press everywhere: an approval only counts where library.json lets it, and a refusal always does.
      */
-    addFeedback(input: NewFeedback): Promise<FeedbackEntry>;
+    addFeedback(input: NewFeedback): Promise<FeedbackEntry & {
+        publication?: Publication;
+    }>;
     /** Writes what a person answered to a proposed rule. As with decisions, no tool leads here. */
     recordPersonStandard(id: string, choice: {
         answer: StandardAnswer["answer"];
@@ -189,6 +214,9 @@ export declare class ArtLibrary {
     private readStandards;
     private versionNumbers;
     private readItem;
+    /** A version newer than the one that would rule, that may have been approved: its files are there and say nothing that can be read. */
+    private lostApproval;
+    /** `sameArt` has the other versions with the very same drawing: a no to one of them is a no to all, and no report changes a pressed one. */
     private readVersion;
     /** What a piece needs for being submitted later, without writing anything. Gives back its subject. */
     checkNewItem(assetId: string, subject: Subject): Subject;
@@ -198,8 +226,9 @@ export declare class ArtLibrary {
     private itemFolder;
     private describeSameArt;
     private officialFiles;
-    /** The version that the official copy names, when nothing says that a person approved it. */
+    /** The version that the official copy names, when nothing says that a person approves it. */
     private undecidedOfficial;
+    private officialVersion;
     private belongsToAnOlderVersion;
     private readIndex;
     /** The index is only a summary, so failing to write it does not undo what was registered. verify points it out. */

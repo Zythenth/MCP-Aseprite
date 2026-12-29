@@ -86,6 +86,27 @@ describe.skipIf(!hasRealEditor)("lessons of refused art, in the real editor", ()
     expect([points.some(({ id }: any) => id === "proportion-1"), questions.proportion]).toEqual([true, expect.stringContaining("not at one part")]);
   });
 
+  it("puts in force what they approved in a chat, and shows its look before another kind of drawing", async () => {
+    const file = path.join(root, "library.json"), saved = fs.readFileSync(file, "utf8");
+    fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(saved), chatApprovals: true }));
+    fs.utimesSync(file, new Date(), new Date(Date.now() + 5000));
+    await editor.ok("new_sprite", { width: 32, height: 32 }, client);
+    await paint([["blocks", SHELL, 10, 8, 8, 8], ["details", PIN, 12, 10, 3, 3]]);
+    await editor.ok("library_submit", { assetId: "beetle-base", type: "unit", entity: "beetle" }, client);
+    const said = { target: "art", points: [{ aspect: "light", text: "One light, from the left." }], type: "unit", entity: "beetle", item: { assetId: "beetle-base", version: 1 }, saidIn: "message 6" };
+    expect(await editor.ok("library_record_feedback", { ...said, id: "beetle-yes", verdict: "approved", quote: "I approve the beetle.", saidAt: new Date().toISOString() }, client)).toMatchObject({ state: "approved_in_chat", officialCopy: "ok" });
+    const { originals, otherKinds, aboutOtherKinds } = await editor.ok("library_query", { type: "structure", entity: "tower" }, client);
+    expect([originals, otherKinds[0].quoted]).toEqual([["1. beetle-base v1, another kind of drawing: its look, not its shape, 32x32, 1 frame(s)"], "I approve the beetle."]);
+    expect(aboutOtherKinds).toContain("never their anatomy");
+    // The official file is the very document that they approved, and the editor opens it.
+    await editor.ok("open_sprite", { filePath: path.join(root, "art/unit/beetle/beetle-base/beetle-base.aseprite") }, client);
+    expect(await editor.ok("library_verify", {}, client)).toMatchObject({ problems: [] });
+    expect(await editor.ok("library_record_feedback", { ...said, id: "beetle-no", verdict: "changes", quote: "The leg is loose.", saidAt: new Date().toISOString() }, client)).toMatchObject({ state: "changes_requested" });
+    expect((await editor.ok("library_query", { type: "structure", entity: "tower" }, client)).originals).toEqual([]);
+    fs.writeFileSync(file, saved);
+    fs.utimesSync(file, new Date(), new Date(Date.now() + 10_000));
+  });
+
   it.skipIf(!hasScreen)("shows the correction beside what was refused, and only the press of a person makes it an example", async () => {
     const [{ json }] = await Promise.all([editor.call("library_request_decision", { lessonId: "claw-joint" }, client), new Person(editor).press(1, 2)]);
     expect(json).toMatchObject({ decided: [{ item: "claw-joint, correction 1", decision: "approved" }] });

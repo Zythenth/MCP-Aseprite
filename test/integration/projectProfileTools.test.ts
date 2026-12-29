@@ -112,3 +112,23 @@ it("sends the art to the project when a person approves it, and only then", asyn
   expect(await call("export_png", { outputPath: sent, overwrite: true }), "the project folder is free for the person").toMatchObject({ success: true });
   expect((await call("library_verify")).problems.map(({ code }: any) => code)).toContain("project_altered");
 });
+
+it("tells that the project still has what the person took back", async () => {
+  fs.writeFileSync(profileFile, JSON.stringify({ ...PROFILE, delivery: { image: "game/{faction}/{assetId}.png", atlas: "game/{faction}/{assetId}.json" } }));
+  await call("library_submit", { assetId: "crab-idle", ...about });
+  await Promise.all([call("library_request_decision"), whenAsked(harness.bridge.engine, "approved", "")]);
+  const no = await call("library_record_feedback", { id: "no", target: "art", verdict: "refused", item: { assetId: "crab-idle", version: 1 }, points: [{ aspect: "light", text: "Too flat." }], quote: "Take it out.", saidAt: new Date().toISOString() });
+  expect(no).toMatchObject({ state: "rejected", projectCopy: { state: "not_approved", files: ["game/coral/crab-idle.png", "game/coral/crab-idle.json"] } });
+  expect((await call("library_verify")).problems.map(({ code }: any) => code)).toEqual(["official_not_approved", "project_not_approved"]);
+  expect(fs.existsSync(harness.file("game/coral/crab-idle.png")), "nothing deletes it by itself").toBe(true);
+});
+
+it("files what the person said even when the profile of the project cannot be read, and says so", async () => {
+  await call("library_submit", { assetId: "crab-idle", ...about });
+  const good = fs.readFileSync(profileFile, "utf8");
+  fs.writeFileSync(profileFile, "{ nothing");
+  const say = (id: string, verdict: string) => call("library_record_feedback", { id, target: "art", verdict, item: { assetId: "crab-idle", version: 1 }, points: [{ aspect: "light", text: "Too flat." }], quote: "Not like this.", saidAt: new Date().toISOString() });
+  expect(await say("nice", "better")).toMatchObject({ success: true, state: "candidate" });
+  expect(await say("no", "changes")).toMatchObject({ success: true, state: "changes_requested", projectCopy: { state: "failed", detail: expect.stringMatching(/What they said is filed.*project profile/) } });
+  fs.writeFileSync(profileFile, good);
+});

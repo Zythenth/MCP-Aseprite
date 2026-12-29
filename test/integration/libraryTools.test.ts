@@ -71,7 +71,7 @@ describe("library tools", () => {
     const names = (schema: any): string[] => schema && typeof schema === "object"
       ? [...Object.keys(schema.properties ?? {}), ...(schema.enum ?? []).map(String), ...Object.values(schema).flatMap(names)] : [];
     // In library_record_feedback, 'approved' is only one of the values of 'verdict': what a person is reported to have said of
-    // the correction of a lesson. What it can and cannot do is in libraryLessons.test.ts. The word is looked for everywhere else.
+    // one version or of the correction of a lesson. What it can and cannot do is in libraryChatApproval.test.ts and libraryLessons.test.ts. The word is looked for everywhere else.
     const verdict = (tools.find(({ name }) => name === "library_record_feedback")!.inputSchema as any).properties.verdict;
     expect(verdict.enum).toEqual(["approved", "refused", "changes", "better", "withdrawn"]);
     verdict.enum = verdict.enum.slice(1);
@@ -80,6 +80,19 @@ describe("library tools", () => {
       expect(names(tool.inputSchema).filter((name) => name !== "approved_art" && /approv|decision|decide|accept|reject|state|confirm/i.test(name)), tool.name).toEqual([]);
     }
     expect((await call("library_submit", { ...crab, approved: true })).body.error).toMatch(/unknown parameter 'approved'/);
+  });
+
+  it("leaves a verdict of a chat waiting for the press by default, and tells which references were not looked at", async () => {
+    await harness.callTool("new_sprite", { width: 8, height: 8 });
+    await harness.callTool("draw_rectangle", { x: 1, y: 1, width: 5, height: 5, color: "#C2503F", filled: true });
+    expect((await call("library_submit", crab)).body.notConsulted).toBeUndefined();
+    const said = { id: "yes", target: "art", points: [{ aspect: "light", text: "Large planes." }], quote: "I approve the crab.", saidIn: "message 3", item: { assetId: "crab-idle", version: 1 } };
+    expect((await call("library_record_feedback", { ...said, verdict: "approved", saidAt: new Date().toISOString() })).body).toMatchObject({ state: "candidate", next: expect.stringContaining("library_request_decision") });
+    const file = path.join(root, "library.json");
+    fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file, "utf8")), alwaysConsult: ["plate"] }));
+    fs.utimesSync(file, new Date(), new Date(Date.now() + 5000));
+    await harness.callTool("draw_rectangle", { x: 1, y: 1, width: 2, height: 2, color: "#112233", filled: true });
+    expect((await call("library_submit", crab)).body.notConsulted).toMatch(/did not name them: plate/);
   });
 
   it("shares a list of pieces and tells how far it is", async () => {
