@@ -219,18 +219,19 @@ export function registerLibraryTools(server, dispatcher, window, reviews, config
             return failure(error);
         }
     });
-    server.tool("library_record_feedback", "Files what the person said about finished art, or about the way of painting it, so that it is seen before the next drawing. Keep the two apart: pleasing work in progress is not approved art. It approves and refuses nothing, and a rule for the future goes to library_propose_standard.", {
+    server.tool("library_record_feedback", "Files what the person said about finished art, the way of painting it, or the style of outside references, so that it is seen before the next drawing. Keep them apart: pleasing work in progress is not approved art, nor is a style they like. It approves and refuses nothing, and a rule for the future goes to library_propose_standard.", {
         id: nameSchema.describe("Short name for it"),
-        target: z.enum(["method", "art"]).describe("The way of painting, or the finished art"),
+        target: z.enum(["method", "art", "style"]).describe("The way of painting, the finished art, or the look of references they like"),
         keepMethod: z.boolean().optional().describe("Only for a method: whether they want to go on this way"),
+        referenceTags: z.array(nameSchema).min(1).max(8).optional().describe("Only for a style: tags of the references that show it"),
         points: z.array(z.object({ aspect: z.enum(FEEDBACK_ASPECTS).describe("What it is about"), text: z.string().min(1).max(300).describe("In general words, useful for other drawings too") }).strict()).min(1).max(12).describe("What to keep or to do better"),
         quote: z.string().min(1).max(2000).describe("Their own words"),
         saidAt: z.string().datetime().describe("When they said it, as 2026-01-31T12:00:00Z"),
         item: z.object({ assetId: nameSchema, version: z.number().int().positive().optional().describe("The one that they saw") }).strict().optional().describe("The art in the library that it is about"),
         ...subject,
-    }, async ({ id, target, keepMethod, points, quote, saidAt, item, ...about }) => {
+    }, async ({ id, target, keepMethod, referenceTags, points, quote, saidAt, item, ...about }) => {
         try {
-            const { card } = await open().addFeedback({ id, target, keepMethod, points, quote, saidAt, item, subject: about });
+            const { card } = await open().addFeedback({ id, target, keepMethod, referenceTags, points, quote, saidAt, item, subject: about });
             return answer({ pictures: [], body: { success: true, id: card.id, target: card.target, about: card.subject, next: "library_query shows it before drawings of this subject. The state of the art did not change." } });
         }
         catch (error) {

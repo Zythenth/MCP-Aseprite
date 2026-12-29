@@ -150,14 +150,17 @@ export const FEEDBACK_ASPECTS = ["contact", "anatomy", "proportion", "silhouette
 /**
  * What a person said about art, or about the way of painting it, outside of the decision window. The agent wrote it down,
  * so it proves nothing: `target` keeps a method that pleased apart from art that did not, and art is only approved by a press.
+ * A `style` is what they like in outside references, as a set: a direction to follow, and no approval of any picture in it.
  */
 export const feedbackCardSchema = z.object({
     format: z.literal(LIBRARY_FORMAT),
     kind: z.literal("feedback"),
     id: nameSchema,
-    target: z.enum(["method", "art"]),
+    target: z.enum(["method", "art", "style"]),
     /** Whether they want to go on with the way of painting. Art has no such field: it is only approved by a press. */
     keepMethod: z.boolean().optional(),
+    /** Only for a style: the tags of the references that show it. */
+    referenceTags: z.array(nameSchema).min(1).max(8).optional(),
     subject: subjectSchema,
     item: z.object({ assetId: nameSchema, version: versionSchema.optional() }).strict().optional(),
     points: z.array(z.object({ aspect: z.enum(FEEDBACK_ASPECTS), text: z.string().min(1).max(300) }).strict()).min(1).max(12),
@@ -166,7 +169,11 @@ export const feedbackCardSchema = z.object({
     saidAt: dateSchema,
     reportedBy: z.literal("agent"),
     addedAt: dateSchema,
-}).strict().superRefine(({ target, keepMethod }, context) => {
+}).strict().superRefine(({ target, keepMethod, referenceTags }, context) => {
+    if (target !== "style" && referenceTags)
+        context.addIssue({ code: "custom", path: ["referenceTags"], message: "Only a style is about references. Use target 'style'." });
+    if (target === "style" && keepMethod !== undefined)
+        context.addIssue({ code: "custom", path: ["keepMethod"], message: "Only for target 'method'." });
     if (target === "art" && keepMethod !== undefined)
         context.addIssue({ code: "custom", path: ["keepMethod"], message: "This is about art, and only the press of a person approves art, in the window that library_request_decision opens." });
 });

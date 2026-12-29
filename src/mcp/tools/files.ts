@@ -23,7 +23,7 @@ import {
   ALLOWED_REFERENCE_EXTENSIONS,
 } from "../../security/fileAccess.js";
 import { decodePngBase64Sync, decodePngBufferSync, type ImageBuffer } from "../../image/png.js";
-import { analyzeImagePalette } from "../../image/pixelArt.js";
+import { analyzeReferencePalette } from "../../image/pixelArt.js";
 import {
   resolveAnimationPlayback,
   type AnimationDirection,
@@ -616,7 +616,7 @@ export function registerFileTools(
         const roots = getAllowedRoots();
         const projectRoot = resolveProjectRoot(undefined, roots);
         const transparency = alphaSummary(image);
-        const palette = analyzeImagePalette(image, params.nearDuplicateThreshold ?? 3);
+        const palette = analyzeReferencePalette(image, params.nearDuplicateThreshold ?? 3);
         const referenceId = createHash("sha256").update(source).digest("hex");
         const hash = referenceId;
         const observedPalette = Array.isArray((palette as any).colors)

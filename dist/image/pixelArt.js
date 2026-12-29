@@ -144,6 +144,39 @@ export function analyzeImagePalette(image, nearDuplicateThreshold = 3) {
         notes: "Harmony and near-duplicate classifications are deterministic heuristics, not artistic verdicts.",
     };
 }
+/** More colors than this are of a photo or of a compressed file, and an animation workflow records no more. */
+const MOST_REFERENCE_COLORS = 256;
+const REPORTED_GROUPS = 32;
+const REPORTED_NEAR_DUPLICATES = 32;
+/**
+ * The palette of a picture from outside, short enough to be read. A photo or a compressed file has thousands of colors
+ * that no eye tells apart, so those are counted together, and the picture is not refused for them.
+ */
+export function analyzeReferencePalette(image, nearDuplicateThreshold = 3) {
+    const colors = new Set(), { data } = image;
+    for (let at = 0; at < data.length && colors.size <= MOST_REFERENCE_COLORS; at += 4)
+        if (data[at + 3] > 0)
+            colors.add(((data[at] << 24) | (data[at + 1] << 16) | (data[at + 2] << 8) | data[at + 3]) >>> 0);
+    const isMixed = colors.size > MOST_REFERENCE_COLORS;
+    // Sixteen levels of each channel are never more colors than what can be counted, once transparency is only yes or no.
+    const grouped = isMixed ? new Uint8Array(data.length) : data;
+    if (isMixed)
+        for (let at = 0; at < data.length; at += 4)
+            if (data[at + 3] > 0) {
+                for (let channel = 0; channel < 3; channel++)
+                    grouped[at + channel] = (data[at + channel] >> 4) * 17;
+                grouped[at + 3] = 255;
+            }
+    const palette = analyzeImagePalette({ ...image, data: grouped }, nearDuplicateThreshold), { nearDuplicates } = palette;
+    return {
+        ...palette, nearDuplicates: nearDuplicates.slice(0, REPORTED_NEAR_DUPLICATES),
+        ...(nearDuplicates.length > REPORTED_NEAR_DUPLICATES ? { moreNearDuplicates: nearDuplicates.length - REPORTED_NEAR_DUPLICATES } : {}),
+        ...(isMixed ? {
+            colors: palette.colors.slice(0, REPORTED_GROUPS), colorsTruncated: palette.colorCount > REPORTED_GROUPS, reportedColorLimit: REPORTED_GROUPS,
+            grouped: `The file has more than ${MOST_REFERENCE_COLORS} colors, as compressed pictures do, so similar ones were counted together and only the most used are here. They are approximate, and no palette to copy.`,
+        } : {}),
+    };
+}
 const BAYER_MATRICES = {
     2: [[0, 2], [3, 1]],
     4: [[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]],

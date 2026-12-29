@@ -14,6 +14,11 @@ export interface PaletteRamp {
  */
 export declare function generatePaletteRamp(baseColor: string, steps: number, shadowLightness: number, highlightLightness: number, hueShift: number, palette?: string[]): PaletteRamp;
 export declare function analyzeImagePalette(image: ImageBuffer, nearDuplicateThreshold?: number): Record<string, unknown>;
+/**
+ * The palette of a picture from outside, short enough to be read. A photo or a compressed file has thousands of colors
+ * that no eye tells apart, so those are counted together, and the picture is not refused for them.
+ */
+export declare function analyzeReferencePalette(image: ImageBuffer, nearDuplicateThreshold?: number): Record<string, unknown>;
 export declare function generateDitherPixels(region: {
     x: number;
     y: number;

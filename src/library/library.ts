@@ -54,7 +54,7 @@ export interface NewVersion extends Artwork {
   artFile: { extension: string; bytes: Uint8Array };
   markers?: Markers; consulted?: CandidateCard["consulted"]; measured?: Record<string, unknown>; agentOpinion?: string | null; selfReview?: CandidateCard["selfReview"];
 }
-export type NewFeedback = Pick<FeedbackCard, "id" | "target" | "keepMethod" | "points" | "quote" | "saidAt"> & { subject?: Subject; item?: FeedbackCard["item"] };
+export type NewFeedback = Pick<FeedbackCard, "id" | "target" | "keepMethod" | "referenceTags" | "points" | "quote" | "saidAt"> & { subject?: Subject; item?: FeedbackCard["item"] };
 export type NewStandard = Pick<StandardCard, "id" | "rule" | "source" | "limit" | "replaces"> & { subject?: Subject };
 export interface PersonDecision {
   decision: DecisionCard["decision"]; reason?: DecisionCard["reason"]; comment?: string | null;

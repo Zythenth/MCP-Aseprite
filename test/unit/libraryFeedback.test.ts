@@ -38,6 +38,17 @@ describe("what a person said, in the library", () => {
     expect(consult({ faction: "moss" }).feedback.map(({ id }: any) => id), "only what applies to the subject").toEqual(["steps"]);
   });
 
+  it("keeps the style of references that they like, as a direction and not as an approval", async () => {
+    await library.addReference({ id: "plate", title: "Plate", bytes: Buffer.from("a"), extension: "png", tags: ["mood"] });
+    await said("mood", { target: "style", referenceTags: ["mood"], points: [{ aspect: "light", text: "Warm light in dark places." }], quote: "This is the style I like.", subject: {} });
+    const { feedback, originals, rules } = consult(coral);
+    expect(feedback).toEqual([{ id: "mood", about: expect.stringContaining("approves no picture"), at: "2025-12-31", referenceTags: ["mood"], quoted: "This is the style I like.", summaryOfAgent: ["light: Warm light in dark places."] }]);
+    expect([originals, rules], "neither approved art nor a rule").toEqual([[], undefined]);
+    expect(library.scan().references[0].card).toMatchObject({ licenseConfirmed: false, allowedUse: "consult" });
+    await expect(said("other", { referenceTags: ["mood"] })).rejects.toThrow(/Only a style is about references/);
+    await expect(said("both", { target: "style", keepMethod: true })).rejects.toThrow(/Only for target 'method'/);
+  });
+
   it("never approves art, nor changes the state of a version", async () => {
     await expect(said("praise", { keepMethod: true })).rejects.toThrow(/only the press of a person approves art/);
     await submit();

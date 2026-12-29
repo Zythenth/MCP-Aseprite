@@ -33,6 +33,13 @@ describe("one way of painting in every guide", () => {
   });
 });
 
+it("sends who draws to the references of the project, to study a few and copy none", () => {
+  const skill = fs.readFileSync(".agents/skills/aseprite/SKILL.md", "utf8");
+  for (const text of [PIXEL_ART_WORKFLOW_INSTRUCTIONS, skill]) for (const word of ["library_query", "includeExternal", "load_reference_image", "consulted", "original"]) expect(text).toContain(word);
+  expect(PIXEL_ART_WORKFLOW_INSTRUCTIONS).toMatch(/look at 2 to 5.*never trace, copy or rebuild/);
+  expect(skill).toMatch(/veja de 2 a 5/);
+});
+
 describe("MCP server pixel-art instructions", () => {
   it("delivers the preflight workflow during MCP initialization", async () => {
     const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
@@ -47,7 +54,8 @@ describe("MCP server pixel-art instructions", () => {
       await client.connect(clientTransport);
 
       const instructions = client.getInstructions();
-      expect(instructions).toBe(PIXEL_ART_WORKFLOW_INSTRUCTIONS);
+      // Without a library there is nothing to look for in it.
+      expect(instructions).toBe(PIXEL_ART_WORKFLOW_INSTRUCTIONS.split("\n").filter((line) => !line.includes("library_query")).join("\n"));
       expect(instructions).toContain("Define a compact working palette before rendering details");
       expect(instructions).toContain("readable silhouette");
       expect(instructions).toContain("pillow shading");

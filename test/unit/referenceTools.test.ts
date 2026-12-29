@@ -137,6 +137,19 @@ describe("reference discovery, loading, and project saving", () => {
     expect(commands).toEqual([]);
   });
 
+  it("shows a picture with the thousands of colors of a photo, and groups them", async () => {
+    const side = 128, rgba = new Uint8Array(side * side * 4);
+    for (let at = 0; at < side * side; at++) rgba.set([at % 256, (at * 7) % 256, at >> 6, at < side ? 0 : 200 + at % 56], at * 4);
+    fs.writeFileSync(path.join(root, "photo.png"), encodeRgbaToPngBuffer(rgba, side, side));
+    const result = await tools.get("load_reference_image")!.handler({ fileName: "photo.png" });
+    expect(result.isError).toBeFalsy();
+    expect(result.content[0].data, "the picture itself is not changed").toBe(fs.readFileSync(path.join(root, "photo.png")).toString("base64"));
+    const { palette, observedPalette } = parseText(result);
+    expect(palette).toMatchObject({ grouped: expect.stringContaining("approximate"), transparentPixels: side });
+    expect(observedPalette, "what the analysis of a workflow has to repeat").toHaveLength(32);
+    expect(result.content[1].text.length, "in little text").toBeLessThan(12_000);
+  });
+
   it("rejects oversized PNG dimensions before decoding pixel data", async () => {
     const reference = path.join(root, "huge.png");
     const header = Buffer.alloc(24);

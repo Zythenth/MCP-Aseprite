@@ -27,7 +27,9 @@ describe("what a client gets", () => {
   afterEach(() => { vi.unstubAllEnvs(); });
 
   it("is the standard tools, in little text, unless the user asks for more", async () => {
-    expect((await surface(undefined)).names.sort()).toEqual([...STANDARD_TOOLS, ...STANDARD_PROJECT_TOOLS].sort());
+    const ofProject = await surface(undefined);
+    expect([...ofProject.names].sort()).toEqual([...STANDARD_TOOLS, ...STANDARD_PROJECT_TOOLS].sort());
+    expect(ofProject.instructions, "a library is looked at before drawing").toContain("When library_query is offered");
     vi.unstubAllEnvs();
     const { names, size, instructions } = await surface(undefined);
     expect([...names].sort()).toEqual([...STANDARD_TOOLS].sort());

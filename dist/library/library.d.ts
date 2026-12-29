@@ -79,7 +79,7 @@ export interface NewVersion extends Artwork {
     agentOpinion?: string | null;
     selfReview?: CandidateCard["selfReview"];
 }
-export type NewFeedback = Pick<FeedbackCard, "id" | "target" | "keepMethod" | "points" | "quote" | "saidAt"> & {
+export type NewFeedback = Pick<FeedbackCard, "id" | "target" | "keepMethod" | "referenceTags" | "points" | "quote" | "saidAt"> & {
     subject?: Subject;
     item?: FeedbackCard["item"];
 };

@@ -8,7 +8,7 @@ import { layerName } from "../parameters.js";
 import { SHEET_LIMITS } from "../../bridge/contracts/commands.js";
 import { validateOpenPath, validateSaveAsPath, validateExportPngPath, getAllowedRoots, resolveProjectRoot, validateDirectoryPath, validateReferencePath, isPathWithinRoots, ALLOWED_SAVE_EXTENSIONS, ALLOWED_PROJECT_EXTENSIONS, ALLOWED_REFERENCE_EXTENSIONS, } from "../../security/fileAccess.js";
 import { decodePngBase64Sync, decodePngBufferSync } from "../../image/png.js";
-import { analyzeImagePalette } from "../../image/pixelArt.js";
+import { analyzeReferencePalette } from "../../image/pixelArt.js";
 import { resolveAnimationPlayback, } from "../animationSelection.js";
 import { bridgeToolError, bridgeToolResult, DRAFT } from "./common.js";
 import { approvalFailure, documentOf, readFrames } from "./approval.js";
@@ -528,7 +528,7 @@ export function registerFileTools(server, dispatcher, stateTracker, workflowStat
             const roots = getAllowedRoots();
             const projectRoot = resolveProjectRoot(undefined, roots);
             const transparency = alphaSummary(image);
-            const palette = analyzeImagePalette(image, params.nearDuplicateThreshold ?? 3);
+            const palette = analyzeReferencePalette(image, params.nearDuplicateThreshold ?? 3);
             const referenceId = createHash("sha256").update(source).digest("hex");
             const hash = referenceId;
             const observedPalette = Array.isArray(palette.colors)

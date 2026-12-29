@@ -273,6 +273,7 @@ export declare const FEEDBACK_ASPECTS: readonly ["contact", "anatomy", "proporti
 /**
  * What a person said about art, or about the way of painting it, outside of the decision window. The agent wrote it down,
  * so it proves nothing: `target` keeps a method that pleased apart from art that did not, and art is only approved by a press.
+ * A `style` is what they like in outside references, as a set: a direction to follow, and no approval of any picture in it.
  */
 export declare const feedbackCardSchema: z.ZodObject<{
     format: z.ZodLiteral<1>;
@@ -280,9 +281,11 @@ export declare const feedbackCardSchema: z.ZodObject<{
     id: z.ZodString;
     target: z.ZodEnum<{
         method: "method";
+        style: "style";
         art: "art";
     }>;
     keepMethod: z.ZodOptional<z.ZodBoolean>;
+    referenceTags: z.ZodOptional<z.ZodArray<z.ZodString>>;
     subject: z.ZodObject<{
         project: z.ZodOptional<z.ZodString>;
         faction: z.ZodOptional<z.ZodString>;

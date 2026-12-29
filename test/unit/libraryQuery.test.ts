@@ -101,6 +101,7 @@ describe("library query", () => {
     await library.addReference({ id: "eel-plate", title: "Eel", bytes: Buffer.from("d"), extension: "png", subject: { entity: "eel" } });
     const without = query.browse({ entity: "crab" });
     expect(JSON.stringify(without.body)).not.toMatch(/sea-plate|photo/);
+    expect(without.body, "but says that there are some, and how to find them").toMatchObject({ outsideReferences: expect.stringMatching(/^3, not shown.*includeExternal/), referenceTags: ["sea 1"] });
     const { body, pictures } = query.browse({ entity: "crab" }, { external: true });
     expect(ids({ body, pictures })).toEqual(["crab-idle"]);
     expect(body.externalReferences).toEqual([
@@ -109,6 +110,7 @@ describe("library query", () => {
     ].map((row) => expect.objectContaining(row)));
     expect(pictures, "originals and outside images share a picture").toHaveLength(2);
     expect((query.browse({ tags: ["sea"] }, { external: true }).body.externalReferences as any[]).map((row) => row.id)).toEqual(["sea-plate"]);
+    expect((query.detail(["sea-plate"]).body.entries as any[])[0].file).toBe(path.join(library.root, "references", "sea-plate", "original.png"));
   });
 
   it("shows the card but not the picture of an image that may not be used", async () => {
