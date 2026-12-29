@@ -58,7 +58,7 @@ export interface MirrorDecision {
     requiredVisualReview: true;
 }
 /** One direction. The sheet of 8 of them, with this many frames each, fits in one export. */
-export declare const MAX_DIRECTION_FRAMES = 32;
+export declare const MAX_DIRECTION_FRAMES = 64;
 export declare function directionsFor(count: DirectionCount): FacingDirection[];
 export declare function buildDirectionalActionPlan(input: DirectionalActionInput): DirectionalActionPlan;
 export declare function evaluateMirrorability(input: MirrorRiskAssessment): MirrorDecision;

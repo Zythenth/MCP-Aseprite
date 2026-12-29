@@ -150,7 +150,7 @@ function qaChecksFor(input: DirectionalActionInput): string[] {
 }
 
 /** One direction. The sheet of 8 of them, with this many frames each, fits in one export. */
-export const MAX_DIRECTION_FRAMES = 32;
+export const MAX_DIRECTION_FRAMES = 64;
 
 export function directionsFor(count: DirectionCount): FacingDirection[] {
   return [...(count === 4 ? CARDINAL_DIRECTIONS : OCTANT_DIRECTIONS)];

@@ -61,7 +61,22 @@ describe("directional action MCP tools", () => {
     expect(report.perDirection).toHaveLength(4);
     expect(report.perDirection[0].contactQa).toBe("not_evaluated_without_exact_contact_coordinates");
 
-    const firstTag = created.createdTags[0];
+    const firstTag = created.createdTags[0], east = created.createdTags.find((tag: any) => tag.direction === "E");
+    // With contacts in one direction only, that one is judged, and the others say why they are not.
+    const inEast = text(await client.callTool({
+      name: "analyze_directional_animation",
+      arguments: {
+        action: "walk", directions: 4, frames: 4, fps: 10, stridePx: 3, style: "compact", tagPrefix: "hero_walk", pxPerFrame: 2,
+        contacts: [{ tagName: east.name, id: "left", positions: [0, 1, 2, 3].map((step) => ({ frameNumber: east.fromFrame + step, x: 2 + step, y: 31 })) }],
+      },
+    }));
+    const rulesOf = (name: string): string[] => (inEast.perDirection.find(({ direction }: any) => direction === name).notEvaluatedHere ?? []).map(({ rule }: any) => rule);
+    expect(rulesOf("N")).toContain("contact_point_displacement");
+    expect(rulesOf("E")).not.toContain("contact_point_displacement");
+    expect(inEast.notEvaluatedInAnyDirection).not.toHaveProperty("contact_point_displacement");
+    expect(inEast.aboutRules.contact_point_displacement ?? "").not.toContain("No contact points");
+    expect(report.notEvaluatedInAnyDirection.contact_point_displacement).toContain("No contact points");
+    expect(report.perDirection.every((one: any) => !one.notEvaluatedHere)).toBe(true);
     const armChecked: any = await client.callTool({
       name: "analyze_directional_animation",
       arguments: {

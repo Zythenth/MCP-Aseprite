@@ -1720,7 +1720,7 @@ end
 -- Command Contract
 -- ------------------------------------------------------------------------------
 -- BEGIN GENERATED CONTRACT (npm run generate:contract; do not edit by hand)
-local BRIDGE_VERSION, BRIDGE_BUILD = "0.1.0", "a437706376f1"
+local BRIDGE_VERSION, BRIDGE_BUILD = "0.1.0", "c0b1bd1d1b8f"
 local COMMAND_CONTRACT = {
   aseprite_status = { access = "read", readOnly = true, params = { } },
   get_sprite_info = { access = "read", readOnly = true, params = { } },
@@ -3891,14 +3891,15 @@ handlers.list_slices = function(params)
   local slices = listOf()
   for _, slice in ipairs(spr.slices or {}) do table.insert(slices, sliceToTable(slice)) end
   if params.withKeys and #slices > 0 then
-    -- Scripts only see the first position of a slice. The data of a sheet has all of them.
+    -- Scripts only see the first position of a slice. The data of a sheet has all of them. In one row, because
+    -- the editor takes minutes to pack a thousand frames, and nothing of the sheet itself is used.
     local path = app.fs.joinPath(app.fs.tempPath, string.format("ase_mcp_slices_%d_%d.json", os.time(), math.random(100000, 999999)))
     -- It only reads, so it is no step of the history.
     local before = state.isExecutingMcp
     state.isExecutingMcp = true
     local ok, problem = pcall(function()
       app.command.ExportSpriteSheet{
-        ui = false, askOverwrite = false, openGenerated = false, type = SpriteSheetType.PACKED,
+        ui = false, askOverwrite = false, openGenerated = false, type = SpriteSheetType.HORIZONTAL,
         dataFilename = path, dataFormat = SpriteSheetDataFormat.JSON_ARRAY, listSlices = true, listTags = false, listLayers = false
       }
     end)

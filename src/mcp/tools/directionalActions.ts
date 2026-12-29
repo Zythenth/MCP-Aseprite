@@ -4,7 +4,7 @@ import type { CommandDispatcher } from "../../bridge/dispatcher.js";
 import type { BridgeState } from "../../bridge/state.js";
 import { decodeBridgeCanvas } from "../../image/bridgeCanvas.js";
 import { buildClusterTween, type PixelGrid } from "../../image/pixelMotion.js";
-import type { ContactPointInput } from "../../image/temporalAnalysis.js";
+import type { ContactPointInput, TemporalAnalysisResult } from "../../image/temporalAnalysis.js";
 import { analyzeAnimationTemporal } from "../../image/temporalAnalysisTask.js";
 import { resolveAnimationPlayback, type AnimationInspection, type AnimationLayerInspection } from "../animationSelection.js";
 import { buildDirectionalActionPlan, directionsFor, evaluateMirrorability, MAX_DIRECTION_FRAMES, type DirectionalActionInput, type FacingDirection } from "../directionalActions.js";
@@ -12,6 +12,29 @@ import { bridgeToolError, changedPixels, runTogether, type Step } from "./common
 import { holesWarning, proposalOr, type ProposedFrame } from "./proposal.js";
 
 const MAX_POSE_PIXELS_PER_LAYER = 100_000;
+/** Eight directions come in one answer, so each one tells its worst findings, and says how many more there are. */
+const MAX_FINDINGS_EACH = 8;
+
+/** What was found in one direction, without the measures of every frame. What a rule cannot tell goes once for all, in `about`. */
+function inBrief({ temporalHash, frameCount, totalDurationMs, averageFps, summary, findings, warnings }: TemporalAnalysisResult, about: Record<string, string>): Record<string, unknown> {
+  const worst = [...findings.filter(({ severity }) => severity === "warning"), ...findings.filter(({ severity }) => severity !== "warning")].slice(0, MAX_FINDINGS_EACH);
+  for (const { ruleId, limitation } of worst) about[ruleId] ??= limitation;
+  const { totalFindings, warningCount, infoCount, passedRules, flaggedRules } = summary, more = totalFindings - worst.length;
+  return {
+    temporalHash, frameCount, totalDurationMs, averageFps,
+    summary: { totalFindings, warningCount, infoCount, passedRules, flaggedRules },
+    findings: worst.map(({ ruleId, severity, affectedFrames, description, region }) => ({ ruleId, severity, affectedFrames, description, ...(region ? { region } : {}) })),
+    ...(more > 0 ? { moreFindings: `${more} more. analyze_animation_temporal shows all of them, with this tag and the same contacts and pixels for each frame.` } : {}),
+    warnings,
+  };
+}
+
+type Reasons = Array<{ rule: string; reason: string }>;
+/** Why a rule was not evaluated goes once when it is so in every direction, and otherwise stays with the ones where it is. */
+function reasonsOnce(directions: readonly Reasons[]): { shared: Record<string, string>; each: Reasons[] } {
+  const same = (directions[0] ?? []).filter(({ rule, reason }) => directions.every((reasons) => reasons.some((other) => other.rule === rule && other.reason === reason)));
+  return { shared: Object.fromEntries(same.map(({ rule, reason }) => [rule, reason])), each: directions.map((reasons) => reasons.filter(({ rule }) => !same.some((one) => one.rule === rule))) };
+}
 
 const actionSchema = z.enum(["walk", "run", "idle", "attack", "hit", "death", "dash", "cast", "interaction"]);
 const actionInputSchema = {
@@ -383,7 +406,7 @@ export function registerDirectionalActionTools(server: McpServer, dispatcher: Co
         const inspection = await inspect(dispatcher);
         const missing = tagNamesMissing(inspection, plan.tags.map((tag) => tag.name));
         if (missing.length) throw new Error(`Missing required directional tag '${missing[0]}'.`);
-        const perDirection: Array<Record<string, unknown>> = [];
+        const perDirection: Array<Record<string, unknown>> = [], skipped: Reasons[] = [], about: Record<string, string> = {};
         for (const tag of plan.tags) {
           const playback = resolveAnimationPlayback(inspection, { tagName: tag.name });
           const frames = await Promise.all(playback.frameNumbers.map(async (frameNumber) => {
@@ -404,6 +427,7 @@ export function registerDirectionalActionTools(server: McpServer, dispatcher: Co
               : undefined,
             thresholds: { checkLoopContinuity: plan.action === "walk" || plan.action === "run" || plan.action === "idle" },
           });
+          skipped.push(temporal.summary.notEvaluatedRules);
           const groundChecks = groundContactsForTag(args.groundContacts, tag.name).flatMap((groundContact) => groundContact.frameNumbers.map((frameNumber) => {
             const metric = temporal.metrics.perFrameMetrics.find((candidate) => candidate.frameNumber === frameNumber);
             const actualGroundY = metric?.bounds ? metric.bounds.y + metric.bounds.height - 1 : null;
@@ -442,9 +466,11 @@ export function registerDirectionalActionTools(server: McpServer, dispatcher: Co
               maximumAllowedPixels: args.maxVerticalBobPx ?? null,
               passed: verticalBobPx === null || args.maxVerticalBobPx === undefined ? null : verticalBobPx <= args.maxVerticalBobPx,
             },
-            temporal,
+            temporal: inBrief(temporal, about),
           });
         }
+        const { shared, each } = reasonsOnce(skipped);
+        perDirection.forEach((direction, index) => { if (each[index].length) direction.notEvaluatedHere = each[index]; });
         const runComparison = plan.action !== "run"
           ? null
           : !args.walkReference
@@ -463,6 +489,8 @@ export function registerDirectionalActionTools(server: McpServer, dispatcher: Co
           success: true,
           action: plan.action,
           perDirection,
+          aboutRules: about,
+          notEvaluatedInAnyDirection: shared,
           runComparison,
           visualChecksStillRequired: plan.manualChecks,
           qaChecks: plan.qaChecks,

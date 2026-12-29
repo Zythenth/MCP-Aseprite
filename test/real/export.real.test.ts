@@ -4,7 +4,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { PNG } from "pngjs";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { hasRealEditor, RealEditor } from "./harness/editor.js";
+import { hasRealEditor, RealEditor, SLACK } from "./harness/editor.js";
 import { placeSlice } from "./harness/sliceKeys.js";
 
 interface Region { x: number; y: number; width: number; height: number }
@@ -46,6 +46,45 @@ describe.skipIf(!hasRealEditor)("files for game engines, read back from the disk
       if cel then cel.image, cel.position = image, Point(0, 0) else sprite:newCel(sprite.layers[1], number, image) end
     end
     return "ok"`);
+
+  it("takes eight directions of 52 frames, with an anchor that moves in every one of them", async () => {
+    await editor.ok("new_sprite", { width: 32, height: 32 });
+    await editor.ok("set_pixels", { pixels: [{ x: 16, y: 16, color: "#FF0000" }] });
+    const plan = { action: "attack", attackKind: "ranged", directions: 8, frames: 52, fps: 20, stridePx: 0, style: "plain", tagPrefix: "fire" };
+    expect(await editor.ok("create_directional_animation_timeline", { ...plan, sourceFrame: 1 }, undefined, 60_000)).toMatchObject({ copiedPoseSlots: 416 });
+    const at = (frame: number): string => `${100 + frame % 17},${100 + frame % 19}`, data = Array.from({ length: 417 }, (_, index) => `${index + 1}:${at(index + 1)}`).join(" ");
+    expect(data.length).toBeGreaterThan(4_096);
+    await editor.ok("create_slice", { name: "muzzle", bounds: { x: 1, y: 1, width: 1, height: 1 }, data });
+
+    await editor.ok("export_engine_assets", { outputDirectory: editor.workspace, baseName: "long" });
+    const atlas = JSON.parse(fs.readFileSync(file("long.engine.json"), "utf8"));
+    expect(atlas.animations.map(({ direction, frames }: any) => [direction, frames.length])).toEqual(["N", "NE", "E", "SE", "S", "SW", "W", "NW"].map((direction) => [direction, 52]));
+    expect(atlas.frames.map(({ anchors }: any) => `${anchors.muzzle.x},${anchors.muzzle.y}`)).toEqual(Array.from({ length: 417 }, (_, index) => at(index + 1)));
+
+    // An agent reads these answers, so a long sheet cannot fill its memory.
+    const whole = await editor.call("inspect_animation"), one = await editor.call("inspect_animation", { tagName: "fire_e" }), checked = await editor.call("analyze_directional_animation", plan);
+    expect([whole.isError, one.isError, checked.isError]).toEqual([false, false, false]);
+    expect(JSON.stringify(whole.json).length).toBeLessThan(6_000);
+    expect(whole.json).toMatchObject({ frameCount: 417, durationsMs: { 50: "2-417" }, layers: [{ celFrames: "1-417" }] });
+    expect(one.json.frames.map(({ frameNumber }: any) => frameNumber)).toEqual(one.json.playback.frameNumbers);
+    expect(one.json.layers[0].cels).toHaveLength(52);
+    expect(JSON.stringify(checked.json).length).toBeLessThan(40_000);
+    expect(checked.json.perDirection).toHaveLength(8);
+  }, 120_000);
+
+  it("finds the anchors of a thousand frames right away", async () => {
+    await editor.lua(`
+      local sprite = Sprite(96, 96)
+      for number = 2, 1000 do sprite:newEmptyFrame(number) end
+      local slice = sprite:newSlice(Rectangle(4, 5, 1, 1)) slice.name = "foot" slice.pivot = Point(0, 0)
+      app.sprite = sprite
+      return "ok"`, 60_000);
+    await editor.ok("aseprite_status");
+    const { json, ms } = await editor.call("export_engine_assets", { outputDirectory: editor.workspace, baseName: "huge", columns: 100 });
+    expect(json).toMatchObject({ success: true, frames: 1000, anchors: ["foot"] });
+    expect(ms).toBeLessThan(20_000 * SLACK);
+    expect(JSON.parse(fs.readFileSync(file("huge.engine.json"), "utf8")).frames[999].anchors).toEqual({ foot: { x: 4, y: 5 } });
+  }, 120_000);
 
   it("cuts each frame where it is, at any scale and spacing, and does not tell where the files were", async () => {
     await editor.lua(`

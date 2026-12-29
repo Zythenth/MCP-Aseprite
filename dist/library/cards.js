@@ -47,7 +47,7 @@ export const frameTagSchema = z.object({
 }).strict();
 export const consultedSchema = z.object({ id: nameSchema, version: versionSchema.optional() }).strict();
 export const markersSchema = z.object({
-    anchors: z.array(z.object({ name: z.string().min(1).max(128), positions: z.string().max(8000).regex(POSITIONS) }).strict()).max(64),
+    anchors: z.array(z.object({ name: z.string().min(1).max(128), positions: z.string().max(16_384).regex(POSITIONS) }).strict()).max(64),
     events: z.array(z.object({ name: z.string().min(1).max(128), frameNumber: z.number().int().positive(), payload: z.string().max(1024).optional() }).strict()).max(256),
 }).strict();
 const seenInReview = { frame: z.number().int().positive(), aspect: z.string().max(40), /** Which one, when the aspect is a lesson. */ lesson: nameSchema.optional(), /** The pixel, when it is something that the artist saw and no question asked. */ place: z.string().max(12).optional(), seen: z.string().max(600) };

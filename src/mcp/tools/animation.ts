@@ -20,7 +20,10 @@ import {
   resolveAnimationPlayback,
   type AnimationDirection,
   type AnimationInspection,
+  type AnimationLayerInspection,
+  type AnimationPlayback,
 } from "../animationSelection.js";
+import { listNumbers } from "../../image/numberRuns.js";
 import { bridgeToolError, requireBridgeCapability } from "./common.js";
 import type { AnimationWorkflowState } from "../animationWorkflowState.js";
 
@@ -135,6 +138,35 @@ function animationSelectionSchema(): Record<string, z.ZodTypeAny> {
   };
 }
 
+/** Above this, the whole sprite is told in short: every cel of a sheet of 8 directions would fill the memory of an agent. */
+const MAX_FRAMES_IN_FULL = 64;
+/** A tag that repeats plays the same frames many times over. Their numbers are told up to here, and then only how many they are. */
+const MAX_NUMBERS_PLAYED = 256;
+
+/** The frames, tags, layers and cels of what was asked for, and nothing of the other frames. */
+export function describeSelection(inspection: AnimationInspection, playback: AnimationPlayback): Record<string, unknown> {
+  const chosen = new Set(playback.frameNumbers), short = chosen.size > MAX_FRAMES_IN_FULL;
+  const layersOf = (layers: readonly AnimationLayerInspection[]): unknown[] => layers.map(({ cels, celFrames: everywhere, children, ...layer }) => { const celFrames = everywhere.filter((frame) => chosen.has(frame)); return {
+    ...layer, celCount: celFrames.length,
+    ...(short ? { celFrames: listNumbers(celFrames) } : {
+      celFrames,
+      ...(cels ? { cels: cels.filter(({ frameNumber }) => chosen.has(frameNumber)).map(({ position: _position, ...cel }) => cel) } : {}),
+    }),
+    ...(children ? { children: layersOf(children) } : {}),
+  }; });
+  const { frames: played, frameNumbers, ...rest } = playback;
+  if (!short) return { frames: inspection.frames.filter(({ frameNumber }) => chosen.has(frameNumber)), tags: inspection.tags, layers: layersOf(inspection.layers), playback: {
+    ...rest, ...(played.length > MAX_NUMBERS_PLAYED ? { framesPlayed: played.length } : { frameNumbers }), ...(played.length > MAX_FRAMES_IN_FULL ? {} : { frames: played }),
+  } };
+  const durations = new Map<number, number[]>();
+  for (const { frameNumber, durationMs } of inspection.frames) if (chosen.has(frameNumber)) durations.set(durationMs, [...(durations.get(durationMs) ?? []), frameNumber]);
+  return {
+    inShort: `These are ${chosen.size} frames. For the cels and the timing of each one, ask for a tag, or for up to ${MAX_FRAMES_IN_FULL} frames.`,
+    durationsMs: Object.fromEntries([...durations].map(([ms, numbers]) => [ms, listNumbers(numbers)])),
+    tags: inspection.tags, layers: layersOf(inspection.layers), playback: { ...rest, framesPlayed: played.length },
+  };
+}
+
 /** What a GIF had to change in the timing of the sprite, or nothing when it kept it. */
 export function gifTimingNote(gif: { durationsMs: number[]; gifDurationsMs: number[]; totalDurationMs: number; gifTotalDurationMs: number }): Record<string, unknown> {
   if (gif.durationsMs.every((duration, index) => duration === gif.gifDurationsMs[index])) return {};
@@ -183,7 +215,7 @@ export function registerAnimationInspectionTools(
 ): void {
   server.tool(
     "inspect_animation",
-    "Returns the timing, order, loops, layers and cels of the sprite, or of a tag or range.",
+    "Tells the timing, order, loops, layers and cels of a tag, range or the sprite, in short if long.",
     animationSelectionSchema(),
     async (params: { tagName?: string; fromFrame?: number; toFrame?: number; direction?: AnimationDirection }) => {
       try {
@@ -197,10 +229,7 @@ export function registerAnimationInspectionTools(
           frameCount: inspection.frames.length,
           totalLayers: inspection.totalLayers ?? null,
           totalCels: inspection.totalCels ?? null,
-          frames: inspection.frames,
-          tags: inspection.tags,
-          layers: inspection.layers,
-          playback,
+          ...describeSelection(inspection, playback),
           loopBoundary: playback.frameNumbers.length > 1 ? {
             lastSequenceFrame: playback.frameNumbers.at(-1),
             firstSequenceFrame: playback.frameNumbers[0],

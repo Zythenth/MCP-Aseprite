@@ -8,6 +8,7 @@ import { computeCanonicalTemporalHash, MAX_ANALYSIS_FRAMES, MAX_RIGID_REGIONS, M
 import { analyzeAnimationTemporal } from "../../image/temporalAnalysisTask.js";
 import { buildTemporalEvidence } from "../findingEvidence.js";
 import { resolveAnimationPlayback, } from "../animationSelection.js";
+import { listNumbers } from "../../image/numberRuns.js";
 import { bridgeToolError, requireBridgeCapability } from "./common.js";
 const MAX_FILMSTRIP_FRAMES = 64;
 const MAX_RENDERED_PIXELS = 16_777_216;
@@ -92,6 +93,39 @@ function animationSelectionSchema() {
         direction: animationDirectionSchema.optional().describe("Default: the tag's"),
     };
 }
+/** Above this, the whole sprite is told in short: every cel of a sheet of 8 directions would fill the memory of an agent. */
+const MAX_FRAMES_IN_FULL = 64;
+/** A tag that repeats plays the same frames many times over. Their numbers are told up to here, and then only how many they are. */
+const MAX_NUMBERS_PLAYED = 256;
+/** The frames, tags, layers and cels of what was asked for, and nothing of the other frames. */
+export function describeSelection(inspection, playback) {
+    const chosen = new Set(playback.frameNumbers), short = chosen.size > MAX_FRAMES_IN_FULL;
+    const layersOf = (layers) => layers.map(({ cels, celFrames: everywhere, children, ...layer }) => {
+        const celFrames = everywhere.filter((frame) => chosen.has(frame));
+        return {
+            ...layer, celCount: celFrames.length,
+            ...(short ? { celFrames: listNumbers(celFrames) } : {
+                celFrames,
+                ...(cels ? { cels: cels.filter(({ frameNumber }) => chosen.has(frameNumber)).map(({ position: _position, ...cel }) => cel) } : {}),
+            }),
+            ...(children ? { children: layersOf(children) } : {}),
+        };
+    });
+    const { frames: played, frameNumbers, ...rest } = playback;
+    if (!short)
+        return { frames: inspection.frames.filter(({ frameNumber }) => chosen.has(frameNumber)), tags: inspection.tags, layers: layersOf(inspection.layers), playback: {
+                ...rest, ...(played.length > MAX_NUMBERS_PLAYED ? { framesPlayed: played.length } : { frameNumbers }), ...(played.length > MAX_FRAMES_IN_FULL ? {} : { frames: played }),
+            } };
+    const durations = new Map();
+    for (const { frameNumber, durationMs } of inspection.frames)
+        if (chosen.has(frameNumber))
+            durations.set(durationMs, [...(durations.get(durationMs) ?? []), frameNumber]);
+    return {
+        inShort: `These are ${chosen.size} frames. For the cels and the timing of each one, ask for a tag, or for up to ${MAX_FRAMES_IN_FULL} frames.`,
+        durationsMs: Object.fromEntries([...durations].map(([ms, numbers]) => [ms, listNumbers(numbers)])),
+        tags: inspection.tags, layers: layersOf(inspection.layers), playback: { ...rest, framesPlayed: played.length },
+    };
+}
 /** What a GIF had to change in the timing of the sprite, or nothing when it kept it. */
 export function gifTimingNote(gif) {
     if (gif.durationsMs.every((duration, index) => duration === gif.gifDurationsMs[index]))
@@ -128,7 +162,7 @@ async function renderPlaybackGif(dispatcher, playback, scale, loop) {
     };
 }
 export function registerAnimationInspectionTools(server, dispatcher, state, workflowState) {
-    server.tool("inspect_animation", "Returns the timing, order, loops, layers and cels of the sprite, or of a tag or range.", animationSelectionSchema(), async (params) => {
+    server.tool("inspect_animation", "Tells the timing, order, loops, layers and cels of a tag, range or the sprite, in short if long.", animationSelectionSchema(), async (params) => {
         try {
             const inspection = await fetchAnimationInspection(dispatcher, state);
             const playback = resolveAnimationPlayback(inspection, params);
@@ -140,10 +174,7 @@ export function registerAnimationInspectionTools(server, dispatcher, state, work
                             frameCount: inspection.frames.length,
                             totalLayers: inspection.totalLayers ?? null,
                             totalCels: inspection.totalCels ?? null,
-                            frames: inspection.frames,
-                            tags: inspection.tags,
-                            layers: inspection.layers,
-                            playback,
+                            ...describeSelection(inspection, playback),
                             loopBoundary: playback.frameNumbers.length > 1 ? {
                                 lastSequenceFrame: playback.frameNumbers.at(-1),
                                 firstSequenceFrame: playback.frameNumbers[0],

@@ -21,7 +21,7 @@ export const PARAMETER_TEXT = {
     operation: "What to do with the selection that there is", recursive: "Also look inside folders", maxDepth: "Folders inside folders", maxResults: "How many at most", maxFindings: "How many at most",
     pivotSliceName: "Slice whose pivot is exported", events: "Moments to export with the animation", payload: "Any data that goes with the event", type: "Which kind",
     // Tiles
-    tilesetIndex: "Counts from 1", tileIndex: "Tile of the tileset. 0 is empty", tileWidth: "In pixels", tileHeight: "In pixels", tileCount: "How many tiles", baseIndex: "Number shown for the first tile",
+    tilesetIndex: "Counts from 0", tileIndex: "Tile of the tileset. 0 is empty", tileWidth: "In pixels", tileHeight: "In pixels", tileCount: "How many tiles", baseIndex: "Number shown for the first tile",
     pixels: "Pixels to change", tiles: "Places of the map and the tile of each one", xFlip: "Mirrored left to right", yFlip: "Mirrored top to bottom", diagonalFlip: "Columns and rows exchanged",
     // Color
     baseColor: "Color that the ramp is made from", shadowLightness: "Lightness of the darkest, 0 to 1", highlightLightness: "Lightness of the lightest, 0 to 1", includeTransparent: "Also consider transparent entries",
