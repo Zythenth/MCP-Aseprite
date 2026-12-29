@@ -26,6 +26,8 @@ export function registerEngineExportTools(server, dispatcher, state, approvals) 
         godotTexturePath: z.string().min(1).max(512).optional().describe("res:// path used by the generated .tres; default assumes the PNG is at the Godot project root"),
         events: z.array(frameEvent()).max(256).default([]).describe("Added to the ones that the tags have, from update_tag"),
         regions: z.array(z.string().min(1).max(128)).max(256).optional().describe("Slices that go in the atlas as named pieces, such as buttons. Default: the ones with a center, which are nine slices"),
+        godotTileSet: z.boolean().default(false).describe("Also a TileSet with one tile for each frame, for a TileMapLayer"),
+        godotPieces: z.boolean().default(false).describe("Also a file for each region in each frame: a StyleBoxTexture for nine slices, and an AtlasTexture for the others"),
         trim: z.boolean().default(false).describe("Cuts the empty margins of each frame, for a smaller texture. The atlas says where each part goes, and in Godot nothing changes"),
         onlyTagged: z.boolean().default(false).describe("Leaves out the frames that are in no tag, such as one with a base drawing"),
         overwrite: z.boolean().default(false),
@@ -55,15 +57,16 @@ export function registerEngineExportTools(server, dispatcher, state, approvals) 
             const pngPath = validateExportPngPath(path.join(outputDirectory, `${baseName}_spritesheet.png`), args.overwrite, roots, true, projectRoot);
             const godotPath = validateSaveAsPath(path.join(outputDirectory, `${baseName}.tres`), args.overwrite, [".tres"], roots, true, projectRoot);
             const metadataPath = validateSaveAsPath(path.join(outputDirectory, `${baseName}.engine.json`), args.overwrite, [".json"], roots, true, projectRoot);
-            const { exported, columns, frames, events: went, warnings, outsideProfile, trimmed } = await writeEngineFiles(dispatcher, { inspection, anchors, events, regions, leftOut }, {
+            const { exported, columns, frames, events: went, warnings, outsideProfile, trimmed, resources } = await writeEngineFiles(dispatcher, { inspection, anchors, events, regions, leftOut }, {
                 files: { png: { path: pngPath, overwrite: args.overwrite }, godot: { path: godotPath, overwrite: args.overwrite }, atlas: { path: metadataPath, overwrite: args.overwrite } },
                 id: args.id ?? baseName, assetId: args.id, delivery, profile, onlyTagged: args.onlyTagged, trim: args.trim, columns: args.columns, spacing: args.spacing, scale: args.scale,
                 texturePath: args.godotTexturePath ?? `res://${path.basename(pngPath)}`,
+                more: { tileSet: args.godotTileSet, pieces: args.godotPieces, target: (ending) => ({ path: validateSaveAsPath(path.join(outputDirectory, `${baseName}.${ending}.tres`), args.overwrite, [".tres"], roots, true, projectRoot), overwrite: args.overwrite }) },
                 sheet: (params) => ({ command: "export_sprite_sheet", params: { ...params, layout: "grid" } }),
             });
             return { content: [{ type: "text", text: JSON.stringify({
                             success: true, ...(outsideProfile.length ? { outsideProfile } : {}), ...(warnings.length ? { warnings } : {}), ...delivery, pngPath, godotPath, metadataPath, frames, columns,
-                            tags: inspection.tags.map((tag) => tag.name), anchors: anchors.map(({ name }) => name), events: went, ...(regions.length ? { regions: regions.map(({ name }) => name) } : {}), ...(trimmed ? { trimmed } : {}), bridgeResult: exported,
+                            tags: inspection.tags.map((tag) => tag.name), anchors: anchors.map(({ name }) => name), events: went, ...(regions.length ? { regions: regions.map(({ name }) => name) } : {}), ...(resources.length ? { godotResources: resources } : {}), ...(trimmed ? { trimmed } : {}), bridgeResult: exported,
                         }) }] };
         }
         catch (error) {

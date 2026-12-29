@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { atlasProblems, buildAtlas, writeAtlas } from "../export/atlas.js";
+import { godotPiece, godotSpriteFrames, godotTileSet } from "../export/godot.js";
 import { layOutSheet, regionOf } from "../export/sheetLayout.js";
 import { trimSheet } from "../export/trim.js";
 import { listNumbers } from "../image/numberRuns.js";
@@ -9,26 +10,6 @@ import { checkAgainstProfile, describeDeviation } from "../project-profile/check
 import { readTagName } from "../project-profile/profile.js";
 import { requireTagNames, resolveAnimationPlayback } from "./animationSelection.js";
 import { exportFromEditor } from "./editorFiles.js";
-function godotString(value) {
-    return JSON.stringify(value).replace(/^"|"$/g, "");
-}
-/** The same regions and animations as in the atlas, as a resource that Godot 4 opens by itself. */
-function godotSpriteFrames({ frames, animations, canvas }, texturePath) {
-    // With the margin, a frame that was cut has the size of the canvas again, and its art is where it was.
-    const marginOf = ({ width, height, offset }) => canvas && offset && (width < canvas.width || height < canvas.height) ? `\nmargin = Rect2(${offset.x}, ${offset.y}, ${canvas.width - width}, ${canvas.height - height})` : "";
-    const regions = frames.map((frame, index) => `[sub_resource type="AtlasTexture" id="AtlasTexture_${index + 1}"]\natlas = ExtResource("1_texture")\nregion = Rect2(${frame.x}, ${frame.y}, ${frame.width}, ${frame.height})${marginOf(frame)}`);
-    // With a speed of 1, the duration of a frame is in seconds.
-    const played = animations.map((animation) => `{
-"frames": [${animation.frames.map((frame) => `{
-"duration": ${frames[frame].durationMs / 1000},
-"texture": SubResource("AtlasTexture_${frame + 1}")
-}`).join(", ")}],
-"loop": ${animation.loop},
-"name": &"${godotString(animation.name)}",
-"speed": 1.0
-}`);
-    return `[gd_resource type="SpriteFrames" load_steps=${frames.length + 2} format=3]\n\n[ext_resource type="Texture2D" path="${godotString(texturePath)}" id="1_texture"]\n\n${regions.join("\n\n")}\n\n[resource]\nanimations = [${played.join(", ")}]\n`;
-}
 /** The piece as if it had only the frames of its tags. They are numbered again, and `frameNumbers` has what they are in the sprite. */
 function withoutLoose({ inspection, anchors, events, regions, leftOut }) {
     const all = inspection.frames.map(({ frameNumber }) => frameNumber), tagged = all.filter((frame) => inspection.tags.some(({ from, to }) => frame >= from && frame <= to));
@@ -45,7 +26,7 @@ function withoutLoose({ inspection, anchors, events, regions, leftOut }) {
     };
 }
 /** A sheet, its atlas and the same as a SpriteFrames. Either the three of them are written, or none is. */
-export async function writeEngineFiles(dispatcher, whole, { files, id, assetId, delivery, profile, onlyTagged, trim, columns, spacing, scale, texturePath, sheet, onReady }) {
+export async function writeEngineFiles(dispatcher, whole, { files, id, assetId, delivery, profile, onlyTagged, trim, columns, spacing, scale, texturePath, sheet, onReady, more }) {
     if (!whole.inspection.frames.length)
         throw new Error("The sprite has no frames.");
     requireTagNames(whole.inspection.tags);
@@ -88,11 +69,42 @@ export async function writeEngineFiles(dispatcher, whole, { files, id, assetId, 
             throw new Error(`The atlas would be wrong, so nothing was written: ${problems.slice(0, 5).join(" ")}`);
         return atlas = built;
     };
+    if (more?.tileSet && trim)
+        throw new Error("The tiles of a tile set have the same size, and trim would cut them. Leave out one of the two.");
+    const resources = [
+        ...(more?.tileSet ? [{ target: more.target("tileset"), text: ([png]) => { describe(png); return godotTileSet(frameNumbers.length, layout, texturePath); } }] : []),
+        ...(more?.pieces ? piecesOf(inspection, regions, frameNumbers, whole.leftOut).map(({ name, frame, ending }) => ({ target: more.target(ending), text: ([png]) => godotPiece(describe(png), name, frame, texturePath) })) : []),
+    ];
+    const twice = resources.map(({ target }) => target.path).find((file, index, all) => all.findIndex((other) => other.toLowerCase() === file.toLowerCase()) !== index);
+    if (twice !== undefined)
+        throw new Error(`Two pieces would be written to ${twice}. Give their slices, or the tags of their frames, names that differ in letters and digits.`);
     const [exported] = await exportFromEditor(dispatcher, [{ ...sheet({ frameNumbers, columns: layout.columns, spacing, scale }), target: files.png, ...(trim ? { rework: cut } : {}) }], [
         { target: files.godot, text: ([png]) => godotSpriteFrames(describe(png), texturePath) },
         { target: files.atlas, text: ([png]) => writeAtlas(describe(png)) },
+        ...resources,
     ], onReady && ((exportedFiles, _results, texts) => onReady([...exportedFiles, ...texts], told)));
-    return { ...told, exported };
+    // Of the sheet before the margins were cut.
+    if (trim) {
+        delete exported.columns;
+        delete exported.rows;
+    }
+    return { ...told, exported, resources: resources.map(({ target }) => target.path) };
+}
+const MAX_PIECES = 256;
+/** One for each region in each frame. A frame that is alone in a tag, such as "hover", gives the piece its name. */
+function piecesOf({ frames, tags }, regions, frameNumbers, leftOut) {
+    const safe = (name) => name.replace(/[^\p{L}\p{N}_-]+/gu, "_");
+    const pieces = regions.flatMap(({ name, places }) => places.flatMap((place, frame) => {
+        if (!place)
+            return [];
+        const state = tags.find(({ from, to }) => from === frame + 1 && to === from)?.name ?? String(frameNumbers[frame]);
+        return [{ name, frame, ending: frames.length === 1 ? safe(name) : `${safe(name)}.${safe(state)}` }];
+    }));
+    if (!pieces.length)
+        throw new Error(leftOut.length ? `There is no piece to write. ${leftOut.join(" ")}` : "There is no piece to write: no slice has a center. Divide one in nine with the center of update_slice, or name the ones that go in 'regions'.");
+    if (pieces.length > MAX_PIECES)
+        throw new Error(`Each piece of each frame is a file, and there would be ${pieces.length}. The limit is ${MAX_PIECES}: name fewer in 'regions', or leave out the frames that are in no tag with onlyTagged.`);
+    return pieces;
 }
 const looseWarning = (loose) => `Frame${loose.length > 1 ? "s" : ""} ${listNumbers(loose)} ${loose.length > 1 ? "are" : "is"} in no animation, and went in the sheet. With onlyTagged, only the frames of the tags go.`;
 //# sourceMappingURL=engineFiles.js.map

@@ -191,6 +191,43 @@ describe.skipIf(!hasRealEditor)("files for game engines, read back from the disk
     expect((await editor.call("export_engine_assets", { outputDirectory: ".", baseName: "none", regions: ["door"] })).text).toContain("There is no slice 'door'.");
   });
 
+  it("writes a TileSet, and each state of each piece in a file of its own", async () => {
+    await editor.lua(`
+      local sprite = Sprite(20, 16)
+      for number = 2, 3 do sprite:newEmptyFrame(number) end
+      for number, name in ipairs{ "normal", "hover" } do sprite:newTag(number, number).name = name end
+      local button, arrow = sprite:newSlice(Rectangle(2, 3, 12, 9)), sprite:newSlice(Rectangle(15, 0, 5, 5))
+      button.name = "botão ok/1" button.center = Rectangle(3, 2, 5, 6)
+      arrow.name = "arrow"
+      app.sprite = sprite
+      return "ok"`);
+    await paintNumbers();
+    await editor.ok("aseprite_status");
+    const text = (name: string): string => fs.readFileSync(file(name), "utf8");
+    const { godotResources } = await editor.ok("export_engine_assets", { outputDirectory: ".", baseName: "ui", scale: 2, spacing: 1, columns: 2, godotPieces: true, regions: ["botão ok/1", "arrow"], godotTexturePath: "res://ui/ui.png" });
+    expect(godotResources.map((name: string) => path.basename(name)).sort()).toEqual(["botão_ok_1", "arrow"].flatMap((piece) => ["3", "hover", "normal"].map((state) => `ui.${piece}.${state}.tres`)).sort());
+    // The second frame is in the second column, after 40 pixels and the space.
+    expect(text("ui.botão_ok_1.hover.tres")).toBe('[gd_resource type="StyleBoxTexture" load_steps=2 format=3]\n\n[ext_resource type="Texture2D" path="res://ui/ui.png" id="1_texture"]\n\n[resource]\ntexture = ExtResource("1_texture")\ntexture_margin_left = 6.0\ntexture_margin_top = 4.0\ntexture_margin_right = 8.0\ntexture_margin_bottom = 2.0\nregion_rect = Rect2(45, 6, 24, 18)\n');
+    expect(text("ui.arrow.3.tres")).toContain('[resource]\natlas = ExtResource("1_texture")\nregion = Rect2(30, 33, 10, 10)\n');
+
+    await editor.ok("export_engine_assets", { outputDirectory: ".", baseName: "ground", spacing: 1, columns: 2, godotTileSet: true });
+    expect(text("ground.tileset.tres")).toContain('separation = Vector2i(1, 1)\ntexture_region_size = Vector2i(20, 16)\n0:0/0 = 0\n1:0/0 = 0\n0:1/0 = 0\n\n[resource]\ntile_size = Vector2i(20, 16)\n');
+
+    // The number is the one of the sprite, also when the first frame does not go.
+    await editor.lua(`while #app.sprite.tags > 0 do app.sprite:deleteTag(app.sprite.tags[1]) end app.sprite:newTag(2, 3).name = "move" return "ok"`);
+    await editor.ok("aseprite_status");
+    expect((await editor.ok("export_engine_assets", { outputDirectory: ".", baseName: "loose", onlyTagged: true, godotPieces: true, regions: ["arrow"] })).godotResources).toEqual([file("loose.arrow.2.tres"), file("loose.arrow.3.tres")]);
+
+    const refused = async (args: object): Promise<string> => (await editor.call("export_engine_assets", { outputDirectory: ".", baseName: "never", ...args })).text;
+    expect(await refused({ godotTileSet: true, trim: true })).toContain("Leave out one of the two.");
+    expect(await refused({ godotPieces: true, regions: [] })).toContain("There is no piece to write");
+    await editor.lua(`app.sprite.slices[1].name = "a b" app.sprite.slices[2].name = "a/b" return "ok"`);
+    await editor.ok("aseprite_status");
+    expect(await refused({ godotPieces: true, regions: ["a b", "a/b"] })).toContain(`Two pieces would be written to ${file("never.a_b.1.tres")}.`);
+    expect(fs.readdirSync(editor.workspace).filter((name) => name.startsWith("never"))).toEqual([]);
+    expect((await editor.call("export_engine_assets", { outputDirectory: ".", baseName: "ground", godotTileSet: true })).isError, "nothing is replaced unless asked").toBe(true);
+  });
+
   it("lets another program rebuild every frame, anchor and event from the image and the atlas alone", async () => {
     await editor.lua(`
       local sprite = Sprite(12, 9)
