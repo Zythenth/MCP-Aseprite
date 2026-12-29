@@ -1,0 +1,101 @@
+import { hashPixels } from "../image/pixelHash.js";
+import { ArtReviewFolder } from "./independentReview.js";
+import { summarizeReviews } from "./artReviews.js";
+/** After this many different drawings of a frame with something to fix, since the user last answered, they see it as it is, with what is still open. Otherwise it could go on for ever. */
+export const MOST_ROUNDS = 5;
+export class StillToFix extends Error {
+    code = "STILL_TO_FIX";
+}
+const read = (folder) => { try {
+    return ArtReviewFolder.open(folder).status();
+}
+catch {
+    return null;
+} };
+/** What was written down by whoever looked from outside at any of these pixels, the newest first. */
+export function outsideLooks(reviews, hashes) {
+    return [...reviews.outside].reverse().filter(({ imageHashes }) => imageHashes.some((hash) => hashes.includes(hash))).flatMap(({ folder }) => { const status = read(folder); return status?.reviewer ? [status] : []; });
+}
+/** What a look leaves for the next one: to be fixed, not answered, or not seen by who looked. */
+const leftBy = ({ toFix, open, missed, disputed }) => [...toFix, ...open, ...[...missed, ...disputed.filter(({ accepted }) => accepted === null)].map(({ defect: { aspect, seen } }) => ({ aspect, severity: "medium", seen }))].map(({ aspect, severity, seen }) => ({ aspect, severity, seen }));
+/**
+ * What the looks at this frame left, from the newest back to the last one that is worth something: that one settles what came
+ * before it. A look that nobody finished settles nothing, and neither does one that is gone: nobody knows what it had.
+ */
+function leftBefore(reviews, { frameNumber, hash }) {
+    const found = { left: [], aside: [], lost: 0 };
+    let settled = null;
+    for (const { folder, frames, imageHashes } of [...reviews.outside].reverse()) {
+        const drawing = imageHashes[frames.indexOf(frameNumber)];
+        // Of several looks at the drawing that was settled, a kinder one takes nothing back.
+        if (drawing === undefined || (settled !== null && drawing !== settled))
+            continue;
+        const status = read(folder);
+        if (status === null) {
+            if (settled === null)
+                found.lost++;
+            continue;
+        }
+        if (!status.reviewer || status.own)
+            continue;
+        if (drawing !== hash) {
+            found.left.push(...leftBy(status));
+            if (settled !== hash)
+                found.aside.push(...[...status.disagreed, ...status.limits].map(({ finding: { aspect, severity, seen } }) => ({ aspect, severity, seen })));
+        }
+        if (status.satisfactory)
+            settled = drawing;
+    }
+    return found;
+}
+/** Of every look at a version, what the person is told. A better look after a bad one takes its place, but what the other found stays: asking again does not correct a drawing. Null when nobody ever looked. */
+export function outsideReviewOf(reviews, shown) {
+    const hashes = shown.map(({ hash }) => hash), all = outsideLooks(reviews, hashes), before = shown.map((frame) => leftBefore(reviews, frame));
+    const earlier = before.flatMap(({ left }) => left), earlierAside = before.flatMap(({ aside }) => aside), lost = Math.max(0, ...before.map((one) => one.lost));
+    const best = hashes.flatMap((hash) => { const looks = outsideLooks(reviews, [hash]); return looks.find(({ satisfactory }) => satisfactory) ?? looks[0] ?? []; });
+    const told = best.find(({ satisfactory, missing }) => !satisfactory || missing.length > 0) ?? best[0];
+    if (!told && earlier.length + earlierAside.length + lost === 0)
+        return null;
+    const base = told ?? { id: "", reviewer: null, blind: false, guided: false, satisfactory: false, missing: ["a look at this drawing by somebody who did not make it"], missed: [], missedSmall: [] };
+    const { own: _own, ...rest } = base;
+    return {
+        ...rest, frames: hashes.length, framesLooked: best.length, earlier, earlierAside, lost, back: [...new Set(all.flatMap(({ back }) => back))], notMet: [...new Set(all.flatMap(({ notMet }) => notMet))],
+        open: all.flatMap(({ open }) => open), toFix: all.flatMap(({ toFix }) => toFix), limits: all.flatMap(({ limits }) => limits), disagreed: all.flatMap(({ disagreed }) => disagreed), disputed: all.flatMap(({ disputed }) => disputed),
+    };
+}
+/** The same, in the few words that a card and a window hold. */
+export function tellOutside({ id, frames, framesLooked, reviewer, blind, guided, satisfactory, missing, back, notMet, missed, missedSmall, disputed, earlier, earlierAside, lost, toFix, open, limits, disagreed }) {
+    const brief = ({ aspect, severity, seen }) => ({ aspect, severity, seen });
+    return {
+        id, frames, framesLooked, reviewer, blind, guided, satisfactory, missing, back: back.slice(0, 12), notMet: notMet.slice(0, 12), missed: missed.length, missedSmall: missedSmall.length, lost,
+        disputed: disputed.slice(0, 24).map(({ defect: { aspect, seen }, why, accepted }) => ({ aspect, seen, why, accepted })), earlier: earlier.slice(0, 64), earlierAside: earlierAside.slice(0, 64), toFix: toFix.slice(0, 64).map(brief), open: open.slice(0, 64).map(brief),
+        limits: limits.slice(0, 64).map(({ finding, why, tried, notTried }) => ({ ...brief(finding), why, tried, ...(notTried ? { notTried } : {}) })), disagreed: disagreed.slice(0, 64).map(({ finding, why }) => ({ ...brief(finding), why })),
+    };
+}
+/** How many different drawings of this frame had something to fix since the person last answered. */
+function rounds(reviews, frame) {
+    return reviews.art.snapshot().filter(({ frameNumber, imageHash, answers, saidToFix, at = 0 }) => frameNumber === frame && at > reviews.answeredAt
+        && (answers.some(({ verdict }) => verdict === "fix") || saidToFix.length > 0 || outsideLooks(reviews, [imageHash]).some(({ toFix, missed }) => toFix.length + missed.length > 0))).length;
+}
+/** Frames that had something to fix, were changed, and were not looked at again. */
+export const notLookedAgain = (reviews, frames) => frames.filter(({ frameNumber, hash }) => !reviews.art.of(hash) && reviews.art.toFixBefore(frameNumber, hash).length > 0).map(({ frameNumber }) => frameNumber);
+/** Why these frames do not go to the user yet, or null. Each frame has its own rounds, so one that took too many frees no other. */
+export function heldBack(reviews, frames, { alone = false } = {}) {
+    const held = frames.filter(({ frameNumber }) => rounds(reviews, frameNumber) < MOST_ROUNDS), hashes = held.map(({ hash }) => hash), looks = outsideLooks(reviews, hashes), own = summarizeReviews(reviews.art, hashes);
+    const toFix = [...new Set([...own.toFix, ...looks.flatMap((look) => look.toFix)].map(({ seen }) => seen))], { takenBack } = own, again = notLookedAgain(reviews, held);
+    const waiting = alone ? [] : looks.flatMap(({ open, disputed }) => [...open, ...disputed.filter(({ accepted }) => accepted === null).map(({ defect }) => defect)]);
+    // A look that missed something is no look, and neither is one at the drawing from before the correction.
+    const before = alone ? [] : held.map((frame) => leftBefore(reviews, frame)), lost = before.some((one) => one.lost > 0);
+    const another = alone ? [] : [...before.flatMap(({ left }) => left), ...hashes.flatMap((hash) => { const here = outsideLooks(reviews, [hash]).filter((look) => !look.own); return here.some(({ satisfactory }) => satisfactory) ? [] : here.flatMap(({ missed }) => missed.map(({ defect }) => defect)); })];
+    const some = (seen) => seen.slice(0, 3).map((one) => `"${(typeof one === "string" ? one : one.seen).slice(0, 100)}"`).join("; ");
+    const why = [
+        ...(toFix.length ? [["to_fix", `${toFix.length} thing(s) are still to fix: ${some(toFix)}. Go on refining, and review again. When one of them does not get better, answer 'limit' and say what you tried.`]] : []),
+        ...(takenBack.length ? [["taken_back", `You said to fix ${takenBack.length} thing(s), and then said nothing or that they are right, with the same drawing: ${some(takenBack)}. Correct the drawing, or review again and answer 'limit' for each, at the same place, with what you tried or why it was a mistake in 'tried'.`]] : []),
+        ...(waiting.length ? [["not_answered", `${waiting.length} thing(s) of the look from outside wait for the answer of the artist, in record_art_review: ${some(waiting)}.`]] : []),
+        ...(again.length ? [["not_looked_again", `Frame ${again.join(", ")} had something to fix and is another drawing now. Look at it again with review_artwork.`]] : []),
+        ...(another.length || lost ? [["needs_another_look", `${another.length ? `The last look from outside left ${another.length} thing(s) open: ${some(another)}.` : ""}${another.length && lost ? " " : ""}${lost ? "A review from outside of this drawing is gone or was changed, and nobody knows what it left open." : ""} Your own eyes do not close that: have somebody else look at the drawing as it is now, with prepare_art_review.`]] : []),
+    ];
+    return why.length ? { causes: why.map(([cause]) => cause), message: why.map(([, text]) => text).join(" ") } : null;
+}
+export const shownFrames = (frames) => frames.map(({ frameNumber, image }) => ({ frameNumber, hash: hashPixels(image) }));
+//# sourceMappingURL=refinement.js.map

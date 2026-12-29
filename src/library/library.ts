@@ -53,7 +53,7 @@ export interface NewReference {
 export interface NewVersion extends Artwork {
   assetId: string; subject: Subject; trial?: boolean;
   artFile: { extension: string; bytes: Uint8Array };
-  markers?: Markers; consulted?: CandidateCard["consulted"]; measured?: Record<string, unknown>; agentOpinion?: string | null; selfReview?: CandidateCard["selfReview"];
+  markers?: Markers; consulted?: CandidateCard["consulted"]; measured?: Record<string, unknown>; agentOpinion?: string | null; selfReview?: CandidateCard["selfReview"]; outsideReview?: CandidateCard["outsideReview"];
 }
 export type NewFeedback = Pick<FeedbackCard, "id" | "target" | "keepMethod" | "referenceTags" | "verdict" | "saidIn" | "points" | "quote" | "saidAt"> & { lesson?: Omit<NonNullable<FeedbackCard["lesson"]>, "hash">; subject?: Subject; item?: FeedbackCard["item"] };
 export type NewStandard = Pick<StandardCard, "id" | "rule" | "source" | "limit" | "replaces"> & { subject?: Subject };
@@ -217,7 +217,7 @@ export class ArtLibrary {
         sheet: { file: "sheet.png", sha256: sha256(sheet.png), columns: sheet.columns, rows: sheet.rows },
         art: { file: `art.${extension}`, sha256: sha256(input.artFile.bytes) }, ...(markers ? { markers } : {}),
         consulted: input.consulted ?? [], measured: { ...input.measured, ...(standards ? { standards } : {}) },
-        agentOpinion: input.agentOpinion ? { author: "agent", text: input.agentOpinion } : null, selfReview: input.selfReview, createdAt: this.now().toISOString(),
+        agentOpinion: input.agentOpinion ? { author: "agent", text: input.agentOpinion } : null, selfReview: input.selfReview, outsideReview: input.outsideReview, createdAt: this.now().toISOString(),
       });
       const text = cardText(card);
       const target = `${folder}/versions/${versionFolder(version)}`;
@@ -444,7 +444,7 @@ export class ArtLibrary {
   /** Every folder that holds versions, and whether it is a trial one. */
   private itemFolders(problems: LibraryProblem[]): Map<string, boolean> {
     const found = new Map<string, boolean>();
-    const { references, standards, trials, production, feedback, lessons } = this.config.paths;
+    const { references, standards, trials, production, feedback, lessons, reviewGaps } = this.config.paths;
     const visit = (folder: string, trial: boolean, depth: number): void => {
       let names: string[];
       try { names = this.storage.folders(folder); } catch (error) { problems.push(this.problem(error, folder)); return; }
@@ -452,7 +452,7 @@ export class ArtLibrary {
       if (depth >= MAX_DEPTH) return;
       for (const name of names) {
         const child = folder ? `${folder}/${name}` : name;
-        if (!trial && [references, standards, trials, production, feedback, lessons].includes(child)) continue;
+        if (!trial && [references, standards, trials, production, feedback, lessons, reviewGaps].includes(child)) continue;
         visit(child, trial, depth + 1);
       }
     };
@@ -579,14 +579,14 @@ export class ArtLibrary {
   }
 
   private itemFolder(assetId: string, subject: Subject, trial: boolean): string {
-    const { items, trials, references, standards, production, feedback, lessons } = this.config.paths;
+    const { items, trials, references, standards, production, feedback, lessons, reviewGaps } = this.config.paths;
     if (trial) return `${trials}/${assetId}`;
     const values: Record<string, string | undefined> = { project: this.config.project, ...subject, assetId };
     const missing = [...items.matchAll(/\{([^{}]*)\}/g)].map((match) => match[1]).filter((field) => !values[field]);
     if (missing.length) throw new LibraryError("SUBJECT_INCOMPLETE", `The folder of an item needs: ${[...new Set(missing)].join(", ")}.`);
     const folder = items.replace(/\{([^{}]*)\}/g, (_, field: string) => values[field]!);
     if (folder.split("/").some((part) => !nameSchema.safeParse(part).success)) throw new LibraryError("BAD_NAME", `'${folder}' has a folder name that is too long or not valid.`);
-    if ([references, standards, trials, production, feedback, lessons].some((fixed) => `${folder}/`.toLowerCase().startsWith(`${fixed}/`.toLowerCase()))) throw new LibraryError("BAD_NAME", `'${folder}' is inside a folder that the library uses for something else.`);
+    if ([references, standards, trials, production, feedback, lessons, reviewGaps].some((fixed) => `${folder}/`.toLowerCase().startsWith(`${fixed}/`.toLowerCase()))) throw new LibraryError("BAD_NAME", `'${folder}' is inside a folder that the library uses for something else.`);
     if (folder.split("/").includes("versions")) throw new LibraryError("BAD_NAME", "'versions' cannot be the name of a folder of an item.");
     return folder;
   }

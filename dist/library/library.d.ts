@@ -80,6 +80,7 @@ export interface NewVersion extends Artwork {
     measured?: Record<string, unknown>;
     agentOpinion?: string | null;
     selfReview?: CandidateCard["selfReview"];
+    outsideReview?: CandidateCard["outsideReview"];
 }
 export type NewFeedback = Pick<FeedbackCard, "id" | "target" | "keepMethod" | "referenceTags" | "verdict" | "saidIn" | "points" | "quote" | "saidAt"> & {
     lesson?: Omit<NonNullable<FeedbackCard["lesson"]>, "hash">;

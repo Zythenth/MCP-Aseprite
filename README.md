@@ -20,7 +20,7 @@ Observar -> analisar -> editar -> inspecionar novamente -> corrigir
 - **Inspeção visual rica**: previews em PNG com escala nearest-neighbor, réguas de coordenadas e grades customizáveis.
 - **Leitura precisa de pixels**: formatos hexadecimal (`#RRGGBBAA`), RGBA, indexado e compacto otimizado para economia de tokens.
 - **Edição em lote e Undo atômico**: operações em lote agrupadas em uma única entrada de histórico de Undo.
-- **160 ferramentas MCP tipadas**: pixels, formas, referências locais, arquivos, camadas/grupos, frames/tags, cels, slices, seleções, tilesets/tilemaps, preview animado, revisão visual, análise de pixel art, tween, smear, aprovação humana, pintura ao vivo, ações direcionais e exportação para engines.
+- **162 ferramentas MCP tipadas**: pixels, formas, referências locais, arquivos, camadas/grupos, frames/tags, cels, slices, seleções, tilesets/tilemaps, preview animado, revisão visual, análise de pixel art, tween, smear, aprovação humana, pintura ao vivo, ações direcionais e exportação para engines.
 - **Estrutura nativa do Aseprite**: cels vinculados, grupos aninhados, pivôs/nine-patch, blend modes, merge/flatten e exportação avançada por tag, intervalo e camada.
 - **Cada mudança no sprite certo**: toda resposta diz de qual sprite aberto ela fala (`documentId`) e em qual versão (`revision`). Se você troca de aba, fecha o arquivo ou pinta algo no meio do caminho, a ferramenta seguinte é recusada sem alterar nada, até o agente olhar de novo. Clicar em outra camada ou em outro frame não atrapalha: a pintura continua onde o agente viu, e a resposta diz a camada e o frame.
 - **Ciclo visual incremental**: preview opcional após mutações, filmstrip, onion skin, comparação exata entre frames, checkpoints e histórico de alterações por revisão.
@@ -216,8 +216,8 @@ A lista de ferramentas ocupa espaço em toda conversa, e alguns clientes têm um
 | `standard,tiles,slices` | as 51 e os conjuntos de tiles e slices completos | conforme a soma |
 | `standard,frames,cels,animation` | as 51 e tudo de animação, inclusive ações direcionais, intermediários e revisão | conforme a soma |
 | `standard,editing` | as 51 e a pintura ao vivo por etapas | conforme a soma |
-| `all` | 146, sem biblioteca e perfil configurados | cerca de 160 mil caracteres |
-| `all`, com biblioteca e perfil | as 160 | cerca de 187 mil caracteres |
+| `all` | 148, sem biblioteca e perfil configurados | cerca de 167 mil caracteres |
+| `all`, com biblioteca e perfil | as 162 | cerca de 194 mil caracteres |
 
 - Os conjuntos são `standard`, `visual`, `editing`, `files`, `shapes`, `layers`, `frames`, `palette`, `cels`, `slices`, `selection`, `tiles`, `animation`, `pixel-art`, `review` e `library`, em qualquer combinação. `aseprite_status` e `get_operation` vêm sempre.
 - Com `ASEPRITE_LIBRARY_ROOT` ou `ASEPRITE_PROJECT_PROFILE` configurado, `standard` traz também as ferramentas mais usadas da biblioteca e do perfil. Com os dois são mais nove, e a lista vai a cerca de 57 mil caracteres. A lista de peças e a manutenção vêm com `library`.
@@ -364,7 +364,7 @@ No Windows via PowerShell:
 
 ## Resumo das Ferramentas MCP
 
-O conjunto completo contém **160 ferramentas únicas**. O cliente recebe 51 delas, a não ser que você peça mais em [`ASEPRITE_TOOLSETS`](#conjuntos-de-ferramentas).
+O conjunto completo contém **162 ferramentas únicas**. O cliente recebe 51 delas, a não ser que você peça mais em [`ASEPRITE_TOOLSETS`](#conjuntos-de-ferramentas).
 
 ### Convenções dos parâmetros
 
@@ -433,9 +433,20 @@ Para cada cor, `linha:colunas`. O exemplo pinta com a primeira cor as colunas 4 
 ### Pixel art, checkpoints e waivers
 
 - `lint_pixel_art`: encontra pixels soltos, falha no contorno, banding, pillow shading, cores quase iguais ou fora de uma paleta (`palette`), borda meio transparente e emenda de tile (`asTile`). Devolve recortes ampliados do que cada aviso aponta. `warning` pede uma olhada, `info` é só observação, e `notEvaluated` diz o que não foi avaliado. Nada é corrigido sozinho. Ele não julga encontro de partes, luz, volume nem anatomia.
-- `review_artwork`: revisão da arte pronta, um aspecto de cada vez: encontro das partes, luz, volume, anatomia, proporção e coerência. Cada um vem com a imagem própria (recorte de perto, desenho sem cor, só a silhueta, espelhado), o que foi medido, o que o agente disse que faria ali e uma pergunta. A de proporção olha o desenho inteiro e lembra o que foi corrigido desde a última revisão, porque uma parte pode estar certa sozinha e errada no conjunto. O agente chama de novo com uma resposta para cada ponto: certo, corrigir ou de propósito. Quem aprova lê o que ele ainda corrigiria, o que ele disse para corrigir e depois chamou de certo sem mudar o desenho, e as dúvidas medidas que ele deixou como estão.
+- `review_artwork`: revisão da arte pronta, um aspecto de cada vez: encontro das partes, luz, volume, anatomia, proporção e coerência. Cada um vem com a imagem própria (recorte de perto, desenho sem cor, só a silhueta, espelhado), o que foi medido, o que o agente disse que faria ali e uma pergunta. A de proporção olha o desenho inteiro e lembra o que foi corrigido desde a última revisão, porque uma parte pode estar certa sozinha e errada no conjunto. O agente chama de novo com uma resposta para cada ponto: certo, corrigir, de propósito ou limite, que é o que ele tentou e não melhorou, ou que você pediu para manter. O que mais ele acha fraco entra como `weak-1`, `weak-2`. Junto vêm o desenho em tamanho real, sobre três fundos e em silhueta, e o trecho que foi pintado, de perto. Quem aprova lê o que ele ainda corrigiria, o que ele disse para corrigir e depois chamou de certo sem mudar o desenho, e as dúvidas medidas que ele deixou como estão.
   - O servidor mede e põe em dúvida (`doubt`) três coisas: partes que só se encontram por contorno ou por um vão, luz declarada em `lights` que não muda nada à volta, e parte grande sem sombra ou iluminada do lado contrário. Força da luz, anatomia, desenho das sombras e coerência não são medidas: ficam para o olhar do agente e o seu.
+  - Enquanto há algo para corrigir, `request_human_approval` e `library_request_decision` são recusados, e o agente continua refinando. Também são recusados quando ele corrige e não olha de novo, quando diz que está certo o que tinha mandado corrigir sem mudar o desenho, e quando a última revisão de fora deixou algo em aberto, ou se perdeu, e nenhuma outra completa olhou o desenho novo.
+  - Há três saídas: responder que é um limite, dizendo o que foi tentado ou por que fica; cinco desenhos do mesmo quadro com algo por corrigir desde a sua última resposta; ou `asIs`, com o motivo, por exemplo quando você pediu para ver como está. Nas três, você lê o que ficou. O servidor não confere se você pediu: o motivo aparece como palavra da IA.
   - A revisão vale para os pixels olhados e é a opinião do agente. Nunca aprova. O que ele diz que ainda falta corrigir aparece na janela em que você decide, e a janela da biblioteca diz também quando a revisão não foi feita.
+- `prepare_art_review` e `record_art_review`: o olhar de quem não desenhou, que pode ser outro agente com contexto novo ou uma pessoa. A primeira cria uma pasta só com imagens (tamanho real, ampliada, silhueta, vários fundos e de perto cada parte indicada e cada trecho pintado) e com perguntas que servem a qualquer desenho. O que o agente acha fraco fica lacrado à parte. A segunda registra as etapas, cada uma uma vez e nesta ordem:
+  1. `first_look`: só pelas imagens. Todas têm de ser abertas, e cada crítica diz a imagem, a região e o que se vê. Anatomia, proporção, postura, sobreposição, leitura e coerência são respondidas também quando estão boas.
+  2. `asked`: o que você pediu, item por item, com o que as imagens mostram.
+  3. `compare`: se voltou algum problema dos aprendizados da biblioteca, e se o revisor já tinha achado cada defeito que o agente viu. O que ele perdeu e pesa no desenho faz a revisão não valer. Um ponto pequeno só é contado a você, a não ser que quem desenhou diga que pesa. A causa fica escrita, e com a biblioteca a pergunta que faltou passa a ser feita nas próximas.
+  4. `answer`: o agente responde cada achado: corrigir, limite ou discorda, com o motivo.
+  - Para o revisor, um defeito que o agente viu pode não ser defeito. Isso fica em aberto até o agente aceitar ou dizer que pesa. Se pesa, a revisão não vale.
+  - Com uma biblioteca, a pasta só é criada depois de uma consulta aos aprendizados deste desenho, para a reincidência não ser pulada em silêncio.
+  - O servidor garante a ordem, que as imagens foram abertas e que cada crítica aponta um lugar. Uma etapa mudada depois da seguinte é descoberta, e a revisão deixa de contar. Quem reescrever todos os arquivos, ou a última etapa, não é descoberto. Não tem como saber quem é o revisor, o que ele já sabia, nem se olhou bem: isso é relato, e aparece como relato para quem aprova. Um revisor que não acha nada também pode estar errado.
+  - Com `"outsideReview": "required"` em `library.json`, uma versão só vai para a sua decisão depois de uma revisão dessas que valha, ou com `asIs`, e a janela diz o que faltou. O padrão, `"told"`, só conta a você se houve ou não.
 - `analyze_palette`, `find_perceptual_palette_color`, `generate_palette_ramp`, `apply_ordered_dither`. A rampa sempre contém a cor pedida e aceita uma paleta fechada em `palette`. O pontilhado fica na silhueta, ou só sobre uma cor, conforme `over`.
 - `create_review_checkpoint`, `list_review_checkpoints`, `compare_review_checkpoint`, `delete_review_checkpoint`.
 - `add_lint_waiver`, `list_lint_waivers`, `delete_lint_waiver`. Checkpoints e waivers pertencem ao sprite ativo.

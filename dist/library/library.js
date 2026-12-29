@@ -184,7 +184,7 @@ export class ArtLibrary {
                 sheet: { file: "sheet.png", sha256: sha256(sheet.png), columns: sheet.columns, rows: sheet.rows },
                 art: { file: `art.${extension}`, sha256: sha256(input.artFile.bytes) }, ...(markers ? { markers } : {}),
                 consulted: input.consulted ?? [], measured: { ...input.measured, ...(standards ? { standards } : {}) },
-                agentOpinion: input.agentOpinion ? { author: "agent", text: input.agentOpinion } : null, selfReview: input.selfReview, createdAt: this.now().toISOString(),
+                agentOpinion: input.agentOpinion ? { author: "agent", text: input.agentOpinion } : null, selfReview: input.selfReview, outsideReview: input.outsideReview, createdAt: this.now().toISOString(),
             });
             const text = cardText(card);
             const target = `${folder}/versions/${versionFolder(version)}`;
@@ -442,7 +442,7 @@ export class ArtLibrary {
     /** Every folder that holds versions, and whether it is a trial one. */
     itemFolders(problems) {
         const found = new Map();
-        const { references, standards, trials, production, feedback, lessons } = this.config.paths;
+        const { references, standards, trials, production, feedback, lessons, reviewGaps } = this.config.paths;
         const visit = (folder, trial, depth) => {
             let names;
             try {
@@ -460,7 +460,7 @@ export class ArtLibrary {
                 return;
             for (const name of names) {
                 const child = folder ? `${folder}/${name}` : name;
-                if (!trial && [references, standards, trials, production, feedback, lessons].includes(child))
+                if (!trial && [references, standards, trials, production, feedback, lessons, reviewGaps].includes(child))
                     continue;
                 visit(child, trial, depth + 1);
             }
@@ -615,7 +615,7 @@ export class ArtLibrary {
         }
     }
     itemFolder(assetId, subject, trial) {
-        const { items, trials, references, standards, production, feedback, lessons } = this.config.paths;
+        const { items, trials, references, standards, production, feedback, lessons, reviewGaps } = this.config.paths;
         if (trial)
             return `${trials}/${assetId}`;
         const values = { project: this.config.project, ...subject, assetId };
@@ -625,7 +625,7 @@ export class ArtLibrary {
         const folder = items.replace(/\{([^{}]*)\}/g, (_, field) => values[field]);
         if (folder.split("/").some((part) => !nameSchema.safeParse(part).success))
             throw new LibraryError("BAD_NAME", `'${folder}' has a folder name that is too long or not valid.`);
-        if ([references, standards, trials, production, feedback, lessons].some((fixed) => `${folder}/`.toLowerCase().startsWith(`${fixed}/`.toLowerCase())))
+        if ([references, standards, trials, production, feedback, lessons, reviewGaps].some((fixed) => `${folder}/`.toLowerCase().startsWith(`${fixed}/`.toLowerCase())))
             throw new LibraryError("BAD_NAME", `'${folder}' is inside a folder that the library uses for something else.`);
         if (folder.split("/").includes("versions"))
             throw new LibraryError("BAD_NAME", "'versions' cannot be the name of a folder of an item.");

@@ -38,6 +38,7 @@ describe("review of finished art", () => {
     try { body = JSON.parse(text); } catch { /* A plain message. */ }
     return { body, text, pictures: result.content.filter((item: any) => item.type === "image"), isError: Boolean(result.isError) };
   }
+  const asIs = { asIs: "The user asked to see it now." };
   const answersTo = (points: any[], more: Record<string, object> = {}) => points.map(({ id }) => ({ point: id, verdict: "right", seen: saw(id), ...more[id] }));
 
   it("asks about each aspect with its own picture, and takes an answer to every point", async () => {
@@ -56,27 +57,27 @@ describe("review of finished art", () => {
       [answersTo(points, { "contact-1": { verdict: "fix" } }), /'at'/],
       [answersTo(points, { "contact-1": { verdict: "fix", at: [99, 0] } }), /outside the drawing/],
     ] as const) {
-      const refused = await call("review_artwork", { reviewId, answers: wrong });
+      const refused = await call("review_artwork", { nothingElseWeak: true, reviewId, answers: wrong });
       expect(refused.isError, String(why)).toBe(true);
       expect(refused.text).toMatch(why);
     }
-    const taken = await call("review_artwork", { reviewId, answers: answersTo(points, { "contact-1": { verdict: "fix", at: [8, 11] } }) });
+    const taken = await call("review_artwork", { nothingElseWeak: true, reviewId, answers: answersTo(points, { "contact-1": { verdict: "fix", at: [8, 11] } }) });
     expect(taken.body).toMatchObject({ success: true, toFix: [{ point: "contact-1", at: [8, 11] }], next: expect.stringContaining("approves nothing") });
   });
 
   it("is about the pixels that were looked at, and no longer after they change", async () => {
     const { body: { reviewId, points } } = await call("review_artwork");
     await harness.callTool("draw_rectangle", { x: 8, y: 10, width: 4, height: 4, color: "#e3cfa3", filled: true });
-    expect((await call("review_artwork", { reviewId, answers: answersTo(points) })).text).toMatch(/changed after this review/);
+    expect((await call("review_artwork", { nothingElseWeak: true, reviewId, answers: answersTo(points) })).text).toMatch(/changed after this review/);
     expect((await call("review_artwork", { reviewId: "nothing", answers: answersTo(points) })).text).toMatch(/not known/);
   });
 
   it("asks about the whole after a part was corrected, with what was to be fixed", async () => {
     const first = (await call("review_artwork")).body, whole = (body: any) => body.points.find(({ id }: any) => id === "proportion-1");
     expect(whole(first)).not.toHaveProperty("correctedSinceTheLastReview");
-    expect(whole(first).pictures.map((number: number) => first.pictures[number - 1].shows), "never only a part of it").toEqual(["the whole drawing", expect.stringContaining("only the shape")]);
+    expect(whole(first).pictures.map((number: number) => first.pictures[number - 1].shows), "never only a part of it").toEqual([expect.stringMatching(/^real size/), "the whole drawing", expect.stringContaining("only the shape")]);
     expect(first.questions.proportion).toMatch(/A part can be right alone and wrong here/);
-    await call("review_artwork", { reviewId: first.reviewId, answers: answersTo(first.points, { "contact-1": { verdict: "fix", at: [8, 11] } }) });
+    await call("review_artwork", { nothingElseWeak: true, reviewId: first.reviewId, answers: answersTo(first.points, { "contact-1": { verdict: "fix", at: [8, 11] } }) });
     expect(whole((await call("review_artwork")).body), "nothing was corrected yet").not.toHaveProperty("correctedSinceTheLastReview");
     const corrected = await call("draw_rectangle", { x: 8, y: 10, width: 4, height: 4, color: "#e3cfa3", filled: true });
     expect(corrected.isError).toBe(false);
@@ -98,9 +99,9 @@ describe("review of finished art", () => {
 
     await harness.callTool("draw_rectangle", { x: 6, y: 4, width: 3, height: 2, color: "#7fa9dc", filled: true });
     const { body: { reviewId, points } } = await call("review_artwork");
-    await call("review_artwork", { reviewId, answers: answersTo(points, { "contact-1": { verdict: "fix", at: [8, 11] } }) });
+    await call("review_artwork", { nothingElseWeak: true, reviewId, answers: answersTo(points, { "contact-1": { verdict: "fix", at: [8, 11] } }) });
     expect((await call("library_submit", piece)).body).toMatchObject({ success: true, version: 2, stillToFix: 1 });
-    const [, second] = await Promise.all([call("library_request_decision"), whenAsked(harness.bridge.engine, "approved")]);
+    const [, second] = await Promise.all([call("library_request_decision", asIs), whenAsked(harness.bridge.engine, "approved")]);
     expect(second.facts.join("\n")).toContain("revisou por aspecto 1 de 1 quadro e diz que ainda falta corrigir: encontro das partes");
     expect(second.facts.join("\n"), "it doubted the same place").not.toContain("O programa não apontou nada");
     expect((await call("library_query", { mode: "detail", ids: ["box-base"] })).body.entries[0].agentStillToFix).toEqual([expect.stringContaining("contact")]);
@@ -109,31 +110,31 @@ describe("review of finished art", () => {
   it("keeps telling the person what was said to be fixed, and what the program measured, when the agent changes its mind", async () => {
     const piece = { assetId: "box-base", type: "unit", entity: "box" };
     const { body: first } = await call("review_artwork");
-    await call("review_artwork", { reviewId: first.reviewId, answers: answersTo(first.points, { "contact-1": { verdict: "fix", at: [8, 11] } }) });
+    await call("review_artwork", { nothingElseWeak: true, reviewId: first.reviewId, answers: answersTo(first.points, { "contact-1": { verdict: "fix", at: [8, 11] } }) });
     // Opening another one takes nothing back by itself.
     const { body: second } = await call("review_artwork");
     expect((await call("library_submit", { ...piece, trial: true })).body).toMatchObject({ stillToFix: 1 });
-    const taken = await call("review_artwork", { reviewId: second.reviewId, answers: answersTo(second.points) });
+    const taken = await call("review_artwork", { nothingElseWeak: true, reviewId: second.reviewId, answers: answersTo(second.points) });
     expect(taken.body).toMatchObject({ toFix: [], doubtsSetAside: ["contact-1"] });
     // Nor does answering the same one again.
-    await call("review_artwork", { reviewId: second.reviewId, answers: answersTo(second.points) });
+    await call("review_artwork", { nothingElseWeak: true, reviewId: second.reviewId, answers: answersTo(second.points) });
 
     await call("library_submit", piece);
-    const [, asked] = await Promise.all([call("library_request_decision", { assetId: "box-base" }), whenAsked(harness.bridge.engine, "changes_requested", "Close the gap", "other")]);
+    const [, asked] = await Promise.all([call("library_request_decision", { assetId: "box-base", ...asIs }), whenAsked(harness.bridge.engine, "changes_requested", "Close the gap", "other")]);
     const read = asked.facts.join("\n");
     expect(read).not.toContain("não achou mais o que corrigir");
     expect(read).toContain("A IA disse que faltava corrigir e depois que está certo, sem mudar o desenho: encontro das partes");
     expect(read).toContain("O programa ficou em dúvida, e a IA respondeu que está certo ou é de propósito: encontro das partes");
     expect(read).not.toContain("O programa não apontou nada");
     expect((await call("library_query", { mode: "detail", ids: ["box-base"] })).body.entries[0]).toMatchObject({ agentTookBack: [expect.stringContaining("contact")], doubtsAgentSetAside: [expect.stringContaining("contact")] });
-    const [, shown] = await Promise.all([call("request_human_approval", {}), whenAsked(harness.bridge.engine, "changes_requested", "Close it")]);
+    const [, shown] = await Promise.all([call("request_human_approval", asIs), whenAsked(harness.bridge.engine, "changes_requested", "Close it")]);
     expect(JSON.stringify(shown)).toContain("O programa aponta: encontro das partes (quadro 1) em dúvida, e a IA disse para corrigir e depois que está certo, sem mudar o desenho");
   });
 
   it("keeps a doubt about a light when the same drawing is reviewed again without naming the light", async () => {
     const lit = await call("review_artwork", { lights: [[8, 16]] });
     expect(lit.body.points.filter(({ doubt }: any) => doubt).map(({ id }: any) => id)).toEqual(["contact-1", "light-1"]);
-    await call("review_artwork", { reviewId: lit.body.reviewId, answers: answersTo(lit.body.points) });
+    await call("review_artwork", { nothingElseWeak: true, reviewId: lit.body.reviewId, answers: answersTo(lit.body.points) });
     const asked = async (): Promise<string> => {
       const [, shown] = await Promise.all([call("request_human_approval", {}), whenAsked(harness.bridge.engine, "changes_requested", "Light it")]);
       return shown.facts.join("\n");
@@ -142,7 +143,7 @@ describe("review of finished art", () => {
     for (let again = 0; again < 2; again++) {
       const { body } = await call("review_artwork");
       expect(body.points.find(({ id }: any) => id === "light-1")).not.toHaveProperty("doubt");
-      await call("review_artwork", { reviewId: body.reviewId, answers: answersTo(body.points) });
+      await call("review_artwork", { nothingElseWeak: true, reviewId: body.reviewId, answers: answersTo(body.points) });
       expect(await asked()).toContain("luz (quadro 1) em dúvida, e a IA disse que está certo");
     }
     await call("library_submit", { assetId: "box-base", type: "unit", entity: "box" });
@@ -152,8 +153,8 @@ describe("review of finished art", () => {
 
   it("puts what the agent would still fix among the open points of an approval", async () => {
     const { body: { reviewId, points } } = await call("review_artwork");
-    await call("review_artwork", { reviewId, answers: answersTo(points, { "contact-1": { verdict: "fix", at: [8, 11] } }) });
-    const [, shown] = await Promise.all([call("request_human_approval", {}), whenAsked(harness.bridge.engine, "changes_requested", "Close it")]);
+    await call("review_artwork", { nothingElseWeak: true, reviewId, answers: answersTo(points, { "contact-1": { verdict: "fix", at: [8, 11] } }) });
+    const [, shown] = await Promise.all([call("request_human_approval", asIs), whenAsked(harness.bridge.engine, "changes_requested", "Close it")]);
     expect(JSON.stringify(shown)).toContain("encontro das partes, quadro 1: At contact-1");
   });
 });

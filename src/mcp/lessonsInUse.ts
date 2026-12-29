@@ -29,7 +29,14 @@ export interface LessonSource {
    * what another of `asked` criticizes: then the picture of that one shows how the story went on.
    */
   compare(id: string, asked: readonly string[]): { image: ImageBuffer; panels: string[] } | null;
+  /** What earlier outside looks did not see, as questions for the next one. */
+  questions?(): string[];
+  /** Files one more of them. */
+  missed?(gap: { id: string; aspect: string; why: string; ask: string; review: string }): Promise<boolean>;
 }
+
+/** For who reviews without having asked for the lessons of this drawing. */
+export const nobodyLooked = (count: number): string => `The library has ${count} problem(s) that a person pointed out in earlier drawings, and nobody looked for the ones of this drawing. Call library_query with its subject and traits, and review again.`;
 
 /**
  * The lessons that library_query brought. They go to the sprite that is painted or reviewed next and stay with it, also

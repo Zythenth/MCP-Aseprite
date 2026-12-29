@@ -21,6 +21,7 @@ import { registerWorkflowTools } from "./tools/workflow.js";
 import { registerPixelArtTools } from "./tools/pixelArt.js";
 import { registerArtReviewTools } from "./tools/artReview.js";
 import { registerReviewTools } from "./tools/review.js";
+import { registerIndependentReviewTools } from "./tools/independentReview.js";
 import { registerPixelMotionTools } from "./tools/pixelMotion.js";
 import { registerApprovalTools } from "./tools/approval.js";
 import { registerEngineExportTools } from "./tools/engineExport.js";
@@ -92,6 +93,7 @@ export function createMcpServer(dispatcher, stateTracker, options = {}) {
     registerLibraryTools(toolsOf("library"), activeDispatcher, new ApprovalWindow(editor, options.approvalWaitMs), reviewState, lessons);
     registerProjectProfileTools(toolsOf("library"), activeDispatcher);
     registerReviewTools(toolsOf("review"), activeDispatcher, activeStateTracker, reviewState);
+    registerIndependentReviewTools(toolsOf("review"), activeDispatcher, reviewState, lessons);
     for (const name of TOOL_NAMES) {
         if (off.has(name) || waiting.some(([registered]) => registered === name))
             continue;

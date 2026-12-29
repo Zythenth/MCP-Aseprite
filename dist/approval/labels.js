@@ -9,22 +9,29 @@ export const RULE_LABELS = {
     anomalous_cel_position_jump: "camada que pula", contact_point_displacement: "contato que sai do lugar", rigid_region_instability: "peça rígida que muda",
     part_color_change: "peça que muda de cor", body_jitter: "corpo que treme", body_gap: "buraco no corpo", blended_frame: "quadro misturado com o vizinho", facing_flip: "figura virada para o outro lado", symmetry_drift: "lados diferentes",
 };
-const ASPECT_LABELS = { lesson: "problema já apontado em outra arte", contact: "encontro das partes", light: "luz", volume: "volume", anatomy: "anatomia", proportion: "proporção e lugar das partes", coherence: "coerência" };
+const ASPECT_LABELS = { own: "fraqueza que ela mesma viu", posture: "postura", overlap: "sobreposição", readability: "leitura", lesson: "problema já apontado em outra arte", contact: "encontro das partes", light: "luz", volume: "volume", anatomy: "anatomia", proportion: "proporção e lugar das partes", coherence: "coerência" };
+/** Why something weak stays: the person who approves decides by it. */
+const whyItStays = (limits) => limits.slice(0, 3).flatMap(({ tried, notTried, ...asked }) => [
+    ...(tried ? [`Sobre ${aspectForPeople(asked)}, segundo a IA: ${tried.slice(0, 180)}`] : []), ...(notTried ? [`Antes disso, o revisor tinha dito que faltava tentar: ${notTried.slice(0, 180)}`] : []),
+]);
 export const aspectForPeople = ({ aspect, lesson }) => `${ASPECT_LABELS[aspect] ?? aspect}${lesson === undefined ? "" : ` “${lesson}”`}`;
 /** What the person reads about the review that the AI made of its own art, one line for each thing. */
-export function selfReviewForPeople({ frames, reviewed, toFix, takenBack, doubtsSetAside }) {
+export function selfReviewForPeople({ frames, reviewed, toFix, takenBack, doubtsSetAside, limits = [], notLookedAgain = [] }) {
+    const again = notLookedAgain.length ? [`Corrigiu e não olhou de novo: quadro ${notLookedAgain.slice(0, 8).join(", ")}${notLookedAgain.length > 8 ? " e outros" : ""}.`] : [];
     if (reviewed === 0)
-        return ["A IA não revisou esta arte por aspecto (encontro das partes, luz, volume, anatomia, proporção, coerência)."];
+        return ["A IA não revisou esta arte por aspecto (encontro das partes, luz, volume, anatomia, proporção, coerência).", ...again];
     const which = (points) => [...new Set(points.map(aspectForPeople))].join(", ");
-    const nothing = toFix.length + takenBack.length + doubtsSetAside.length === 0;
+    const nothing = toFix.length + takenBack.length + doubtsSetAside.length + limits.length === 0;
     return [
         `A IA revisou por aspecto ${reviewed} de ${frames} ${frames === 1 ? "quadro" : "quadros"}${toFix.length ? ` e diz que ainda falta corrigir: ${which(toFix)}` : nothing ? " e não achou mais o que corrigir" : ""}. É a opinião dela.`,
+        ...again,
+        ...(limits.length ? [`A IA acha fraco e deixou como está, porque tentou e não melhorou ou porque você pediu para manter: ${which(limits)}.`, ...whyItStays(limits)] : []),
         ...(takenBack.length ? [`A IA disse que faltava corrigir e depois que está certo, sem mudar o desenho: ${which(takenBack)}.`] : []),
         ...(doubtsSetAside.length ? [`O programa ficou em dúvida, e a IA respondeu que está certo ou é de propósito: ${which(doubtsSetAside)}.`] : []),
     ];
 }
 /** The same, for the points that a person accepts by approving. What the agent waved away is short, and one line for each aspect. */
-export function reviewPointsForPeople({ toFix, takenBack, doubtsSetAside }) {
+export function reviewPointsForPeople({ toFix, takenBack, doubtsSetAside, limits = [] }) {
     const waved = new Map();
     for (const point of [...doubtsSetAside, ...takenBack]) {
         const { frame } = point, label = aspectForPeople(point);
@@ -36,6 +43,7 @@ export function reviewPointsForPeople({ toFix, takenBack, doubtsSetAside }) {
     }
     return [
         ...toFix.map(({ frame, seen, ...asked }) => ({ from: "agent", text: `${aspectForPeople(asked)}, quadro ${frame}: ${seen}`.slice(0, 200) })),
+        ...limits.map(({ frame, seen, ...asked }) => ({ from: "agent", text: `Fraco, e ficou como está. ${aspectForPeople(asked)}, quadro ${frame}: ${seen}`.slice(0, 200) })),
         ...[...waved.values()].map(({ label, frames, say }) => ({ from: "program", text: `${named(label, listNumbers([...frames].sort((left, right) => left - right)))} ${say}` })),
     ];
 }
@@ -82,5 +90,41 @@ export function pointText(text) {
     while (roughWidth(letters.join("")) > TEXT_WIDTH - 18)
         letters.pop();
     return `${letters.join("")}...`;
+}
+const HELD_FOR_PEOPLE = {
+    to_fix: "com algo por corrigir", taken_back: "com algo que a IA disse para corrigir e deixou como estava", not_answered: "sem resposta da IA ao que o revisor achou", not_looked_again: "sem a IA olhar de novo o que corrigiu",
+    needs_another_look: "sem outra revisão de fora, embora a última tenha deixado algo em aberto", no_outside_look: "sem a revisão de fora que este projeto pede",
+};
+/** What the person reads when something that was held is shown anyway. */
+export const shownAnyway = (causes, reason) => `Mostrado ${causes.map((cause) => HELD_FOR_PEOPLE[cause]).join(", e ")}. O motivo, segundo a IA: ${reason}`;
+const REVIEWERS = { other_agent: "outra IA", person: "uma pessoa", artist: "a própria IA que desenhou" };
+/** What the person reads about the look of somebody else. Who that was is what the agent wrote down. */
+export function outsideReviewForPeople(review) {
+    const names = (some) => [...new Set(some.map(aspectForPeople))].join(", ");
+    const before = !review ? [] : [
+        ...(review.earlier.length ? [`Uma revisão de fora viu um desenho anterior a este e deixou em aberto: ${names(review.earlier)}. “${review.earlier[0].seen.slice(0, 120)}”`] : []),
+        ...(review.earlierAside.length ? [`Num desenho anterior a este, o revisor criticou, e a IA discordou ou deixou como estava: ${names(review.earlierAside)}. “${review.earlierAside[0].seen.slice(0, 120)}”`] : []),
+        ...(review.lost ? ["Uma revisão de fora desta arte se perdeu ou foi alterada depois de escrita, e não conta."] : []),
+    ];
+    if (!review?.reviewer)
+        return ["Ninguém além de quem desenhou olhou esta arte como ela está.", ...before];
+    const { frames, framesLooked, reviewer, blind, guided, satisfactory, limits, disagreed, toFix, back, notMet, missedSmall, disputed } = review;
+    const how = blind ? `só pelas imagens${guided ? ", com perguntas que vieram de revisões anteriores" : ""}` : reviewer.knew.includes("artist_reasons") ? "já sabendo as razões de quem desenhou" : "sabendo do pedido, de críticas anteriores ou de outra versão";
+    return [
+        `Segundo a IA, quem revisou foi ${REVIEWERS[reviewer.role] ?? reviewer.role}, ${how}.${framesLooked < frames ? ` Viu ${framesLooked} de ${frames} quadros.` : ""}${satisfactory ? "" : " Essa revisão ainda não vale: falta parte dela, ou deixou passar algo que quem desenhou via."}`,
+        ...before,
+        ...(toFix.length ? [`O revisor achou e ainda falta corrigir: ${names(toFix)}.`] : []),
+        ...(missedSmall ? [`Ele não achou ${missedSmall} ${missedSmall === 1 ? "ponto que quem desenhou via e que ele acha pequeno" : "pontos que quem desenhou via e que ele acha pequenos"}.`] : []),
+        ...disputed.slice(0, 2).map(({ seen, why }) => `Quem desenhou via um defeito: “${seen.slice(0, 100)}” Para o revisor não é: “${why.slice(0, 100)}”`),
+        ...notMet.slice(0, 3).map((words) => `O revisor diz que este pedido não está todo na arte: “${words.slice(0, 160)}”`),
+        ...(back.length ? [`O revisor diz que voltou um problema já apontado: ${back.join(", ")}.`] : []),
+        ...(limits.length ? [`O revisor achou, e a IA deixou como está, porque tentou e não melhorou ou porque você pediu para manter: ${names(limits)}.`, ...whyItStays(limits)] : []),
+        ...disagreed.slice(0, 3).map(({ aspect, seen, why }) => `O revisor criticou (${aspectForPeople({ aspect })}): ${seen.slice(0, 120)} A IA discorda: ${why.slice(0, 120)}`),
+    ];
+}
+/** What somebody else found and is still there, for the window of an approval. */
+export function outsidePointsForPeople({ toFix, open, limits, disagreed }) {
+    const say = (found, how) => found.map(({ aspect, seen }) => ({ from: "agent", text: `O revisor achou${how}. ${aspectForPeople({ aspect })}: ${seen}`.slice(0, 200) }));
+    return [...say([...toFix, ...open], ""), ...say(disagreed.map(({ finding }) => finding), ", e quem desenhou discorda"), ...say(limits.map(({ finding }) => finding), ", e ficou como está")];
 }
 //# sourceMappingURL=labels.js.map

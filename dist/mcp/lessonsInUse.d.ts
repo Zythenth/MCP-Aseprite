@@ -17,7 +17,19 @@ export interface LessonSource {
         image: ImageBuffer;
         panels: string[];
     } | null;
+    /** What earlier outside looks did not see, as questions for the next one. */
+    questions?(): string[];
+    /** Files one more of them. */
+    missed?(gap: {
+        id: string;
+        aspect: string;
+        why: string;
+        ask: string;
+        review: string;
+    }): Promise<boolean>;
 }
+/** For who reviews without having asked for the lessons of this drawing. */
+export declare const nobodyLooked: (count: number) => string;
 /**
  * The lessons that library_query brought. They go to the sprite that is painted or reviewed next and stay with it, also
  * after a restart. Asking again about the same drawing adds to them, and asking about another one starts over. They only ask: no answer stops the painting or the review.

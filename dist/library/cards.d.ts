@@ -152,14 +152,25 @@ export declare const candidateCardSchema: z.ZodObject<{
             frame: z.ZodNumber;
             aspect: z.ZodString;
             lesson: z.ZodOptional<z.ZodString>;
+            place: z.ZodOptional<z.ZodString>;
             seen: z.ZodString;
         }, z.core.$strict>>;
         takenBack: z.ZodArray<z.ZodObject<{
             frame: z.ZodNumber;
             aspect: z.ZodString;
             lesson: z.ZodOptional<z.ZodString>;
+            place: z.ZodOptional<z.ZodString>;
             seen: z.ZodString;
         }, z.core.$strict>>;
+        notLookedAgain: z.ZodOptional<z.ZodArray<z.ZodNumber>>;
+        limits: z.ZodOptional<z.ZodArray<z.ZodObject<{
+            tried: z.ZodString;
+            frame: z.ZodNumber;
+            aspect: z.ZodString;
+            lesson: z.ZodOptional<z.ZodString>;
+            place: z.ZodOptional<z.ZodString>;
+            seen: z.ZodString;
+        }, z.core.$strict>>>;
         doubtsSetAside: z.ZodArray<z.ZodObject<{
             verdict: z.ZodEnum<{
                 right: "right";
@@ -168,10 +179,69 @@ export declare const candidateCardSchema: z.ZodObject<{
             frame: z.ZodNumber;
             aspect: z.ZodString;
             lesson: z.ZodOptional<z.ZodString>;
+            place: z.ZodOptional<z.ZodString>;
             seen: z.ZodString;
         }, z.core.$strict>>;
         doubts: z.ZodNumber;
     }, z.core.$strict>>;
+    outsideReview: z.ZodOptional<z.ZodNullable<z.ZodObject<{
+        id: z.ZodString;
+        frames: z.ZodNumber;
+        framesLooked: z.ZodNumber;
+        reviewer: z.ZodNullable<z.ZodObject<{
+            role: z.ZodString;
+            knew: z.ZodArray<z.ZodString>;
+        }, z.core.$strict>>;
+        blind: z.ZodBoolean;
+        guided: z.ZodBoolean;
+        satisfactory: z.ZodBoolean;
+        missing: z.ZodArray<z.ZodString>;
+        back: z.ZodArray<z.ZodString>;
+        notMet: z.ZodArray<z.ZodString>;
+        missedSmall: z.ZodNumber;
+        missed: z.ZodNumber;
+        lost: z.ZodNumber;
+        disputed: z.ZodArray<z.ZodObject<{
+            aspect: z.ZodString;
+            seen: z.ZodString;
+            why: z.ZodString;
+            accepted: z.ZodNullable<z.ZodLiteral<true>>;
+        }, z.core.$strict>>;
+        earlier: z.ZodArray<z.ZodObject<{
+            aspect: z.ZodString;
+            severity: z.ZodString;
+            seen: z.ZodString;
+        }, z.core.$strict>>;
+        earlierAside: z.ZodArray<z.ZodObject<{
+            aspect: z.ZodString;
+            severity: z.ZodString;
+            seen: z.ZodString;
+        }, z.core.$strict>>;
+        open: z.ZodArray<z.ZodObject<{
+            aspect: z.ZodString;
+            severity: z.ZodString;
+            seen: z.ZodString;
+        }, z.core.$strict>>;
+        toFix: z.ZodArray<z.ZodObject<{
+            aspect: z.ZodString;
+            severity: z.ZodString;
+            seen: z.ZodString;
+        }, z.core.$strict>>;
+        limits: z.ZodArray<z.ZodObject<{
+            why: z.ZodString;
+            tried: z.ZodOptional<z.ZodString>;
+            notTried: z.ZodOptional<z.ZodString>;
+            aspect: z.ZodString;
+            severity: z.ZodString;
+            seen: z.ZodString;
+        }, z.core.$strict>>;
+        disagreed: z.ZodArray<z.ZodObject<{
+            why: z.ZodString;
+            aspect: z.ZodString;
+            severity: z.ZodString;
+            seen: z.ZodString;
+        }, z.core.$strict>>;
+    }, z.core.$strict>>>;
     createdAt: z.ZodString;
 }, z.core.$strict>;
 export type CandidateCard = z.infer<typeof candidateCardSchema>;

@@ -8,6 +8,8 @@ const SEEN_IN = {
 const ENOUGH_PAINTED = 1 / 12;
 /** A type or a faction has many drawings, and these say which one. */
 const NAMES_IT = new Set(["assetId", "entity", "group"]);
+/** For who reviews without having asked for the lessons of this drawing. */
+export const nobodyLooked = (count) => `The library has ${count} problem(s) that a person pointed out in earlier drawings, and nobody looked for the ones of this drawing. Call library_query with its subject and traits, and review again.`;
 /**
  * The lessons that library_query brought. They go to the sprite that is painted or reviewed next and stay with it, also
  * after a restart. Asking again about the same drawing adds to them, and asking about another one starts over. They only ask: no answer stops the painting or the review.

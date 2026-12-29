@@ -130,7 +130,7 @@ describe("approvals", () => {
     const { registerApprovalTools } = await import("../../src/mcp/tools/approval.js");
     const names: string[] = [], fields: string[] = [];
     registerApprovalTools({ tool: (name: string, _text: string, schema: object) => { names.push(name); fields.push(...Object.keys(schema)); } } as any, editor, {} as any, new ApprovalState(null, editor));
-    expect(fields.sort()).toEqual(["approvalId", "frameNumber", "limit", "summary", "tagNames", "title"]);
+    expect(fields.sort()).toEqual(["approvalId", "asIs", "frameNumber", "limit", "summary", "tagNames", "title"]);
     expect(names).toEqual(["request_human_approval", "list_human_approvals"]);
   });
 });

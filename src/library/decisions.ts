@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { agentText, plainText, type ApprovalWindow, type PersonAnswer, type Review, type WindowState } from "../approval/approvalWindow.js";
-import { deviationsForPeople, selfReviewForPeople, warningForPeople } from "../approval/labels.js";
+import { deviationsForPeople, outsideReviewForPeople, selfReviewForPeople, warningForPeople } from "../approval/labels.js";
 import { listNumbers } from "../image/numberRuns.js";
 import type { ImageBuffer } from "../image/png.js";
 import { resolveAnimationPlayback } from "../mcp/animationSelection.js";
@@ -63,13 +63,15 @@ export function listWaiting(library: ArtLibrary, { assetId, version, standardId,
  * waits. This is the only place that takes an answer of a person to the library. One that cannot be judged is passed
  * over and told in `skipped`, so that it does not hold the others.
  */
-export async function decideWaiting(library: ArtLibrary, window: ApprovalWindow, waiting: readonly Waiting[], deadline: number, delivery: ProjectDelivery | null = null): Promise<{ decided: Decided[]; skipped: Array<{ what: Waiting; why: LibraryError }>; stopped: WindowState["state"] | null; at: Waiting | null }> {
+export async function decideWaiting(library: ArtLibrary, window: ApprovalWindow, waiting: readonly Waiting[], deadline: number, delivery: ProjectDelivery | null = null, anyway: (what: Waiting) => string | null = () => null): Promise<{ decided: Decided[]; skipped: Array<{ what: Waiting; why: LibraryError }>; stopped: WindowState["state"] | null; at: Waiting | null }> {
   const decided: Decided[] = [], skipped: Array<{ what: Waiting; why: LibraryError }> = [];
   for (const what of waiting) {
     if (decided.length > 0 && Date.now() >= deadline) return { decided, skipped, stopped: null, at: what };
     let publication: Publication | undefined;
     try {
       const review = what.kind === "version" ? reviewVersion(library, what.item, what.entry) : what.kind === "correction" ? reviewCorrection(library, what.lesson, what.entry) : reviewStandard(what.entry);
+      const why = anyway(what);
+      if (why) review.notes.unshift(...agentText(why, 4));
       const result = await window.ask(review, async (answer) => { publication = await record(library, what, answer); }, deadline);
       if (result.state !== "decided") return { decided, skipped, stopped: result.state, at: what };
       const projectCopy = delivery && what.kind === "version" && !what.item.trial && result.answer.decision === "approved" ? await tryToDeliver(delivery, what.item.assetId) : undefined;
@@ -156,6 +158,7 @@ export function reviewVersion(library: ArtLibrary, item: ItemEntry, entry: Versi
       ...(warnings.length ? [cut(`Avisos do programa: ${warnings.join("; ")}`)] : card.selfReview?.doubts ? [] : ["O programa não apontou nada."]),
       ...(deviations.length ? [cut(`Fora do perfil do projeto: ${deviations.join("; ")}`)] : []),
       ...(card.selfReview ? selfReviewForPeople(card.selfReview).map((line) => cut(line)) : []),
+      ...(card.outsideReview === undefined ? [] : outsideReviewForPeople(card.outsideReview).map((line) => cut(line, 260))),
       ...(card.markers ? [cut(markersForPeople(card.markers))] : []),
       ...(card.basedOn !== (item.current?.version ?? null) ? [`A base mudou: esta versão partiu ${card.basedOn === null ? "do zero" : `da v${card.basedOn}`}, e ${item.current ? `a v${item.current.version} está em vigor` : "ela não está mais em vigor"}.`] : []),
     ],

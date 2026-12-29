@@ -22,7 +22,7 @@ const WITHOUT_EDITOR = [
   "create_animation_workflow", "delete_lint_waiver", "delete_review_checkpoint", "find_reference_images", "finish_live_painting",
   "generate_palette_ramp", "get_animation_workflow", "get_live_painting_snapshot", "get_live_painting_status", "list_lint_waivers",
   "list_live_painting_snapshots", "list_review_checkpoints", "load_reference_image", "mark_key_pose", "pause_live_painting", "plan_directional_animation",
-  "record_animation_plan", "record_reference_analysis", "record_self_review", "render_live_painting_replay", "reset_animation_workflow",
+  "record_animation_plan", "record_art_review", "record_reference_analysis", "record_self_review", "render_live_painting_replay", "reset_animation_workflow",
   "resolve_animation_finding", "review_key_poses", "set_live_painting_speed", "submit_animation_qa", "validate_animation_completion",
 ];
 

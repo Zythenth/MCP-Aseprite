@@ -38,7 +38,7 @@ export declare function listWaiting(library: ArtLibrary, { assetId, version, sta
  * waits. This is the only place that takes an answer of a person to the library. One that cannot be judged is passed
  * over and told in `skipped`, so that it does not hold the others.
  */
-export declare function decideWaiting(library: ArtLibrary, window: ApprovalWindow, waiting: readonly Waiting[], deadline: number, delivery?: ProjectDelivery | null): Promise<{
+export declare function decideWaiting(library: ArtLibrary, window: ApprovalWindow, waiting: readonly Waiting[], deadline: number, delivery?: ProjectDelivery | null, anyway?: (what: Waiting) => string | null): Promise<{
     decided: Decided[];
     skipped: Array<{
         what: Waiting;

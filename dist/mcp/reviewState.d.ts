@@ -32,10 +32,24 @@ export declare class ReviewState {
     private checkpoints;
     private waivers;
     readonly art: ArtReviews;
+    /** The folders where somebody else looked, or will, at this sprite, the newest last. */
+    outside: Array<{
+        folder: string;
+        frames: number[];
+        imageHashes: string[];
+    }>;
+    /** When the person last said something of this art. The rounds of refining count from there. */
+    answeredAt: number;
     /** Null while nobody looked in the library for this sprite. */
     private lessons;
     isEmpty(): boolean;
     snapshot(): unknown;
+    lookedFromOutside(review: {
+        folder: string;
+        frames: number[];
+        imageHashes: string[];
+    }): void;
+    personAnswered(at?: number): void;
     useLessons(lessons: LessonNote[]): void;
     lessonsInUse(): readonly LessonNote[] | null;
     restore(data: any): void;

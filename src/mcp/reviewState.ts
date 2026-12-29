@@ -36,17 +36,23 @@ export class ReviewState {
   private checkpoints = new Map<string, ReviewCheckpoint>();
   private waivers = new Map<string, LintWaiver>();
   public readonly art = new ArtReviews();
+  /** The folders where somebody else looked, or will, at this sprite, the newest last. */
+  public outside: Array<{ folder: string; frames: number[]; imageHashes: string[] }> = [];
+  /** When the person last said something of this art. The rounds of refining count from there. */
+  public answeredAt = 0;
   /** Null while nobody looked in the library for this sprite. */
   private lessons: LessonNote[] | null = null;
 
   public isEmpty(): boolean {
-    return this.checkpoints.size === 0 && this.waivers.size === 0 && this.art.isEmpty() && this.lessons === null;
+    return this.checkpoints.size === 0 && this.waivers.size === 0 && this.art.isEmpty() && this.outside.length === 0 && this.answeredAt === 0 && this.lessons === null;
   }
 
   public snapshot(): unknown {
-    return { checkpoints: this.checkpoints, waivers: this.waivers, art: this.art.snapshot(), lessons: this.lessons };
+    return { checkpoints: this.checkpoints, waivers: this.waivers, art: this.art.snapshot(), lessons: this.lessons, outside: this.outside, answeredAt: this.answeredAt };
   }
 
+  public lookedFromOutside(review: { folder: string; frames: number[]; imageHashes: string[] }): void { this.outside = [...this.outside, review].slice(-100); }
+  public personAnswered(at = Date.now()): void { this.answeredAt = Math.max(this.answeredAt, at); }
   public useLessons(lessons: LessonNote[]): void { this.lessons = lessons; }
   public lessonsInUse(): readonly LessonNote[] | null { return this.lessons; }
 
@@ -55,6 +61,8 @@ export class ReviewState {
     this.checkpoints = data.checkpoints;
     this.waivers = data.waivers;
     this.art.restore(data.art);
+    this.outside = Array.isArray(data.outside) ? data.outside : [];
+    this.answeredAt = Number.isFinite(data.answeredAt) ? data.answeredAt : 0;
     this.lessons = Array.isArray(data.lessons) ? data.lessons : null;
   }
 

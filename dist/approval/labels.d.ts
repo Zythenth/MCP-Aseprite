@@ -5,16 +5,21 @@ export declare const RULE_LABELS: Record<PixelArtRule | (typeof ALL_TEMPORAL_RUL
 interface Asked {
     aspect: string;
     lesson?: string;
+    place?: string; /** Of a limit: what was tried, or who asked to keep it. */
+    tried?: string;
 }
 export declare const aspectForPeople: ({ aspect, lesson }: Asked) => string;
-type ReviewPoints<Point> = Record<"toFix" | "takenBack" | "doubtsSetAside", ReadonlyArray<Point>>;
+type ReviewPoints<Point> = Record<"toFix" | "takenBack" | "doubtsSetAside", ReadonlyArray<Point>> & {
+    limits?: ReadonlyArray<Point>;
+};
 /** What the person reads about the review that the AI made of its own art, one line for each thing. */
-export declare function selfReviewForPeople({ frames, reviewed, toFix, takenBack, doubtsSetAside }: {
+export declare function selfReviewForPeople({ frames, reviewed, toFix, takenBack, doubtsSetAside, limits, notLookedAgain }: {
+    notLookedAgain?: readonly number[];
     frames: number;
     reviewed: number;
 } & ReviewPoints<Asked>): string[];
 /** The same, for the points that a person accepts by approving. What the agent waved away is short, and one line for each aspect. */
-export declare function reviewPointsForPeople({ toFix, takenBack, doubtsSetAside }: ReviewPoints<Asked & {
+export declare function reviewPointsForPeople({ toFix, takenBack, doubtsSetAside, limits }: ReviewPoints<Asked & {
     frame: number;
     seen: string;
 }>): Array<{
@@ -37,5 +42,70 @@ export declare const TEXT_WIDTH = 480;
 export declare const roughWidth: (text: string) => number;
 /** Something that a person has to read whole, in one line. */
 export declare function pointText(text: string): string;
+/** Why something was held back before it was shown to a person. */
+export type HeldCause = "to_fix" | "taken_back" | "not_answered" | "not_looked_again" | "needs_another_look" | "no_outside_look";
+/** What the person reads when something that was held is shown anyway. */
+export declare const shownAnyway: (causes: readonly HeldCause[], reason: string) => string;
+interface Seen {
+    aspect: string;
+    seen: string;
+}
+interface OutsideReview {
+    frames: number;
+    framesLooked: number;
+    reviewer: {
+        role: string;
+        knew: string[];
+    } | null;
+    blind: boolean;
+    guided?: boolean;
+    satisfactory: boolean;
+    missing: string[];
+    limits: ReadonlyArray<Seen & {
+        tried?: string;
+        notTried?: string;
+    }>;
+    disagreed: ReadonlyArray<Seen & {
+        why: string;
+    }>;
+    toFix: ReadonlyArray<Seen>;
+    back: string[];
+    notMet: string[];
+    missedSmall: number;
+    disputed: ReadonlyArray<Seen & {
+        why: string;
+    }>;
+    earlier: ReadonlyArray<Seen>;
+    earlierAside: ReadonlyArray<Seen>;
+    lost: number;
+}
+/** What the person reads about the look of somebody else. Who that was is what the agent wrote down. */
+export declare function outsideReviewForPeople(review: OutsideReview | null): string[];
+/** What somebody else found and is still there, for the window of an approval. */
+export declare function outsidePointsForPeople({ toFix, open, limits, disagreed }: {
+    toFix: ReadonlyArray<{
+        aspect: string;
+        seen: string;
+    }>;
+    open: ReadonlyArray<{
+        aspect: string;
+        seen: string;
+    }>;
+    limits: ReadonlyArray<{
+        finding: {
+            aspect: string;
+            seen: string;
+        };
+    }>;
+    disagreed: ReadonlyArray<{
+        finding: {
+            aspect: string;
+            seen: string;
+        };
+    }>;
+}): Array<{
+    from: "agent";
+    text: string;
+}>;
 export {};
 //# sourceMappingURL=labels.d.ts.map

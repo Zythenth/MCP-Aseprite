@@ -8,14 +8,20 @@ export class ReviewState {
     checkpoints = new Map();
     waivers = new Map();
     art = new ArtReviews();
+    /** The folders where somebody else looked, or will, at this sprite, the newest last. */
+    outside = [];
+    /** When the person last said something of this art. The rounds of refining count from there. */
+    answeredAt = 0;
     /** Null while nobody looked in the library for this sprite. */
     lessons = null;
     isEmpty() {
-        return this.checkpoints.size === 0 && this.waivers.size === 0 && this.art.isEmpty() && this.lessons === null;
+        return this.checkpoints.size === 0 && this.waivers.size === 0 && this.art.isEmpty() && this.outside.length === 0 && this.answeredAt === 0 && this.lessons === null;
     }
     snapshot() {
-        return { checkpoints: this.checkpoints, waivers: this.waivers, art: this.art.snapshot(), lessons: this.lessons };
+        return { checkpoints: this.checkpoints, waivers: this.waivers, art: this.art.snapshot(), lessons: this.lessons, outside: this.outside, answeredAt: this.answeredAt };
     }
+    lookedFromOutside(review) { this.outside = [...this.outside, review].slice(-100); }
+    personAnswered(at = Date.now()) { this.answeredAt = Math.max(this.answeredAt, at); }
     useLessons(lessons) { this.lessons = lessons; }
     lessonsInUse() { return this.lessons; }
     restore(data) {
@@ -24,6 +30,8 @@ export class ReviewState {
         this.checkpoints = data.checkpoints;
         this.waivers = data.waivers;
         this.art.restore(data.art);
+        this.outside = Array.isArray(data.outside) ? data.outside : [];
+        this.answeredAt = Number.isFinite(data.answeredAt) ? data.answeredAt : 0;
         this.lessons = Array.isArray(data.lessons) ? data.lessons : null;
     }
     /** The sprite was closed and opened again. */

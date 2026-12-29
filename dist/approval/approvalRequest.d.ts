@@ -32,6 +32,7 @@ export declare const requestSchema: z.ZodObject<{
         }>;
         text: z.ZodString;
     }, z.core.$strip>>;
+    outsideReview: z.ZodOptional<z.ZodArray<z.ZodString>>;
     contentHash: z.ZodString;
 }, z.core.$strip>;
 export type ApprovalRequest = z.infer<typeof requestSchema>;
@@ -61,6 +62,7 @@ export interface ArtToShow {
         frameNumbers: number[];
     }>;
     points?: ApprovalRequest["points"];
+    outsideReview?: string[];
 }
 /** Identity of what the window shows: pixels, durations, the order in which they play, and the open points. */
 export declare function hashShown({ width, height, frames, animations, points }: Pick<ApprovalRequest, "width" | "height" | "frames" | "animations" | "points">): string;

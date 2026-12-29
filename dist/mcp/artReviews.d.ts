@@ -1,18 +1,22 @@
 import type { ReviewAspect } from "../image/artReview.js";
 import type { ReviewPoint } from "../image/artReviewSheet.js";
 /** What is measured or asked in every drawing, and what was learned from earlier ones. */
-export type AskedAspect = ReviewAspect | "lesson";
+/** `own` is what the artist sees as weak and no question asked. */
+export type AskedAspect = ReviewAspect | "lesson" | "own";
 /** Two lessons are two things to answer for, so each one goes by its name. */
 interface Asked {
     aspect: AskedAspect;
     lesson?: string;
+    place?: string;
 }
-export type ReviewVerdict = "right" | "fix" | "intended";
+/** `limit`: weak, and trying showed that it does not get better here, or only by losing something else, or the user wants that part as it is. */
+export type ReviewVerdict = "right" | "fix" | "intended" | "limit";
 export interface ReviewAnswer {
     point: string;
     verdict: ReviewVerdict;
     seen: string;
     at?: number[];
+    tried?: string;
 }
 export interface StoredReview {
     id: string;
@@ -21,6 +25,8 @@ export interface StoredReview {
     imageHash: string;
     points: Array<Pick<ReviewPoint, "id" | "region" | "doubt"> & Asked>;
     answers: ReviewAnswer[];
+    /** When it was answered. */
+    at?: number;
     /** What an earlier review of these same pixels said to fix. It stands: looking again does not correct a drawing. */
     saidToFix: EarlierAnswer[];
     /** What was measured in these same pixels in an earlier review. A light is only measured when it is named, and leaving it out does not settle it. */
@@ -29,6 +35,7 @@ export interface StoredReview {
 interface EarlierAnswer extends Asked {
     seen: string;
     verdict: ReviewVerdict;
+    at?: number[];
 }
 /** What the agent saw in its own art, aspect by aspect. It is an opinion: nothing here approves anything. */
 export declare class ArtReviews {
@@ -39,9 +46,17 @@ export declare class ArtReviews {
     open(review: Omit<StoredReview, "answers" | "saidToFix" | "doubted">): void;
     find(id: string): StoredReview | undefined;
     /** Takes the answers to all the points at once, so that none is left out in silence. */
-    answer(id: string, answers: readonly ReviewAnswer[]): StoredReview;
+    answer(id: string, answers: readonly ReviewAnswer[], nothingElseWeak?: boolean): StoredReview;
     /** What the last answered review of this frame said to fix, when the drawing is another one now: what was corrected since. */
     toFixBefore(frameNumber: number, imageHash: string): Array<ReviewAnswer & Asked>;
+    /** What the artist sees as weak in exactly these pixels, for somebody else to compare. */
+    defectsOf(imageHash: string): Array<{
+        aspect: string;
+        at?: number[];
+        seen: string;
+        verdict: "fix" | "limit" | "intended";
+        tried?: string;
+    }>;
     /** The review of exactly these pixels, when it was answered. */
     of(imageHash: string): StoredReview | undefined;
 }
@@ -55,6 +70,10 @@ export interface ReviewSummary {
     toFix: Said[];
     /** Said to be fixed, and later said to be right, with the same pixels. */
     takenBack: Said[];
+    /** Weak, and tried without getting better. */
+    limits: Array<Said & {
+        tried: string;
+    }>;
     /** The program measured a doubt, and the agent answered that it is right or on purpose. */
     doubtsSetAside: Array<Said & {
         verdict: "right" | "intended";

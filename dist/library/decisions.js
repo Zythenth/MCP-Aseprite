@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { agentText, plainText } from "../approval/approvalWindow.js";
-import { deviationsForPeople, selfReviewForPeople, warningForPeople } from "../approval/labels.js";
+import { deviationsForPeople, outsideReviewForPeople, selfReviewForPeople, warningForPeople } from "../approval/labels.js";
 import { listNumbers } from "../image/numberRuns.js";
 import { resolveAnimationPlayback } from "../mcp/animationSelection.js";
 import { buildFrameSheet } from "./artHash.js";
@@ -48,7 +48,7 @@ export function listWaiting(library, { assetId, version, standardId, lessonId, t
  * waits. This is the only place that takes an answer of a person to the library. One that cannot be judged is passed
  * over and told in `skipped`, so that it does not hold the others.
  */
-export async function decideWaiting(library, window, waiting, deadline, delivery = null) {
+export async function decideWaiting(library, window, waiting, deadline, delivery = null, anyway = () => null) {
     const decided = [], skipped = [];
     for (const what of waiting) {
         if (decided.length > 0 && Date.now() >= deadline)
@@ -56,6 +56,9 @@ export async function decideWaiting(library, window, waiting, deadline, delivery
         let publication;
         try {
             const review = what.kind === "version" ? reviewVersion(library, what.item, what.entry) : what.kind === "correction" ? reviewCorrection(library, what.lesson, what.entry) : reviewStandard(what.entry);
+            const why = anyway(what);
+            if (why)
+                review.notes.unshift(...agentText(why, 4));
             const result = await window.ask(review, async (answer) => { publication = await record(library, what, answer); }, deadline);
             if (result.state !== "decided")
                 return { decided, skipped, stopped: result.state, at: what };
@@ -144,6 +147,7 @@ export function reviewVersion(library, item, entry) {
             ...(warnings.length ? [cut(`Avisos do programa: ${warnings.join("; ")}`)] : card.selfReview?.doubts ? [] : ["O programa não apontou nada."]),
             ...(deviations.length ? [cut(`Fora do perfil do projeto: ${deviations.join("; ")}`)] : []),
             ...(card.selfReview ? selfReviewForPeople(card.selfReview).map((line) => cut(line)) : []),
+            ...(card.outsideReview === undefined ? [] : outsideReviewForPeople(card.outsideReview).map((line) => cut(line, 260))),
             ...(card.markers ? [cut(markersForPeople(card.markers))] : []),
             ...(card.basedOn !== (item.current?.version ?? null) ? [`A base mudou: esta versão partiu ${card.basedOn === null ? "do zero" : `da v${card.basedOn}`}, e ${item.current ? `a v${item.current.version} está em vigor` : "ela não está mais em vigor"}.`] : []),
         ],

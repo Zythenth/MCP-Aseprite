@@ -134,14 +134,14 @@ export function pointsThatFit(points) {
     return kept;
 }
 function reviewOf({ request, sheet }) {
-    const { width, height, frames, animations, document, points } = request;
+    const { width, height, frames, animations, document, points, outsideReview = [] } = request;
     const position = new Map(frames.map(({ frameNumber }, index) => [frameNumber, index + 1]));
     const duration = new Map(frames.map(({ frameNumber, durationMs }) => [frameNumber, durationMs]));
     const many = (count, one, more) => `${count} ${count === 1 ? one : more}`;
     const name = plainText(path.basename(document.filename));
     return {
         approvalId: request.approvalId, contentHash: request.contentHash, title: "Aprovação de arte",
-        facts: [`Arquivo "${name.length > 48 ? `${name.slice(0, 45)}...` : name}": ${width}x${height}, ${many(frames.length, "quadro", "quadros")}, ${many(animations.length, "animação", "animações")}`, ...pointsText(points, "program")],
+        facts: [`Arquivo "${name.length > 48 ? `${name.slice(0, 45)}...` : name}": ${width}x${height}, ${many(frames.length, "quadro", "quadros")}, ${many(animations.length, "animação", "animações")}`, ...pointsText(points, "program"), ...outsideReview.map(plainText)],
         notes: [...agentText([request.title, request.summary].filter(Boolean).join(": ")), ...pointsText(points, "agent").flatMap((text) => agentText(text, 99))],
         choices: ALL_CHOICES,
         art: {

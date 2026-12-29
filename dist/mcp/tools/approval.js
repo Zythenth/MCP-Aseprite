@@ -6,7 +6,8 @@ import { resolveAnimationPlayback } from "../animationSelection.js";
 import { withoutPoints } from "../animationWorkflowState.js";
 import { ApprovalError, pointsThatFit, receiptOf } from "../approvalState.js";
 import { summarizeReviews } from "../artReviews.js";
-import { reviewPointsForPeople } from "../../approval/labels.js";
+import { heldBack, outsideReviewOf, shownFrames, StillToFix, tellOutside } from "../refinement.js";
+import { outsidePointsForPeople, outsideReviewForPeople, reviewPointsForPeople, shownAnyway } from "../../approval/labels.js";
 import { hashPixels } from "../../image/pixelHash.js";
 import { bridgeToolError } from "./common.js";
 const MAX_ANIMATIONS = 16;
@@ -30,7 +31,7 @@ const NEXT = {
     later: "The user closed the window without deciding. Do not open it again until they say so. This approvalId brings it back.",
 };
 export function approvalFailure(error) {
-    if (!(error instanceof ApprovalError))
+    if (!(error instanceof ApprovalError) && !(error instanceof StillToFix))
         return bridgeToolError(error);
     return { content: [{ type: "text", text: JSON.stringify({ success: false, code: error.code, error: error.message }) }], isError: true };
 }
@@ -43,12 +44,13 @@ function describe(approval) {
 }
 export function registerApprovalTools(server, dispatcher, stateTracker, approvals, workflow, reviews) {
     server.tool("request_human_approval", "Shows the art to the user in Aseprite, enlarged and moving, and only a press of theirs decides. Without tagNames or frameNumber it shows every tag, or the whole timeline. It holds for the pixels, durations and order shown, and ends when they change. If the answer is 'pending', call again with the approvalId. Final exports need an approved one.", {
-        approvalId: z.string().uuid().optional().describe("A request that still waits. The other fields are ignored"),
-        title: z.string().max(128).optional().default("").describe("Name of what is being judged"),
-        summary: z.string().max(2048).optional().default("").describe("What you want the user to look at. It appears as text of the AI"),
-        tagNames: z.array(z.string().min(1).max(128)).min(1).max(MAX_ANIMATIONS).optional().describe("Animations to show side by side, such as one per direction"),
-        frameNumber: z.number().int().positive().optional().describe("Shows only this frame. Default: every tag"),
-    }, async ({ approvalId, title, summary, tagNames, frameNumber }) => {
+        approvalId: z.string().uuid().optional().describe("A request that still waits"),
+        title: z.string().max(128).optional().default("").describe("What is being judged"),
+        summary: z.string().max(2048).optional().default("").describe("What to look at, as text of the AI"),
+        tagNames: z.array(z.string().min(1).max(128)).min(1).max(MAX_ANIMATIONS).optional().describe("Animations to show side by side"),
+        frameNumber: z.number().int().positive().optional().describe("Only this one. Default: every tag"),
+        asIs: z.string().min(10).max(200).optional().describe("Why it goes with something to fix. They read it"),
+    }, async ({ approvalId, title, summary, tagNames, frameNumber, asIs }) => {
         const startedAt = Date.now();
         try {
             if (!stateTracker.isConnected())
@@ -62,9 +64,17 @@ export function registerApprovalTools(server, dispatcher, stateTracker, approval
                 const { art, document } = await freeze(dispatcher, stateTracker, inspection, tagNames, frameNumber);
                 // Approving accepts what is still open in the work about these very animations, so it has to be on the screen.
                 // What the program accuses in the others that are shown is there too, also when no work is about them.
+                const shown = shownFrames(art.frames), held = reviews && heldBack(reviews, shown);
+                if (held && !asIs)
+                    throw new StillToFix(`${held.message} Nothing was shown. If the user asked to see it as it is, say so in asIs.`);
                 const reviewed = reviews && summarizeReviews(reviews.art, art.frames.map(({ image }) => hashPixels(image)));
                 const real = (points) => points.map((point) => ({ ...point, frame: art.frames[point.frame - 1].frameNumber }));
-                const ofReview = reviewed ? reviewPointsForPeople({ toFix: real(reviewed.toFix), takenBack: real(reviewed.takenBack), doubtsSetAside: real(reviewed.doubtsSetAside) }) : [];
+                const ofReview = reviewed ? reviewPointsForPeople({ toFix: real(reviewed.toFix), takenBack: real(reviewed.takenBack), doubtsSetAside: real(reviewed.doubtsSetAside), limits: real(reviewed.limits) }) : [];
+                const outside = reviews && outsideReviewOf(reviews, shown);
+                if (outside)
+                    ofReview.push(...outsidePointsForPeople(outside));
+                if (reviews)
+                    art.outsideReview = outsideReviewForPeople(outside ? tellOutside(outside) : null);
                 const points = [...ofReview, ...(workflow ? [...(workflow.isAbout(art.animations) ? workflow.openPoints() : []), ...workflow.warningPoints(art.animations)] : [])];
                 if (points.length) {
                     const accepted = approvals.current({ document, frames: art.frames, sequences: art.animations.map(({ frameNumbers }) => frameNumbers) })?.acceptedPoints ?? [];
@@ -72,9 +82,11 @@ export function registerApprovalTools(server, dispatcher, stateTracker, approval
                     art.points = pointsThatFit(open);
                     notShown = open.length - art.points.length;
                 }
-                asked = await approvals.ask(art, { document, title, summary }, startedAt);
+                asked = await approvals.ask(art, { document, title, summary: held && asIs ? `${shownAnyway(held.causes, asIs)} ${summary}`.trim() : summary }, startedAt);
             }
             const { approval, window } = asked;
+            if (approval.answer)
+                reviews?.personAnswered(Date.parse(approval.answer.decidedAt));
             return { content: [{ type: "text", text: JSON.stringify({ success: true, ...describe(approval), ...(window.state === "decided" ? {} : { window: window.state, next: NEXT[window.state] }),
                             ...(notShown ? { pointsNotShown: notShown, more: "Not every open point fits in one window. After this answer, ask again to show the others." } : {}),
                             ...(path.isAbsolute(approval.request.document.filename) ? {} : { note: "The sprite was never saved, so this is worth only until it is closed in Aseprite." }) }) }] };

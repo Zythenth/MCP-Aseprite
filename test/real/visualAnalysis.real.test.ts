@@ -168,7 +168,7 @@ describe.skipIf(!hasRealEditor)("review of art painted in steps", () => {
     const before = await editor.history(), { points, reviewId, documentId } = await editor.ok("review_artwork");
     expect(points[0]).toMatchObject({ id: "contact-1", doubt: expect.stringContaining("only through outline"), youMeant: "A pail that hangs from the hand" });
     const answers = points.map(({ id }: any, index: number) => ({ point: id, verdict: index ? "right" : "fix", seen: `Point ${id}: a dark line of two pixels between fist and pail.`, ...(index ? {} : { at: [23, 20] }) }));
-    expect(await editor.ok("review_artwork", { reviewId, answers })).toMatchObject({ documentId, toFix: [{ point: "contact-1", at: [23, 20] }] });
+    expect(await editor.ok("review_artwork", { reviewId, answers, nothingElseWeak: true })).toMatchObject({ documentId, toFix: [{ point: "contact-1", at: [23, 20] }] });
     expect(await editor.history(), "looking changes nothing").toEqual(before);
   });
 });

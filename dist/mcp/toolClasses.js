@@ -42,6 +42,7 @@ const TOOLS_BY_CLASS = {
         "export_engine_assets", "batch_export_sprites",
         "library_repair", "library_add_reference", "library_submit", "library_propose_standard", "library_request_decision",
         "library_expect", "library_take_next", "library_record_feedback", "library_record_lesson", "library_record_correction",
+        "prepare_art_review", "record_art_review",
     ],
     /** Changes only what is selected in the editor. */
     context: [
@@ -102,11 +103,11 @@ export const STANDARD_PROJECT_TOOLS = new Set([
 const DESTRUCTIVE = new Set([
     "flatten_layers", "merge_down_layer", "resize_canvas", "erase_pixels", "reset_animation_workflow", "cancel_live_painting",
 ]);
-/** What a client may tell the user before it runs a tool. A tool that only reads has nothing to destroy, and the library only adds: it never writes over what a person made. */
+/** What a client may tell the user before it runs a tool. A tool that only reads has nothing to destroy, and the library and the reviews only add: they never write over what is there. */
 export function toolHints(name) {
     if (isReadOnlyTool(name))
         return { readOnlyHint: true };
-    return { destructiveHint: DESTRUCTIVE.has(name) || name.startsWith("delete_") || (toolClass(name) === "file" && !name.startsWith("library_")) };
+    return { destructiveHint: DESTRUCTIVE.has(name) || name.startsWith("delete_") || (toolClass(name) === "file" && !name.startsWith("library_") && !name.endsWith("_art_review")) };
 }
 /** Looking around needs these; none of them changes a sprite or a file. */
 const NAVIGATION = new Set(["open_sprite", "select_document", "select_layer", "select_frame"]);
@@ -116,7 +117,7 @@ export function isReadOnlyTool(name) {
 /** These choose the sprites they work on, and the control of live painting has its own checks. */
 const CHOOSES_DOCUMENT = new Set(["new_sprite", "open_sprite", "select_document", "batch_export_sprites"]);
 /** These write in the art library and have nothing to do with the open sprite. */
-const ABOUT_NO_SPRITE = new Set(["library_repair", "library_add_reference", "library_propose_standard", "library_request_decision", "library_expect", "library_take_next", "library_record_feedback", "library_record_lesson", "library_record_correction"]);
+const ABOUT_NO_SPRITE = new Set(["library_repair", "library_add_reference", "library_propose_standard", "library_request_decision", "library_expect", "library_take_next", "library_record_feedback", "library_record_lesson", "library_record_correction", "record_art_review"]);
 /** Whether a tool leaves the open sprite alone, although it writes something. */
 export const isAboutNoSprite = (name) => ABOUT_NO_SPRITE.has(name);
 /** Whether a tool changes or saves the sprite that the client has been working on. */

@@ -50,7 +50,8 @@ export const markersSchema = z.object({
     anchors: z.array(z.object({ name: z.string().min(1).max(128), positions: z.string().max(8000).regex(POSITIONS) }).strict()).max(64),
     events: z.array(z.object({ name: z.string().min(1).max(128), frameNumber: z.number().int().positive(), payload: z.string().max(1024).optional() }).strict()).max(256),
 }).strict();
-const seenInReview = { frame: z.number().int().positive(), aspect: z.string().max(40), /** Which one, when the aspect is a lesson. */ lesson: nameSchema.optional(), seen: z.string().max(600) };
+const seenInReview = { frame: z.number().int().positive(), aspect: z.string().max(40), /** Which one, when the aspect is a lesson. */ lesson: nameSchema.optional(), /** The pixel, when it is something that the artist saw and no question asked. */ place: z.string().max(12).optional(), seen: z.string().max(600) };
+const seenOutside = { aspect: z.string().max(40), severity: z.string().max(12), seen: z.string().max(600) };
 /** A frozen version. It says what was submitted and never whether it was approved. */
 export const candidateCardSchema = z.object({
     format: z.literal(LIBRARY_FORMAT),
@@ -82,11 +83,30 @@ export const candidateCardSchema = z.object({
         toFix: z.array(z.object(seenInReview).strict()).max(64),
         /** Said to be fixed and later to be right, with the same pixels. */
         takenBack: z.array(z.object(seenInReview).strict()).max(64),
+        /** Frames that had something to fix, were changed, and were not looked at again. Missing in older cards. */
+        notLookedAgain: z.array(z.number().int().positive()).max(1024).optional(),
+        /** Weak, and tried without getting better. Missing in older cards. */
+        limits: z.array(z.object({ ...seenInReview, tried: z.string().max(600) }).strict()).max(64).optional(),
         /** Doubts that the server measured and the agent answered that are right or on purpose. */
         doubtsSetAside: z.array(z.object({ ...seenInReview, verdict: z.enum(["right", "intended"]) }).strict()).max(64),
         /** Aspects that the server doubted, whatever the agent answered. */
         doubts: z.number().int().min(0),
     }).strict().optional(),
+    /** The look of somebody who did not make it, as it was when this was submitted. Null when nobody looked. Who it was is a report. */
+    outsideReview: z.object({
+        id: z.string().max(40), frames: z.number().int().positive(), framesLooked: z.number().int().min(0), reviewer: z.object({ role: z.string().max(20), knew: z.array(z.string().max(30)).max(8) }).strict().nullable(), blind: z.boolean(), /** With questions that came from what earlier looks did not see. */ guided: z.boolean(), satisfactory: z.boolean(), missing: z.array(z.string().max(300)).max(8), back: z.array(nameSchema).max(12), notMet: z.array(z.string().max(400)).max(12), missedSmall: z.number().int().min(0),
+        /** What the artist saw, that matters, and that this look did not find. */
+        missed: z.number().int().min(0),
+        /** Reviews that were gone or changed. */
+        lost: z.number().int().min(0),
+        /** What the artist saw and is no defect for the reviewer. Null while the artist did not accept that. */
+        disputed: z.array(z.object({ aspect: z.string().max(40), seen: z.string().max(600), why: z.string().max(600), accepted: z.literal(true).nullable() }).strict()).max(24),
+        /** Left open by a look at another drawing of this, from before. */
+        earlier: z.array(z.object(seenOutside).strict()).max(64),
+        /** Found in that other drawing, and left as it was by the artist, who said why. */
+        earlierAside: z.array(z.object(seenOutside).strict()).max(64), open: z.array(z.object(seenOutside).strict()).max(64),
+        toFix: z.array(z.object(seenOutside).strict()).max(64), limits: z.array(z.object({ ...seenOutside, why: z.string().max(600), tried: z.string().max(600).optional(), notTried: z.string().max(400).optional() }).strict()).max(64), disagreed: z.array(z.object({ ...seenOutside, why: z.string().max(600) }).strict()).max(64),
+    }).strict().nullable().optional(),
     createdAt: dateSchema,
 }).strict();
 /** Written once, from a click of the person in the editor window. */

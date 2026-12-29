@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { z } from "zod";
+import { shownAnyway } from "../../approval/labels.js";
 import { decodePngBase64Sync, decodePngBufferSync, encodeRgbaToPngBase64 } from "../../image/png.js";
 import { captureActiveSprite, measureCapture } from "../../library/capture.js";
 import { decideWaiting, listWaiting, nameWaiting } from "../../library/decisions.js";
@@ -8,6 +9,7 @@ import { ProjectDelivery } from "../../library/delivery.js";
 import { ArtLibrary } from "../../library/library.js";
 import { ArtProduction, countProduction, PRODUCTION_STATES } from "../../library/production.js";
 import { ArtLessons, describeCorrection, goesOn, isNo } from "../../library/lessons.js";
+import { addReviewGap, questionsOfGaps } from "../../library/reviewGaps.js";
 import { LibraryError, loadLibraryConfig, nameSchema, resolveLibraryRoot } from "../../library/libraryConfig.js";
 import { FEEDBACK_ASPECTS, limitSchema, VERDICTS } from "../../library/cards.js";
 import { LibraryQuery, quote as inOneLine } from "../../library/query.js";
@@ -17,6 +19,7 @@ import { loadProfile } from "../../project-profile/profile.js";
 import { readPositions, writePositions } from "../../export/anchors.js";
 import { checkSprite } from "../projectProfile.js";
 import { summarizeReviews } from "../artReviews.js";
+import { MOST_ROUNDS, notLookedAgain, outsideReviewOf, tellOutside } from "../refinement.js";
 import { decodeBridgeCanvas } from "../../image/bridgeCanvas.js";
 import { hashPixels } from "../../image/pixelHash.js";
 import { bridgeToolError } from "./common.js";
@@ -67,6 +70,32 @@ function versionsInUse(library) {
         const waiting = versions.filter(({ state, version }) => state === "candidate" && version > (current?.version ?? 0)).at(-1);
         return [current, waiting].filter((entry) => Boolean(entry?.card) && !library.inspectVersion(entry));
     });
+}
+/** Why a version does not go to the person yet, or null. The rounds count from the last thing that they said about it. */
+function notReady(library, what, feedback) {
+    if (what.kind !== "version" || what.item.trial)
+        return null;
+    const { item, entry } = what, { selfReview: own, outsideReview: look } = entry.card, name = nameWaiting(what), { type, entity } = entry.card.subject;
+    const heard = Math.max(0, ...item.versions.flatMap(({ decision }) => decision ? [Date.parse(decision.decidedAt)] : []), ...feedback.filter((one) => one.target !== "method" && one.target !== "style" && (one.item ? one.item.assetId === item.assetId : one.subject.entity !== undefined && one.subject.entity === entity && one.subject.type === type)).map(({ addedAt }) => Date.parse(addedAt)));
+    const leaves = ({ selfReview, outsideReview }) => (selfReview?.toFix.length ?? 0) + (selfReview?.takenBack.length ?? 0) + (outsideReview?.toFix.length ?? 0);
+    const enough = item.versions.filter(({ card }) => card && Date.parse(card.createdAt) > heard && leaves(card) > 0).length >= MOST_ROUNDS;
+    const some = (seen) => `"${seen[0].seen.slice(0, 100)}"`;
+    const toFix = [...(own?.toFix ?? []), ...(look?.toFix ?? [])], back = own?.takenBack ?? [], again = own?.notLookedAgain ?? [], waits = [...(look?.open ?? []), ...(look?.disputed ?? []).filter(({ accepted }) => accepted === null)], earlier = look?.earlier ?? [];
+    const missed = Boolean(look && look.missed > 0 && !look.satisfactory), asked = library.config.outsideReview === "required";
+    const held = [
+        ...(enough ? [] : [
+            ...(toFix.length ? [["to_fix", `${toFix.length} thing(s) were still to fix: ${some(toFix)}. Go on refining.`]] : []),
+            ...(back.length ? [["taken_back", `you said to fix ${back.length} thing(s) and then took it back, with the same drawing: ${some(back)}. Correct it, or answer 'limit' with the reason.`]] : []),
+            ...(waits.length ? [["not_answered", `${waits.length} thing(s) of the look from outside waited for the answer of the artist: ${some(waits)}.`]] : []),
+            ...(again.length ? [["not_looked_again", `frame ${again.join(", ")} had something to fix, and you did not look at the new drawing with review_artwork.`]] : []),
+            ...(earlier.length || missed || look?.lost ? [["needs_another_look", `the last look from outside ${earlier.length ? `was at another drawing, and left this open: ${some(earlier)}` : missed ? "missed something that the artist saw" : "is gone or was changed, and nobody knows what it left open"}. Have somebody else look at it as it is now, with prepare_art_review.`]] : []),
+        ]),
+        // After enough rounds, what is still to fix is told. That somebody else looked is still asked for.
+        ...(asked && !(look?.satisfactory && (enough || look.missing.length === 0)) ? [["no_outside_look", `it needs the look of somebody who did not make it, and this project asks for it. ${look?.missing.length ? `Missing: ${look.missing.join("; ")}.` : "Start with prepare_art_review."}`]] : []),
+    ];
+    if (held.length === 0)
+        return null;
+    return { causes: held.map(([cause]) => cause), why: new LibraryError(held.every(([cause]) => cause === "no_outside_look") ? "NEEDS_OUTSIDE_REVIEW" : "STILL_TO_FIX", `${name}: ${held.map(([, text]) => text).join(" Also, ")} Then submit it again. If the user asked to see it as it is, say so in asIs.`) };
 }
 function describeDecision({ what, answer: { decision, feedback, reason }, publication, projectCopy }) {
     return {
@@ -126,6 +155,18 @@ export function registerLibraryTools(server, dispatcher, window, reviews, inUse,
                     return null;
                 }
             },
+            questions: () => { try {
+                return questionsOfGaps(open());
+            }
+            catch {
+                return [];
+            } },
+            missed: async (gap) => { try {
+                return await addReviewGap(open(), gap);
+            }
+            catch {
+                return false;
+            } },
         };
     /** The art of a lesson: a file, or a frame of the sprite that is open. Always at its real size. */
     const lessonPicture = async ({ filePath, frameNumber, region }) => {
@@ -225,9 +266,12 @@ export function registerLibraryTools(server, dispatcher, window, reviews, inUse,
             const capture = await captureActiveSprite(dispatcher, library.root);
             const outsideProfile = profile && await checkSprite(dispatcher, profile, { inspection: capture.inspection, frames: capture.frames, anchors: capture.anchors, events, assetId, subject: about });
             const measured = { ...await measureCapture(capture), ...(outsideProfile ? { outsideProfile: outsideProfile.map(({ rule, message, frames, count }) => ({ rule, message, ...(frames ? { frames } : {}), ...(count ? { count } : {}) })) } : {}) };
-            const selfReview = reviews && summarizeReviews(reviews.art, capture.frames.map(hashPixels));
+            const hashes = capture.frames.map(hashPixels), shown = hashes.map((hash, index) => ({ frameNumber: index + 1, hash })), look = reviews && outsideReviewOf(reviews, shown), again = reviews ? notLookedAgain(reviews, shown) : [];
+            const selfReview = reviews && summarizeReviews(reviews.art, hashes);
+            const outsideReview = look ? tellOutside(look) : null;
             const { version, card } = await library.submit({
-                selfReview: selfReview && { ...selfReview, toFix: selfReview.toFix.slice(0, 64), takenBack: selfReview.takenBack.slice(0, 64), doubtsSetAside: selfReview.doubtsSetAside.slice(0, 64) },
+                outsideReview,
+                selfReview: selfReview && { ...selfReview, notLookedAgain: again, toFix: selfReview.toFix.slice(0, 64), takenBack: selfReview.takenBack.slice(0, 64), limits: selfReview.limits.slice(0, 64), doubtsSetAside: selfReview.doubtsSetAside.slice(0, 64) },
                 assetId, subject: about, trial, consulted, measured, markers: { anchors: capture.anchors.map(({ name, positions }) => ({ name, positions: writePositions(positions) })), events }, agentOpinion: opinion ?? null,
                 frames: capture.frames, durationsMs: capture.durationsMs, tags: capture.tags, artFile: { extension: ".aseprite", bytes: capture.document },
             });
@@ -272,6 +316,8 @@ export function registerLibraryTools(server, dispatcher, window, reviews, inUse,
     }, async ({ id, target, keepMethod, referenceTags, lesson, verdict, saidIn, points, quote, saidAt, item, ...about }) => {
         try {
             const library = open(), { card } = await library.addFeedback({ id, target, keepMethod, referenceTags, lesson, verdict, saidIn, points, quote, saidAt, item, subject: about });
+            if (target === "art" || target === "lesson")
+                reviews?.personAnswered();
             if (lesson) {
                 const correction = library.scan().lessons.find((entry) => entry.id === lesson.id).corrections.find(({ number }) => number === lesson.correction);
                 return answer({ pictures: [], body: { success: true, id: card.id, lesson: lesson.id, ...(correction ? { correction: correction.number, now: describeCorrection(correction) } : { now: "withdrawn: library_query does not bring it any more, and marks it in their words when these say other things too" }),
@@ -337,16 +383,24 @@ export function registerLibraryTools(server, dispatcher, window, reviews, inUse,
         lessonId: nameSchema.optional().describe("A lesson, for its last correction"),
         ...subject,
         trial: z.boolean().optional().default(false).describe("Test pieces instead of the real ones"),
-    }, async (filter) => {
+        asIs: z.string().min(10).max(300).optional().describe("Why a version that is held goes anyway, such as that the user asked to see it as it is. They read this, and what held it"),
+    }, async ({ asIs, ...filter }) => {
         const deadline = window.deadline();
         try {
-            const library = open(), waiting = listWaiting(library, filter);
+            const library = open(), all = listWaiting(library, filter), feedback = library.scan().feedback.flatMap(({ card }) => card ?? []);
+            const held = new Map(all.flatMap((what) => { const why = notReady(library, what, feedback); return why ? [[what, why]] : []; })), waiting = asIs ? all : all.filter((what) => !held.has(what));
+            if (waiting.length === 0 && held.size)
+                throw [...held.values()][0].why;
             if (waiting.length === 0)
                 return answer({ pictures: [], body: { success: true, decided: [], waiting: 0, next: "Nothing here waits for a decision." } });
-            const { decided, skipped, stopped, at } = await decideWaiting(library, window, waiting, deadline, openDelivery(library, loadProfile()));
+            const { decided, skipped, stopped, at } = await decideWaiting(library, window, waiting, deadline, openDelivery(library, loadProfile()), (what) => { const why = held.get(what); return why && asIs ? shownAnyway(why.causes, asIs) : null; });
+            if (!asIs)
+                skipped.push(...[...held].map(([what, { why }]) => ({ what, why })));
+            if (decided.some(({ what }) => what.kind === "version"))
+                reviews?.personAnswered();
             if (decided.length === 0 && at === null)
                 throw skipped[0].why;
-            const left = waiting.length - decided.length - skipped.length;
+            const left = all.length - decided.length - skipped.length;
             return answer({ pictures: [], body: {
                     success: true, decided: decided.map(describeDecision), waiting: left, ...(at ? { onScreen: nameWaiting(at) } : {}),
                     ...(skipped.length ? { skipped: skipped.map(({ what, why }) => ({ item: nameWaiting(what), code: why.code, error: why.message })) } : {}),

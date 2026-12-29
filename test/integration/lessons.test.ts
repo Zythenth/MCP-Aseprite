@@ -63,12 +63,12 @@ describe("lessons, from one drawing to the next", () => {
     expect(review.pictures).toHaveLength(review.body.pictures.length);
     expect(review.body.questions.lesson).toContain("The shape may be another one");
     const { reviewId, points } = review.body;
-    expect((await call("review_artwork", { reviewId, answers: answersTo(points.slice(0, -1)) })).text, "it is not left out in silence").toMatch(/Missing: lesson-1/);
-    const taken = await call("review_artwork", { reviewId, answers: answersTo(points, { "lesson-1": { verdict: "fix", at: [10, 6] } }) });
+    expect((await call("review_artwork", { nothingElseWeak: true, reviewId, answers: answersTo(points.slice(0, -1)) })).text, "it is not left out in silence").toMatch(/Missing: lesson-1/);
+    const taken = await call("review_artwork", { nothingElseWeak: true, reviewId, answers: answersTo(points, { "lesson-1": { verdict: "fix", at: [10, 6] } }) });
     expect(taken.body.toFix).toMatchObject([{ point: "lesson-1", at: [10, 6] }]);
 
-    expect((await call("library_submit", { assetId: "crane", type: "structure", entity: "crane" })).body, "it asks, and stops nothing").toMatchObject({ success: true, stillToFix: 1 });
-    const [, window] = await Promise.all([call("library_request_decision", { assetId: "crane" }), whenAsked(harness.bridge.engine)]);
+    expect((await call("library_submit", { assetId: "crane", type: "structure", entity: "crane" })).body, "it asks, and the drawing goes on").toMatchObject({ success: true, stillToFix: 1 });
+    const [, window] = await Promise.all([call("library_request_decision", { assetId: "crane", asIs: "The user asked to see it now." }), whenAsked(harness.bridge.engine)]);
     expect(window.facts.join(" ")).toContain("ainda falta corrigir: problema já apontado em outra arte");
   });
 
@@ -103,12 +103,12 @@ describe("lessons, from one drawing to the next", () => {
     await box(10, 4, 18, 4, "#8a6b3c");
     const review = async (wrong: string): Promise<void> => {
       const { reviewId, points } = (await call("review_artwork")).body, { id } = points.find(({ lesson }: any) => lesson === wrong);
-      expect((await call("review_artwork", { reviewId, answers: answersTo(points, { [id]: { verdict: "fix", at: [10, 6], seen: `The problem of ${wrong} is in the arm of the crane.` } }) })).body.toFix).toHaveLength(1);
+      expect((await call("review_artwork", { nothingElseWeak: true, reviewId, answers: answersTo(points, { [id]: { verdict: "fix", at: [10, 6], seen: `The problem of ${wrong} is in the arm of the crane.` } }) })).body.toFix).toHaveLength(1);
     };
     await review("claw-joint");
     await review("claw-grip");
     await call("library_submit", { assetId: "crane", type: "structure", entity: "crane" });
-    const [, window] = await Promise.all([call("library_request_decision", { assetId: "crane" }), whenAsked(harness.bridge.engine)]), read = window.facts.join("\n");
+    const [, window] = await Promise.all([call("library_request_decision", { assetId: "crane", asIs: "The user asked to see it now." }), whenAsked(harness.bridge.engine)]), read = window.facts.join("\n");
     expect(read).toMatch(/ainda falta corrigir: problema já apontado em outra arte “claw-grip”/);
     expect(read).toMatch(/depois que está certo, sem mudar o desenho: problema já apontado em outra arte “claw-joint”/);
   });
