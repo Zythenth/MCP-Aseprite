@@ -20,7 +20,7 @@ Observar -> analisar -> editar -> inspecionar novamente -> corrigir
 - **Inspeção visual rica**: previews em PNG com escala nearest-neighbor, réguas de coordenadas e grades customizáveis.
 - **Leitura precisa de pixels**: formatos hexadecimal (`#RRGGBBAA`), RGBA, indexado e compacto otimizado para economia de tokens.
 - **Edição em lote e Undo atômico**: operações em lote agrupadas em uma única entrada de histórico de Undo.
-- **158 ferramentas MCP tipadas**: pixels, formas, referências locais, arquivos, camadas/grupos, frames/tags, cels, slices, seleções, tilesets/tilemaps, preview animado, revisão visual, análise de pixel art, tween, smear, aprovação humana, pintura ao vivo, ações direcionais e exportação para engines.
+- **160 ferramentas MCP tipadas**: pixels, formas, referências locais, arquivos, camadas/grupos, frames/tags, cels, slices, seleções, tilesets/tilemaps, preview animado, revisão visual, análise de pixel art, tween, smear, aprovação humana, pintura ao vivo, ações direcionais e exportação para engines.
 - **Estrutura nativa do Aseprite**: cels vinculados, grupos aninhados, pivôs/nine-patch, blend modes, merge/flatten e exportação avançada por tag, intervalo e camada.
 - **Cada mudança no sprite certo**: toda resposta diz de qual sprite aberto ela fala (`documentId`) e em qual versão (`revision`). Se você troca de aba, fecha o arquivo ou pinta algo no meio do caminho, a ferramenta seguinte é recusada sem alterar nada, até o agente olhar de novo. Clicar em outra camada ou em outro frame não atrapalha: a pintura continua onde o agente viu, e a resposta diz a camada e o frame.
 - **Ciclo visual incremental**: preview opcional após mutações, filmstrip, onion skin, comparação exata entre frames, checkpoints e histórico de alterações por revisão.
@@ -217,10 +217,10 @@ A lista de ferramentas ocupa espaço em toda conversa, e alguns clientes têm um
 | `standard,frames,cels,animation` | as 51 e tudo de animação, inclusive ações direcionais, intermediários e revisão | conforme a soma |
 | `standard,editing` | as 51 e a pintura ao vivo por etapas | conforme a soma |
 | `all` | 146, sem biblioteca e perfil configurados | cerca de 160 mil caracteres |
-| `all`, com biblioteca e perfil | as 158 | cerca de 180 mil caracteres |
+| `all`, com biblioteca e perfil | as 160 | cerca de 187 mil caracteres |
 
 - Os conjuntos são `standard`, `visual`, `editing`, `files`, `shapes`, `layers`, `frames`, `palette`, `cels`, `slices`, `selection`, `tiles`, `animation`, `pixel-art`, `review` e `library`, em qualquer combinação. `aseprite_status` e `get_operation` vêm sempre.
-- Com `ASEPRITE_LIBRARY_ROOT` ou `ASEPRITE_PROJECT_PROFILE` configurado, `standard` traz também as ferramentas mais usadas da biblioteca e do perfil. Com os dois são mais sete, e a lista vai a cerca de 54 mil caracteres. A lista de peças e a manutenção vêm com `library`.
+- Com `ASEPRITE_LIBRARY_ROOT` ou `ASEPRITE_PROJECT_PROFILE` configurado, `standard` traz também as ferramentas mais usadas da biblioteca e do perfil. Com os dois são mais nove, e a lista vai a cerca de 57 mil caracteres. A lista de peças e a manutenção vêm com `library`.
 - Sem `standard`, só os conjuntos pedidos, completos.
 - A lista padrão mostra menos detalhes de cada parâmetro. As ferramentas são as mesmas, e o servidor confere tudo.
 - As instruções que o agente recebe só citam as ferramentas que ele tem. Se ele pedir uma desligada, a resposta diz qual conjunto ligar.
@@ -364,7 +364,7 @@ No Windows via PowerShell:
 
 ## Resumo das Ferramentas MCP
 
-O conjunto completo contém **158 ferramentas únicas**. O cliente recebe 51 delas, a não ser que você peça mais em [`ASEPRITE_TOOLSETS`](#conjuntos-de-ferramentas).
+O conjunto completo contém **160 ferramentas únicas**. O cliente recebe 51 delas, a não ser que você peça mais em [`ASEPRITE_TOOLSETS`](#conjuntos-de-ferramentas).
 
 ### Convenções dos parâmetros
 
@@ -453,6 +453,13 @@ Só com [`ASEPRITE_LIBRARY_ROOT`](#5-biblioteca-de-arte-aseprite_library_root).
 - `library_submit`: congela o sprite ativo como versão nova, que espera a decisão de uma pessoa. As âncoras do sprite e os eventos de `events` vão junto e aparecem na janela da decisão. Guarda separado o que o servidor mediu e o que o agente opina. Não aprova nada.
 - `library_propose_standard`: arquiva uma regra ou preferência, com a fonte e, se der, um limite que o servidor confere. Só vale depois que uma pessoa confirma. A consulta mostra as regras em vigor e, separado, o que a arte aprovada tem em comum, que nunca vira regra sozinho.
 - `library_record_feedback`: guarda o que uma pessoa disse, com as palavras dela, e mostra na consulta antes do próximo desenho. Separa o que é sobre a maneira de pintar (`method`) do que é sobre a arte pronta (`art`) e do estilo de referências de que ela gosta (`style`, com `referenceTags`), porque gostar do processo ou de um estilo não aprova nenhuma imagem. É um relato do agente: não aprova, não recusa e não muda o estado de nenhuma peça.
+- `library_record_lesson`: guarda o que o agente aprendeu com uma arte criticada: a imagem, a região do problema, o diagnóstico, um princípio que serve a outros desenhos e uma pergunta para conferir. Parte sempre das palavras da pessoa, já registradas com `library_record_feedback`, e fica separada delas.
+  - `library_query` traz os aprendizados antes de desenhar, pelo assunto e por `traits`, que é o que o desenho tem, como `joint` ou `dark-background`. Assim, o problema de uma garra aparece também para uma perna ou um guindaste. Vêm no máximo quatro, com antes e depois lado a lado, e os outros são só contados.
+  - Durante a pintura, cada um vira uma pergunta, uma vez por sprite. Em `review_artwork`, vira um ponto a responder. Nada disso bloqueia nem dita forma.
+- `library_record_correction`: guarda a arte corrigida ao lado da criticada. Ela espera a pessoa, e só vira bom exemplo quando ela aprova. Se a imagem mudar depois, a aprovação não vale mais.
+  - O clique em **Aprovar como exemplo** aprova só o exemplo, nunca a peça de onde ele veio.
+  - Quem aprova por uma conversa, sem ver a janela do Aseprite, pode ligar `"chatApprovals": true` em `library.json`. O agente registra então a aprovação com `library_record_feedback`, com as palavras, a hora e o lugar da mensagem, e o servidor recusa palavras ditas antes de a pessoa poder ver a correção. A consulta diz sempre que foi um relato, e não um clique, e mostra a frase ao lado. O servidor não tem como conferir a mensagem: quem quiser conferir usa o lugar anotado. Desligado, que é o padrão, o relato aparece e a correção continua esperando o clique.
+  - Uma recusa dita depois vale sobre qualquer aprovação, clicada ou relatada. Elogio não a desfaz: só uma aprovação nova.
 - `library_request_decision`: abre no Aseprite a fila do que espera uma pessoa, uma entidade depois da outra. Mostra a versão nova em movimento, a que está em vigor ao lado, o que o programa mediu e, separado, o que o agente opina. Recusar e pedir mudanças exigem motivo e comentário, que aparecem na próxima consulta. A aprovada vai para o lugar oficial e substitui a anterior, que fica no histórico. Regras propostas são confirmadas na mesma janela.
 - `library_expect`, `library_take_next` e `library_progress`: para uma lista longa de peças. A primeira arquiva o que o projeto precisa, a segunda entrega a próxima peça e marca quem pegou, e a terceira conta quantas são esperadas, em andamento, submetidas, devolvidas, aprovadas ou deixadas de lado. O estado sai dos arquivos: depois de uma queda, o mesmo `worker` recebe de volta a peça que tinha na mão, e dois agentes nunca recebem a mesma. Peça parada há mais de 24 horas volta para a fila.
 - `library_verify` compara cada arquivo com a ficha e não muda nada. `library_repair` refaz o índice e as cópias oficiais que faltam, e nunca escreve por cima de cópia editada por alguém.

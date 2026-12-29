@@ -5,14 +5,22 @@ import { paintingView } from "../image/paintingView.js";
 const LARGEST_ASKED = 384 * 256;
 /** What to look at in this result, once for each doubt. The same doubt is not asked at every stroke near it. */
 export class Questions {
+    lessons;
     asked = new Set();
+    constructor(lessons = () => null) {
+        this.lessons = lessons;
+    }
     next(document, image, bounds, pass) {
         if (image.width * image.height > LARGEST_ASKED || bounds.width < 1 || bounds.height < 1)
             return null;
         const question = questionsFor(image, bounds, { pass }).find(({ text }) => !this.asked.has(`${document} ${text}`));
-        if (question)
+        if (question) {
             this.asked.add(`${document} ${question.text}`);
-        return question ?? null;
+            return question;
+        }
+        // What was measured in this result comes first.
+        const lesson = this.lessons(document, image, pass);
+        return lesson === null ? null : { text: lesson };
     }
 }
 /**

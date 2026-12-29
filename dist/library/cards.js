@@ -50,7 +50,7 @@ export const markersSchema = z.object({
     anchors: z.array(z.object({ name: z.string().min(1).max(128), positions: z.string().max(8000).regex(POSITIONS) }).strict()).max(64),
     events: z.array(z.object({ name: z.string().min(1).max(128), frameNumber: z.number().int().positive(), payload: z.string().max(1024).optional() }).strict()).max(256),
 }).strict();
-const seenInReview = { frame: z.number().int().positive(), aspect: z.string().max(40), seen: z.string().max(600) };
+const seenInReview = { frame: z.number().int().positive(), aspect: z.string().max(40), /** Which one, when the aspect is a lesson. */ lesson: nameSchema.optional(), seen: z.string().max(600) };
 /** A frozen version. It says what was submitted and never whether it was approved. */
 export const candidateCardSchema = z.object({
     format: z.literal(LIBRARY_FORMAT),
@@ -146,21 +146,29 @@ export const standardAnswerSchema = z.object({
     answeredAt: dateSchema,
     signature: z.string().max(1000).nullable(),
 }).strict();
+export const VERDICTS = ["approved", "refused", "better", "withdrawn"];
 export const FEEDBACK_ASPECTS = ["contact", "anatomy", "proportion", "silhouette", "light", "shade", "volume", "palette", "outline", "detail", "coherence", "motion", "process", "other"];
 /**
  * What a person said about art, or about the way of painting it, outside of the decision window. The agent wrote it down,
  * so it proves nothing: `target` keeps a method that pleased apart from art that did not, and art is only approved by a press.
  * A `style` is what they like in outside references, as a set: a direction to follow, and no approval of any picture in it.
+ * A `lesson` is what they said of a correction that a lesson shows.
  */
 export const feedbackCardSchema = z.object({
     format: z.literal(LIBRARY_FORMAT),
     kind: z.literal("feedback"),
     id: nameSchema,
-    target: z.enum(["method", "art", "style"]),
+    target: z.enum(["method", "art", "style", "lesson"]),
     /** Whether they want to go on with the way of painting. Art has no such field: it is only approved by a press. */
     keepMethod: z.boolean().optional(),
     /** Only for a style: the tags of the references that show it. */
     referenceTags: z.array(nameSchema).min(1).max(8).optional(),
+    /** Only for a lesson. The hash is of the correction that they saw, written by the server. */
+    lesson: z.object({ id: nameSchema, correction: z.number().int().min(1).max(999).optional(), hash: hashSchema.optional() }).strict().optional(),
+    /** `better` is praise that approves nothing. `withdrawn`: the criticism itself is no longer worth. */
+    verdict: z.enum(VERDICTS).optional(),
+    /** Where they said it, so that somebody else can read it there: the link or the number of a message. */
+    saidIn: z.string().min(1).max(300).optional(),
     subject: subjectSchema,
     item: z.object({ assetId: nameSchema, version: versionSchema.optional() }).strict().optional(),
     points: z.array(z.object({ aspect: z.enum(FEEDBACK_ASPECTS), text: z.string().min(1).max(300) }).strict()).min(1).max(12),
@@ -169,7 +177,22 @@ export const feedbackCardSchema = z.object({
     saidAt: dateSchema,
     reportedBy: z.literal("agent"),
     addedAt: dateSchema,
-}).strict().superRefine(({ target, keepMethod, referenceTags }, context) => {
+}).strict().superRefine(({ target, keepMethod, referenceTags, lesson, verdict, saidIn }, context) => {
+    const wrong = (field, message) => context.addIssue({ code: "custom", path: [field], message });
+    if (target !== "lesson" && (lesson || verdict))
+        wrong(lesson ? "lesson" : "verdict", "Only for target 'lesson'.");
+    if (target === "lesson") {
+        if (keepMethod !== undefined)
+            wrong("keepMethod", "Only for target 'method'.");
+        if (!lesson)
+            wrong("lesson", "Say which lesson it is about.");
+        else if (!verdict)
+            wrong("verdict", "Say what they decided about it.");
+        else if (verdict === "withdrawn" ? lesson.correction !== undefined : lesson.correction === undefined)
+            wrong("lesson", verdict === "withdrawn" ? "What is withdrawn is the lesson, not one correction." : "Say which correction they saw.");
+        if ((verdict === "approved" || verdict === "withdrawn") && !saidIn)
+            wrong("saidIn", `${verdict === "approved" ? "An approval" : "Taking a criticism back"} needs the place where they said it, so that it can be read there.`);
+    }
     if (target !== "style" && referenceTags)
         context.addIssue({ code: "custom", path: ["referenceTags"], message: "Only a style is about references. Use target 'style'." });
     if (target === "style" && keepMethod !== undefined)
@@ -177,4 +200,65 @@ export const feedbackCardSchema = z.object({
     if (target === "art" && keepMethod !== undefined)
         context.addIssue({ code: "custom", path: ["keepMethod"], message: "This is about art, and only the press of a person approves art, in the window that library_request_decision opens." });
 });
+const coordinate = z.number().int().min(0).max(65535);
+export const lessonRegionSchema = z.object({ x: coordinate, y: coordinate, width: coordinate.min(1), height: coordinate.min(1) }).strict();
+const lessonPictureSchema = z.object({
+    file: fileNameSchema, sha256: hashSchema, width: z.number().int().positive(), height: z.number().int().positive(),
+    /** Where the problem is, or was. */
+    region: lessonRegionSchema.optional(),
+}).strict();
+/**
+ * What an agent learned from art that a person criticized. Their words stay in the feedback cards of `from`. Everything
+ * else here was written by the agent: it is a question to ask of the next drawings, never a rule or a shape to repeat.
+ */
+export const lessonCardSchema = z.object({
+    format: z.literal(LIBRARY_FORMAT),
+    kind: z.literal("lesson"),
+    id: nameSchema,
+    from: z.array(nameSchema).min(1).max(4),
+    /** The part of the first one that is about this, copied from it. One message often points out several things. */
+    excerpt: z.string().min(1).max(600).optional(),
+    /** Of what the criticized art is. It ranks the search and hides nothing from other subjects. */
+    subject: subjectSchema,
+    aspects: z.array(z.enum(FEEDBACK_ASPECTS)).min(1).max(4),
+    /** What the problem is about, in words that other kinds of drawing share, such as joint or grip. */
+    traits: z.array(nameSchema).min(1).max(12),
+    /** It can happen in any drawing, whatever it is of. */
+    anyDrawing: z.boolean(),
+    diagnosis: z.string().min(1).max(600),
+    principle: z.string().min(1).max(300),
+    lookFor: z.string().min(1).max(300),
+    picture: lessonPictureSchema,
+    /** Color behind the pictures, for a problem that only shows over it. */
+    over: z.string().regex(/^#[0-9A-Fa-f]{6}$/).optional(),
+    replaces: nameSchema.optional(),
+    writtenBy: z.literal("agent"),
+    addedAt: dateSchema,
+}).strict();
+/** One try at solving it. It says what changed and never whether it was approved. */
+export const correctionCardSchema = z.object({
+    format: z.literal(LIBRARY_FORMAT),
+    kind: z.literal("correction"),
+    lesson: nameSchema,
+    lessonHash: hashSchema,
+    number: z.number().int().min(1).max(999),
+    change: z.string().min(1).max(600),
+    picture: lessonPictureSchema,
+    /** When and where the person saw it, if that was before it was filed. */
+    shown: z.object({ at: dateSchema, in: z.string().min(1).max(300) }).strict().optional(),
+    writtenBy: z.literal("agent"),
+    addedAt: dateSchema,
+}).strict();
+/** Written once, from a press of the person, like a decision. */
+export const correctionAnswerSchema = z.object({
+    format: z.literal(LIBRARY_FORMAT),
+    kind: z.literal("correction_answer"),
+    lesson: nameSchema,
+    number: z.number().int().min(1).max(999),
+    correctionHash: hashSchema,
+    answer: z.enum(["approved", "refused"]),
+    comment: z.string().max(2000).nullable(),
+    answeredAt: dateSchema,
+    signature: z.string().max(1000).nullable(),
+}).strict();
 //# sourceMappingURL=cards.js.map

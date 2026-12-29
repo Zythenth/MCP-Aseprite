@@ -55,7 +55,7 @@ describe("MCP server pixel-art instructions", () => {
 
       const instructions = client.getInstructions();
       // Without a library there is nothing to look for in it.
-      expect(instructions).toBe(PIXEL_ART_WORKFLOW_INSTRUCTIONS.split("\n").filter((line) => !line.includes("library_query")).join("\n"));
+      expect(instructions).toBe(PIXEL_ART_WORKFLOW_INSTRUCTIONS.split("\n").filter((line) => !line.includes("library_")).join("\n"));
       expect(instructions).toContain("Define a compact working palette before rendering details");
       expect(instructions).toContain("readable silhouette");
       expect(instructions).toContain("pillow shading");

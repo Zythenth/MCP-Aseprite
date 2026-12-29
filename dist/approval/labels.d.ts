@@ -2,19 +2,20 @@ import type { PixelArtRule } from "../image/pixelLint.js";
 import type { ALL_TEMPORAL_RULES } from "../image/temporalAnalysis.js";
 /** What the person reads about each rule of the analyses. */
 export declare const RULE_LABELS: Record<PixelArtRule | (typeof ALL_TEMPORAL_RULES)[number], string>;
-export declare const aspectForPeople: (aspect: string) => string;
+interface Asked {
+    aspect: string;
+    lesson?: string;
+}
+export declare const aspectForPeople: ({ aspect, lesson }: Asked) => string;
 type ReviewPoints<Point> = Record<"toFix" | "takenBack" | "doubtsSetAside", ReadonlyArray<Point>>;
 /** What the person reads about the review that the AI made of its own art, one line for each thing. */
 export declare function selfReviewForPeople({ frames, reviewed, toFix, takenBack, doubtsSetAside }: {
     frames: number;
     reviewed: number;
-} & ReviewPoints<{
-    aspect: string;
-}>): string[];
+} & ReviewPoints<Asked>): string[];
 /** The same, for the points that a person accepts by approving. What the agent waved away is short, and one line for each aspect. */
-export declare function reviewPointsForPeople({ toFix, takenBack, doubtsSetAside }: ReviewPoints<{
+export declare function reviewPointsForPeople({ toFix, takenBack, doubtsSetAside }: ReviewPoints<Asked & {
     frame: number;
-    aspect: string;
     seen: string;
 }>): Array<{
     from: "agent" | "program";

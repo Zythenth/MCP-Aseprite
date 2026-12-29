@@ -39,6 +39,8 @@ export const libraryConfigSchema = z.object({
         production: plainFolderSchema.default("production"),
         /** What people said about the art and the way of making it. It decides nothing. */
         feedback: plainFolderSchema.default("feedback"),
+        /** What was learned from art that a person refused, with pictures of before and after. */
+        lessons: plainFolderSchema.default("lessons"),
         /** Summary for people and other programs. It is rebuilt from the cards and nothing is decided from it. */
         index: z.string().regex(/^(?:[A-Za-z0-9][A-Za-z0-9_-]{0,79}\/)*[A-Za-z0-9][A-Za-z0-9_-]{0,79}\.json$/, "Use a relative path that ends in .json.").default("library-index.json"),
         items: folderSchema.default("items/{faction}/{type}/{entity}/{assetId}")
@@ -67,8 +69,13 @@ export const libraryConfigSchema = z.object({
         }
     }),
     rejectionReasons: z.array(nameSchema).min(1).max(40).default([...DEFAULT_REJECTION_REASONS]),
+    /**
+     * For who approves in a chat and never sees the window of the editor. With true, a correction whose approval an agent
+     * reports, with the words and where they were said, serves as a good example. It is still told apart from a press.
+     */
+    chatApprovals: z.boolean().default(false),
 }).strict().superRefine((config, context) => {
-    const fixed = [config.paths.references, config.paths.standards, config.paths.trials, config.paths.production, config.paths.feedback].map((folder) => folder.toLowerCase());
+    const fixed = [config.paths.references, config.paths.standards, config.paths.trials, config.paths.production, config.paths.feedback, config.paths.lessons].map((folder) => folder.toLowerCase());
     const itemsRoot = config.paths.items.toLowerCase().split("{")[0];
     const clash = fixed.find((folder, index) => fixed.some((other, position) => position !== index && `${other}/`.startsWith(`${folder}/`))
         || itemsRoot.startsWith(`${folder}/`));

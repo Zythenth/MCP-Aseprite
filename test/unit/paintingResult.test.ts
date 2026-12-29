@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { encodeRgbaToPngBase64, decodePngBase64Sync } from "../../src/image/png.js";
 import { LABEL_HEIGHT } from "../../src/image/pictureLabel.js";
+import { LessonsInUse } from "../../src/mcp/lessonsInUse.js";
 import { Questions, showPainted } from "../../src/mcp/paintingResult.js";
+import { ReviewState } from "../../src/mcp/reviewState.js";
 import { readLabel } from "../harness/readLabel.js";
 
 const canvas = (width: number, height: number) => ({ width, height, pngBase64: encodeRgbaToPngBase64(new Uint8Array(width * height * 4).fill(200), width, height).base64 });
@@ -70,5 +72,38 @@ describe("what to look at in a result", () => {
   it("is nothing far from the doubt, and does not hold up a large drawing", () => {
     expect(new Questions().next("one", boxes(48), { x: 40, y: 40, width: 3, height: 3 })).toBeNull();
     expect(new Questions().next("one", boxes(400), near)).toBeNull();
+  });
+});
+
+describe("what was learned from an earlier drawing", () => {
+  const filled = (share: number) => ({ width: 48, height: 48, data: new Uint8Array(48 * 48 * 4).fill(200, 0, Math.round(48 * 48 * share) * 4) });
+  const all = { x: 0, y: 0, width: 48, height: 4 };
+  const claw = { id: "claw-joint", aspects: ["anatomy"], quoted: "The claw does not convince me.", lookFor: "Where does it bend?" };
+  const edge = { id: "dark-edge", aspects: ["light"], quoted: "It is lost in the dark.", lookFor: "Does the outline read on dark?" };
+
+  it("is asked once for each sprite, when what was painted lets it be seen, and one at a time", () => {
+    const lessons = new LessonsInUse(new ReviewState()), questions = new Questions((document, image, pass) => lessons.next(document, image, pass));
+    const ask = (document: string, share: number, pass?: string): string | undefined => questions.next(document, filled(share), all, pass)?.text;
+    lessons.found([claw, edge]);
+    expect(ask("one", 0.02), "there is too little to judge").toBeUndefined();
+    expect(ask("one", 0.02, "line"), "the pass says what is being made").toMatch(/^The person pointed out in an earlier drawing: "The claw does not convince me\." Where does it bend\?/);
+    expect(ask("one", 0.5, "line")).toBeUndefined();
+    expect(ask("one", 0.5)).toContain("lost in the dark");
+    expect(ask("one", 0.5)).toBeUndefined();
+    expect(ask("two", 0.5), "another sprite is another drawing").toContain("claw");
+  });
+
+  it("stays with its sprite after a restart, and a new search adds to it", () => {
+    const before = new ReviewState(), lessons = new LessonsInUse(before);
+    lessons.source = { count: () => 2, compare: () => null };
+    expect(lessons.neverLookedUp()).toBe(2);
+    lessons.found([claw]);
+    expect(lessons.ofSprite()).toEqual([claw]);
+    expect([lessons.neverLookedUp(), before.isEmpty()]).toEqual([0, false]);
+    const after = new ReviewState();
+    after.restore(before.snapshot());
+    const again = new LessonsInUse(after);
+    again.found([edge]);
+    expect(again.ofSprite().map(({ id }) => id)).toEqual(["dark-edge", "claw-joint"]);
   });
 });

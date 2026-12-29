@@ -10,6 +10,7 @@ import {
   describeIssues, LIBRARY_FORMAT, LibraryError, loadLibraryConfig, nameSchema, SUBJECT_FIELDS, type LibraryConfig,
 } from "./libraryConfig.js";
 import { shrink } from "../image/scaling.js";
+import { ArtLessons, checkSaidOfLesson, CLOCK_SLACK_MS, readLessons, type LessonEntry } from "./lessons.js";
 import { ArtProduction } from "./production.js";
 import { compareWithStandards, type StandardEntry } from "./standards.js";
 import { cardText, LibraryStorage, sha256, syncClashes } from "./storage.js";
@@ -40,7 +41,7 @@ export interface ItemEntry {
 export interface FeedbackEntry { id: string; folder: string; card: FeedbackCard }
 export interface ReferenceEntry { id: string; folder: string; card: ReferenceCard }
 export interface LibraryProblem { code: string; path: string; detail: string }
-export interface LibraryContents { items: ItemEntry[]; references: ReferenceEntry[]; standards: StandardEntry[]; feedback: FeedbackEntry[]; problems: LibraryProblem[] }
+export interface LibraryContents { items: ItemEntry[]; references: ReferenceEntry[]; standards: StandardEntry[]; feedback: FeedbackEntry[]; lessons: LessonEntry[]; problems: LibraryProblem[] }
 
 export interface NewReference {
   id: string; title: string; author?: string; sourceUrl?: string; license?: string;
@@ -54,7 +55,7 @@ export interface NewVersion extends Artwork {
   artFile: { extension: string; bytes: Uint8Array };
   markers?: Markers; consulted?: CandidateCard["consulted"]; measured?: Record<string, unknown>; agentOpinion?: string | null; selfReview?: CandidateCard["selfReview"];
 }
-export type NewFeedback = Pick<FeedbackCard, "id" | "target" | "keepMethod" | "referenceTags" | "points" | "quote" | "saidAt"> & { subject?: Subject; item?: FeedbackCard["item"] };
+export type NewFeedback = Pick<FeedbackCard, "id" | "target" | "keepMethod" | "referenceTags" | "verdict" | "saidIn" | "points" | "quote" | "saidAt"> & { lesson?: Omit<NonNullable<FeedbackCard["lesson"]>, "hash">; subject?: Subject; item?: FeedbackCard["item"] };
 export type NewStandard = Pick<StandardCard, "id" | "rule" | "source" | "limit" | "replaces"> & { subject?: Subject };
 export interface PersonDecision {
   decision: DecisionCard["decision"]; reason?: DecisionCard["reason"]; comment?: string | null;
@@ -107,7 +108,8 @@ export class ArtLibrary {
       const twin = items.slice(0, index).find((other) => other.trial === item.trial && sameText(other.assetId, item.assetId));
       if (twin) problems.push({ code: "duplicate_item", path: item.folder, detail: `'${item.assetId}' also exists in ${twin.folder}.` });
     }
-    return { items, references, standards: this.readStandards(problems), feedback: this.readFeedback(problems), problems };
+    const standards = this.readStandards(problems), feedback = this.readFeedback(problems);
+    return { items, references, standards, feedback, lessons: readLessons(this, (schema, file) => this.card(schema as any, file) as any, feedback, problems), problems };
   }
 
   /** Compares the files of a version with its card, pixel by pixel. Returns null when everything matches. */
@@ -269,14 +271,16 @@ export class ArtLibrary {
 
   /**
    * Files what a person said about art or about the way of making it, as the agent heard it. It is a record to look at
-   * before the next drawing: no state changes, and art cannot be called approved here.
+   * before the next drawing: no state changes, and art cannot be called approved here. What they say of the correction
+   * of a lesson is kept as a report too, and is told apart from a press everywhere.
    */
   public async addFeedback(input: NewFeedback): Promise<FeedbackEntry> {
+    const contents = this.scan(), lessons = new ArtLessons(this);
+    const hash = input.target === "lesson" && input.lesson && input.verdict ? checkSaidOfLesson(contents.lessons, input, (entry) => lessons.inspect(entry)) : undefined;
     const card = this.parseCard(feedbackCardSchema, {
-      format: LIBRARY_FORMAT, kind: "feedback", ...input, subject: this.checkSubject(input.subject ?? {}), reportedBy: "agent", addedAt: this.now().toISOString(),
+      format: LIBRARY_FORMAT, kind: "feedback", ...input, ...(hash ? { lesson: { ...input.lesson, hash } } : {}), subject: this.checkSubject(input.subject ?? {}), reportedBy: "agent", addedAt: this.now().toISOString(),
     });
-    if (Date.parse(card.saidAt) > this.now().getTime() + 86_400_000) throw new LibraryError("BAD_CARD", "saidAt is in the future.");
-    const contents = this.scan();
+    if (Date.parse(card.saidAt) > this.now().getTime() + (card.target === "lesson" ? CLOCK_SLACK_MS : 86_400_000)) throw new LibraryError("BAD_CARD", "saidAt is in the future.");
     if (card.item) {
       const item = this.findItem(contents, card.item.assetId) ?? this.findItem(contents, card.item.assetId, true);
       if (!item || card.item.version !== undefined && !item.versions.some(({ version }) => version === card.item!.version)) throw new LibraryError("NOT_FOUND", `The library has no '${card.item.assetId}'${card.item.version === undefined ? "" : ` version ${card.item.version}`}. Leave 'item' out, or submit the art first.`);
@@ -341,6 +345,11 @@ export class ArtLibrary {
       const damage = this.inspectReference(reference);
       if (damage) problems.push({ code: "altered_reference", path: reference.folder, detail: damage });
     }
+    const pictures = new ArtLessons(this);
+    for (const entry of contents.lessons.flatMap((lesson) => [lesson, ...lesson.corrections])) {
+      const damage = pictures.inspect(entry);
+      if (damage) problems.push({ code: "altered_lesson", path: entry.folder, detail: damage });
+    }
     for (const item of contents.items) {
       for (const entry of item.versions) {
         const damage = entry.state === "conflict" || entry.state === "altered" ? null : this.inspectVersion(entry);
@@ -372,7 +381,7 @@ export class ArtLibrary {
   }
 
   /** Summary that depends only on the cards: the same library always gives the same text. */
-  public indexText({ items, references, standards, feedback }: LibraryContents): string {
+  public indexText({ items, references, standards, feedback, lessons }: LibraryContents): string {
     return cardText({
       format: LIBRARY_FORMAT, kind: "index", project: this.config.project,
       items: items.map((item) => ({
@@ -381,6 +390,7 @@ export class ArtLibrary {
       })),
       standards: standards.map(({ id, state, card }) => ({ id, state, subject: card.subject, rule: card.rule, limit: card.limit })),
       ...(feedback.length ? { feedback: feedback.map(({ id, card }) => ({ id, target: card.target, keepMethod: card.keepMethod, subject: card.subject, item: card.item, aspects: [...new Set(card.points.map(({ aspect }) => aspect))] })) } : {}),
+      ...(lessons.length ? { lessons: lessons.map(({ id, state, card, corrections }) => ({ id, state, subject: card.subject, aspects: card.aspects, traits: card.traits, anyDrawing: card.anyDrawing, corrections: corrections.map(({ number, state: its }) => ({ number, state: its })) })) } : {}),
       references: references.map(({ id, folder, card }) => ({ id, folder, title: card.title, licenseConfirmed: card.licenseConfirmed, allowedUse: card.allowedUse })),
     });
   }
@@ -404,7 +414,7 @@ export class ArtLibrary {
     return { code: error instanceof LibraryError ? error.code.toLowerCase() : "unreadable", path: where, detail: error instanceof Error ? error.message : String(error) };
   }
 
-  private parseCard<T>(schema: { safeParse(value: unknown): { success: true; data: T } | { success: false; error: any } }, value: unknown): T {
+  public parseCard<T>(schema: { safeParse(value: unknown): { success: true; data: T } | { success: false; error: any } }, value: unknown): T {
     const parsed = schema.safeParse(value);
     if (!parsed.success) throw new LibraryError("BAD_CARD", describeIssues(parsed.error));
     return parsed.data;
@@ -434,7 +444,7 @@ export class ArtLibrary {
   /** Every folder that holds versions, and whether it is a trial one. */
   private itemFolders(problems: LibraryProblem[]): Map<string, boolean> {
     const found = new Map<string, boolean>();
-    const { references, standards, trials, production, feedback } = this.config.paths;
+    const { references, standards, trials, production, feedback, lessons } = this.config.paths;
     const visit = (folder: string, trial: boolean, depth: number): void => {
       let names: string[];
       try { names = this.storage.folders(folder); } catch (error) { problems.push(this.problem(error, folder)); return; }
@@ -442,7 +452,7 @@ export class ArtLibrary {
       if (depth >= MAX_DEPTH) return;
       for (const name of names) {
         const child = folder ? `${folder}/${name}` : name;
-        if (!trial && [references, standards, trials, production, feedback].includes(child)) continue;
+        if (!trial && [references, standards, trials, production, feedback, lessons].includes(child)) continue;
         visit(child, trial, depth + 1);
       }
     };
@@ -542,7 +552,7 @@ export class ArtLibrary {
     return assetId;
   }
 
-  private checkSubject(subject: Subject): Subject {
+  public checkSubject(subject: Subject): Subject {
     const checked: Subject = {};
     for (const field of SUBJECT_FIELDS) {
       const value = subject[field];
@@ -569,14 +579,14 @@ export class ArtLibrary {
   }
 
   private itemFolder(assetId: string, subject: Subject, trial: boolean): string {
-    const { items, trials, references, standards, production, feedback } = this.config.paths;
+    const { items, trials, references, standards, production, feedback, lessons } = this.config.paths;
     if (trial) return `${trials}/${assetId}`;
     const values: Record<string, string | undefined> = { project: this.config.project, ...subject, assetId };
     const missing = [...items.matchAll(/\{([^{}]*)\}/g)].map((match) => match[1]).filter((field) => !values[field]);
     if (missing.length) throw new LibraryError("SUBJECT_INCOMPLETE", `The folder of an item needs: ${[...new Set(missing)].join(", ")}.`);
     const folder = items.replace(/\{([^{}]*)\}/g, (_, field: string) => values[field]!);
     if (folder.split("/").some((part) => !nameSchema.safeParse(part).success)) throw new LibraryError("BAD_NAME", `'${folder}' has a folder name that is too long or not valid.`);
-    if ([references, standards, trials, production, feedback].some((fixed) => `${folder}/`.toLowerCase().startsWith(`${fixed}/`.toLowerCase()))) throw new LibraryError("BAD_NAME", `'${folder}' is inside a folder that the library uses for something else.`);
+    if ([references, standards, trials, production, feedback, lessons].some((fixed) => `${folder}/`.toLowerCase().startsWith(`${fixed}/`.toLowerCase()))) throw new LibraryError("BAD_NAME", `'${folder}' is inside a folder that the library uses for something else.`);
     if (folder.split("/").includes("versions")) throw new LibraryError("BAD_NAME", "'versions' cannot be the name of a folder of an item.");
     return folder;
   }
@@ -617,7 +627,7 @@ export class ArtLibrary {
   private readIndex(): string | null { return this.storage.isFile(this.config.paths.index) ? this.storage.read(this.config.paths.index).toString("utf8") : null; }
 
   /** The index is only a summary, so failing to write it does not undo what was registered. verify points it out. */
-  private async refreshIndex(): Promise<void> {
+  public async refreshIndex(): Promise<void> {
     try { await this.storage.replaceFiles([{ path: this.config.paths.index, bytes: this.indexText(this.scan()) }]); } catch { /* Rebuilt on the next write or by verify. */ }
   }
 }

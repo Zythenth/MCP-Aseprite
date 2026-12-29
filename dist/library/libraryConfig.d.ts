@@ -14,6 +14,7 @@ export declare const libraryConfigSchema: z.ZodObject<{
         trials: z.ZodDefault<z.ZodString>;
         production: z.ZodDefault<z.ZodString>;
         feedback: z.ZodDefault<z.ZodString>;
+        lessons: z.ZodDefault<z.ZodString>;
         index: z.ZodDefault<z.ZodString>;
         items: z.ZodDefault<z.ZodString>;
     }, z.core.$strict>>;
@@ -27,6 +28,7 @@ export declare const libraryConfigSchema: z.ZodObject<{
     ancestors: z.ZodDefault<z.ZodRecord<z.ZodString, z.ZodString>>;
     assetIdPattern: z.ZodOptional<z.ZodString>;
     rejectionReasons: z.ZodDefault<z.ZodArray<z.ZodString>>;
+    chatApprovals: z.ZodDefault<z.ZodBoolean>;
 }, z.core.$strict>;
 export type LibraryConfig = z.infer<typeof libraryConfigSchema>;
 export declare class LibraryError extends Error {

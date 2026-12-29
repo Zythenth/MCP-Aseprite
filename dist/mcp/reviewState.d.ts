@@ -21,12 +21,23 @@ export interface LintWaiver {
     x?: number;
     y?: number;
 }
+/** A problem that a person pointed out in earlier art, as a question for this sprite. */
+export interface LessonNote {
+    id: string;
+    aspects: string[];
+    quoted: string;
+    lookFor: string;
+}
 export declare class ReviewState {
     private checkpoints;
     private waivers;
     readonly art: ArtReviews;
+    /** Null while nobody looked in the library for this sprite. */
+    private lessons;
     isEmpty(): boolean;
     snapshot(): unknown;
+    useLessons(lessons: LessonNote[]): void;
+    lessonsInUse(): readonly LessonNote[] | null;
     restore(data: any): void;
     /** The sprite was closed and opened again. */
     documentReopened(): void;

@@ -6,6 +6,7 @@ import { LIVE_PAINTING_STAGES } from "./livePaintingState.js";
 import type { Toolset } from "../config.js";
 import type { DocumentSession } from "./documentSession.js";
 import type { DocumentWork } from "./documentWork.js";
+import type { LessonsInUse } from "./lessonsInUse.js";
 import { Questions, showPainted, type PaintedPart } from "./paintingResult.js";
 import { toolParameters } from "./parameters.js";
 import { isAboutNoSprite, isReadOnlyTool, toolClass, toolHints, toolNeedsDocument } from "./toolClasses.js";
@@ -91,8 +92,8 @@ function permitParameters(name: string): z.ZodRawShape {
  * schema, the former parameter names, the read-only filter, the live painting guard and the
  * sprite it is for.
  */
-export function createPolicyToolRegistrar(server: McpServer, { readOnly, offers = () => true }: { readOnly: boolean; offers?: (name: string) => boolean }, work: DocumentWork, documents: DocumentSession): McpServer {
-  const questions = new Questions();
+export function createPolicyToolRegistrar(server: McpServer, { readOnly, offers = () => true }: { readOnly: boolean; offers?: (name: string) => boolean }, work: DocumentWork, documents: DocumentSession, lessons?: LessonsInUse): McpServer {
+  const questions = new Questions((document, image, pass) => lessons?.next(document, image, pass) ?? null);
   const register = (name: string, ...rest: any[]): unknown => {
     const changesWork = !isReadOnlyTool(name);
     if ((readOnly && changesWork) || !offers(name)) return undefined;

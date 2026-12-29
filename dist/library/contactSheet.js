@@ -23,7 +23,7 @@ function trimmed(image) {
         data.set(image.data.subarray(((top + y) * image.width + left) * 4, ((top + y) * image.width + left + width) * 4), y * width * 4);
     return { width, height, data };
 }
-/** Puts an image in the middle of a box, in whole multiples when it grows. */
+/** Puts an image in the middle of a box, in whole multiples when it grows. Gives back where it went. */
 function place(target, source, left, top, side) {
     const image = shrink(source, side);
     const scale = Math.max(1, Math.floor(side / Math.max(image.width, image.height)));
@@ -35,11 +35,12 @@ function place(target, source, left, top, side) {
             for (let channel = 0; channel < 3; channel++)
                 target.data[to + channel] = Math.round(image.data[from + channel] * alpha + target.data[to + channel] * (1 - alpha));
         }
+    return { x: x0, y: y0, width: image.width * scale, height: image.height * scale };
 }
-function backdrop(width, height) {
+function backdrop(width, height, color = BACKDROP) {
     const data = new Uint8Array(width * height * 4);
     for (let offset = 0; offset < data.length; offset += 4)
-        data.set(BACKDROP, offset);
+        data.set(color, offset);
     return { width, height, data };
 }
 /** Up to twelve small images in a grid, each under the number that the list gives it. */
@@ -65,5 +66,50 @@ export function composeDetail(frames, side = 256) {
     const sheet = backdrop(columns * cell, rows * cell);
     frames.slice(0, count).forEach((frame, index) => place(sheet, frame, index % columns * cell + 1, Math.floor(index / columns) * cell + 1, cell - 2));
     return sheet;
+}
+const PANEL = 176;
+const GAP = 4;
+const AROUND = 3;
+/** Between panels, and around what is wrong. No art is likely to have it. */
+const MARK = [255, 0, 200, 255];
+/** The part with the problem, and enough around it to see where it is. */
+function part({ image, region }) {
+    if (!region)
+        return image;
+    const left = Math.max(0, region.x - AROUND), top = Math.max(0, region.y - AROUND);
+    const width = Math.min(image.width, region.x + region.width + AROUND) - left, height = Math.min(image.height, region.y + region.height + AROUND) - top;
+    const data = new Uint8Array(width * height * 4);
+    for (let y = 0; y < height; y++)
+        data.set(image.data.subarray(((top + y) * image.width + left) * 4, ((top + y) * image.width + left + width) * 4), y * width * 4);
+    return { width, height, data };
+}
+/**
+ * What a person criticized and, when there is one, a correction, side by side over the same color. With a region, the
+ * first panel is the whole drawing with that place framed, and the others show it from close.
+ */
+export function composeComparison(before, after, over = BACKDROP) {
+    const parts = [
+        ...(before.region ? [{ image: before.image, says: "the whole drawing that was criticized, with the problem framed" }] : []),
+        { image: part(before), says: before.region ? "the problem from close" : "the drawing that was criticized" },
+        ...(after ? [{ image: part(after), says: "the correction" }] : []),
+    ];
+    const sheet = backdrop(parts.length * PANEL + (parts.length - 1) * GAP, PANEL, over);
+    parts.forEach(({ image }, index) => {
+        const left = index * (PANEL + GAP), at = place(sheet, image, left + 4, 4, PANEL - 8);
+        if (index > 0)
+            for (let y = 0; y < PANEL; y++)
+                for (let x = left - GAP + 1; x < left - 1; x++)
+                    sheet.data.set(MARK, (y * sheet.width + x) * 4);
+        if (index > 0 || !before.region)
+            return;
+        const { region } = before, scale = at.width / image.width, from = (start, value) => Math.floor(start + value * scale);
+        const box = [from(at.x, region.x) - 1, from(at.y, region.y) - 1, from(at.x, region.x + region.width), from(at.y, region.y + region.height)];
+        for (let y = box[1]; y <= box[3]; y++)
+            for (let x = box[0]; x <= box[2]; x++) {
+                if ((x === box[0] || x === box[2] || y === box[1] || y === box[3]) && x >= left && x < left + PANEL && y >= 0 && y < PANEL)
+                    sheet.data.set(MARK, (y * sheet.width + x) * 4);
+            }
+    });
+    return { image: sheet, panels: parts.map(({ says }) => says) };
 }
 //# sourceMappingURL=contactSheet.js.map

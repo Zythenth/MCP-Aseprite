@@ -1,3 +1,5 @@
+const about = ({ aspect, lesson }) => lesson === undefined ? { aspect } : { aspect, lesson };
+const keyOf = ({ aspect, lesson }) => lesson === undefined ? aspect : `${aspect} ${lesson}`;
 const MAX_REVIEWS = 200;
 const SHORTEST_ANSWER = 25;
 /** What the agent saw in its own art, aspect by aspect. It is an opinion: nothing here approves anything. */
@@ -31,8 +33,8 @@ export class ArtReviews {
             throw new Error("Two points have the same text. Look at each picture and say what it shows.");
         const before = this.of(review.imageHash);
         if (before) {
-            const said = before.answers.map(({ point, seen, verdict }) => ({ aspect: pointOf(before, point).aspect, seen, verdict, doubt: pointOf(before, point).doubt }));
-            const kept = (some) => some.map(({ aspect, seen, verdict }) => ({ aspect, seen, verdict }));
+            const said = before.answers.map(({ point, seen, verdict }) => ({ ...about(pointOf(before, point)), seen, verdict, doubt: pointOf(before, point).doubt }));
+            const kept = (some) => some.map(({ seen, verdict, ...one }) => ({ ...about(one), seen, verdict }));
             review.saidToFix = withoutEqual([...before.saidToFix, ...kept(said.filter(({ verdict }) => verdict === "fix"))]);
             review.doubted = withoutEqual([...before.doubted, ...kept(said.filter(({ doubt }) => doubt))]);
         }
@@ -44,7 +46,7 @@ export class ArtReviews {
     of(imageHash) { return this.reviews.find((review) => review.imageHash === imageHash && review.answers.length > 0); }
 }
 const pointOf = (review, point) => review.points.find(({ id }) => id === point);
-const withoutEqual = (said) => said.filter(({ aspect, seen }, index) => said.findIndex((other) => other.aspect === aspect && other.seen === seen) === index);
+const withoutEqual = (said) => said.filter((one, index) => said.findIndex((other) => keyOf(other) === keyOf(one) && other.seen === one.seen) === index);
 /** What the reviews say of the frames of a sprite, for whoever decides. */
 export function summarizeReviews(reviews, hashes) {
     const summary = { frames: hashes.length, reviewed: 0, toFix: [], takenBack: [], doubtsSetAside: [], doubts: 0 };
@@ -55,15 +57,15 @@ export function summarizeReviews(reviews, hashes) {
         summary.reviewed++;
         const open = new Set(), doubted = new Set();
         for (const { point, verdict, seen } of review.answers) {
-            const { aspect, doubt } = pointOf(review, point);
-            if (doubt)
-                doubted.add(aspect);
+            const asked = pointOf(review, point);
+            if (asked.doubt)
+                doubted.add(asked.aspect);
             if (verdict === "fix") {
-                summary.toFix.push({ frame, aspect, seen });
-                open.add(aspect);
+                summary.toFix.push({ frame, ...about(asked), seen });
+                open.add(keyOf(asked));
             }
-            else if (doubt)
-                summary.doubtsSetAside.push({ frame, aspect, seen, verdict });
+            else if (asked.doubt)
+                summary.doubtsSetAside.push({ frame, ...about(asked), seen, verdict });
         }
         // Doubted before and not measured this time: it is as open as it was, unless it is to be fixed.
         for (const { aspect, seen, verdict } of review.doubted) {
@@ -71,7 +73,7 @@ export function summarizeReviews(reviews, hashes) {
                 summary.doubtsSetAside.push({ frame, aspect, seen, verdict: verdict === "intended" ? "intended" : "right" });
         }
         summary.doubts += new Set([...doubted, ...review.doubted.map(({ aspect }) => aspect)]).size;
-        summary.takenBack.push(...review.saidToFix.filter(({ aspect }) => !open.has(aspect)).map(({ aspect, seen }) => ({ frame, aspect, seen })));
+        summary.takenBack.push(...review.saidToFix.filter((one) => !open.has(keyOf(one))).map((one) => ({ frame, ...about(one), seen: one.seen })));
     });
     return summary;
 }

@@ -1,6 +1,12 @@
 import type { ReviewAspect } from "../image/artReview.js";
 import type { ReviewPoint } from "../image/artReviewSheet.js";
 
+/** What is measured or asked in every drawing, and what was learned from earlier ones. */
+export type AskedAspect = ReviewAspect | "lesson";
+/** Two lessons are two things to answer for, so each one goes by its name. */
+interface Asked { aspect: AskedAspect; lesson?: string }
+const about = ({ aspect, lesson }: Asked): Asked => lesson === undefined ? { aspect } : { aspect, lesson };
+const keyOf = ({ aspect, lesson }: Asked): string => lesson === undefined ? aspect : `${aspect} ${lesson}`;
 export type ReviewVerdict = "right" | "fix" | "intended";
 export interface ReviewAnswer { point: string; verdict: ReviewVerdict; seen: string; at?: number[] }
 export interface StoredReview {
@@ -8,14 +14,14 @@ export interface StoredReview {
   frameNumber: number;
   /** Pixels that were looked at. Another drawing needs another review. */
   imageHash: string;
-  points: Array<Pick<ReviewPoint, "id" | "aspect" | "region" | "doubt">>;
+  points: Array<Pick<ReviewPoint, "id" | "region" | "doubt"> & Asked>;
   answers: ReviewAnswer[];
   /** What an earlier review of these same pixels said to fix. It stands: looking again does not correct a drawing. */
   saidToFix: EarlierAnswer[];
   /** What was measured in these same pixels in an earlier review. A light is only measured when it is named, and leaving it out does not settle it. */
   doubted: EarlierAnswer[];
 }
-interface EarlierAnswer { aspect: ReviewAspect; seen: string; verdict: ReviewVerdict }
+interface EarlierAnswer extends Asked { seen: string; verdict: ReviewVerdict }
 
 const MAX_REVIEWS = 200;
 const SHORTEST_ANSWER = 25;
@@ -51,8 +57,8 @@ export class ArtReviews {
     if (answers.some((one, index) => answers.some((other, position) => position > index && one.seen.trim() === other.seen.trim()))) throw new Error("Two points have the same text. Look at each picture and say what it shows.");
     const before = this.of(review.imageHash);
     if (before) {
-      const said = before.answers.map(({ point, seen, verdict }) => ({ aspect: pointOf(before, point).aspect, seen, verdict, doubt: pointOf(before, point).doubt }));
-      const kept = (some: typeof said): EarlierAnswer[] => some.map(({ aspect, seen, verdict }) => ({ aspect, seen, verdict }));
+      const said = before.answers.map(({ point, seen, verdict }) => ({ ...about(pointOf(before, point)), seen, verdict, doubt: pointOf(before, point).doubt }));
+      const kept = (some: typeof said): EarlierAnswer[] => some.map(({ seen, verdict, ...one }) => ({ ...about(one), seen, verdict }));
       review.saidToFix = withoutEqual([...before.saidToFix, ...kept(said.filter(({ verdict }) => verdict === "fix"))]);
       review.doubted = withoutEqual([...before.doubted, ...kept(said.filter(({ doubt }) => doubt))]);
     }
@@ -66,9 +72,9 @@ export class ArtReviews {
 }
 
 const pointOf = (review: StoredReview, point: string): StoredReview["points"][number] => review.points.find(({ id }) => id === point)!;
-const withoutEqual = (said: EarlierAnswer[]): EarlierAnswer[] => said.filter(({ aspect, seen }, index) => said.findIndex((other) => other.aspect === aspect && other.seen === seen) === index);
+const withoutEqual = (said: EarlierAnswer[]): EarlierAnswer[] => said.filter((one, index) => said.findIndex((other) => keyOf(other) === keyOf(one) && other.seen === one.seen) === index);
 
-interface Said { frame: number; aspect: ReviewAspect; seen: string }
+interface Said extends Asked { frame: number; seen: string }
 export interface ReviewSummary {
   frames: number;
   reviewed: number;
@@ -88,19 +94,19 @@ export function summarizeReviews(reviews: ArtReviews, hashes: readonly string[])
     const review = reviews.of(hash), frame = index + 1;
     if (!review) return;
     summary.reviewed++;
-    const open = new Set<ReviewAspect>(), doubted = new Set<ReviewAspect>();
+    const open = new Set<string>(), doubted = new Set<AskedAspect>();
     for (const { point, verdict, seen } of review.answers) {
-      const { aspect, doubt } = pointOf(review, point);
-      if (doubt) doubted.add(aspect);
-      if (verdict === "fix") { summary.toFix.push({ frame, aspect, seen }); open.add(aspect); }
-      else if (doubt) summary.doubtsSetAside.push({ frame, aspect, seen, verdict });
+      const asked = pointOf(review, point);
+      if (asked.doubt) doubted.add(asked.aspect);
+      if (verdict === "fix") { summary.toFix.push({ frame, ...about(asked), seen }); open.add(keyOf(asked)); }
+      else if (asked.doubt) summary.doubtsSetAside.push({ frame, ...about(asked), seen, verdict });
     }
     // Doubted before and not measured this time: it is as open as it was, unless it is to be fixed.
     for (const { aspect, seen, verdict } of review.doubted) {
       if (!open.has(aspect) && !doubted.has(aspect)) summary.doubtsSetAside.push({ frame, aspect, seen, verdict: verdict === "intended" ? "intended" : "right" });
     }
     summary.doubts += new Set([...doubted, ...review.doubted.map(({ aspect }) => aspect)]).size;
-    summary.takenBack.push(...review.saidToFix.filter(({ aspect }) => !open.has(aspect)).map(({ aspect, seen }) => ({ frame, aspect, seen })));
+    summary.takenBack.push(...review.saidToFix.filter((one) => !open.has(keyOf(one))).map((one) => ({ frame, ...about(one), seen: one.seen })));
   });
   return summary;
 }

@@ -2,6 +2,7 @@ import { type ImageBuffer } from "../image/png.js";
 import { type Artwork } from "./artHash.js";
 import { type CandidateCard, type FeedbackCard, type Markers, type DecisionCard, type ReferenceCard, type StandardAnswer, type StandardCard, type Subject } from "./cards.js";
 import { type LibraryConfig } from "./libraryConfig.js";
+import { type LessonEntry } from "./lessons.js";
 import { type StandardEntry } from "./standards.js";
 import { LibraryStorage } from "./storage.js";
 /** Always worked out from the files. No card has a field that says "approved" for someone to edit. */
@@ -46,6 +47,7 @@ export interface LibraryContents {
     references: ReferenceEntry[];
     standards: StandardEntry[];
     feedback: FeedbackEntry[];
+    lessons: LessonEntry[];
     problems: LibraryProblem[];
 }
 export interface NewReference {
@@ -79,7 +81,8 @@ export interface NewVersion extends Artwork {
     agentOpinion?: string | null;
     selfReview?: CandidateCard["selfReview"];
 }
-export type NewFeedback = Pick<FeedbackCard, "id" | "target" | "keepMethod" | "referenceTags" | "points" | "quote" | "saidAt"> & {
+export type NewFeedback = Pick<FeedbackCard, "id" | "target" | "keepMethod" | "referenceTags" | "verdict" | "saidIn" | "points" | "quote" | "saidAt"> & {
+    lesson?: Omit<NonNullable<FeedbackCard["lesson"]>, "hash">;
     subject?: Subject;
     item?: FeedbackCard["item"];
 };
@@ -134,7 +137,8 @@ export declare class ArtLibrary {
     proposeStandard(input: NewStandard): Promise<StandardEntry>;
     /**
      * Files what a person said about art or about the way of making it, as the agent heard it. It is a record to look at
-     * before the next drawing: no state changes, and art cannot be called approved here.
+     * before the next drawing: no state changes, and art cannot be called approved here. What they say of the correction
+     * of a lesson is kept as a report too, and is told apart from a press everywhere.
      */
     addFeedback(input: NewFeedback): Promise<FeedbackEntry>;
     /** Writes what a person answered to a proposed rule. As with decisions, no tool leads here. */
@@ -162,11 +166,19 @@ export declare class ArtLibrary {
         repaired: string[];
     }>;
     /** Summary that depends only on the cards: the same library always gives the same text. */
-    indexText({ items, references, standards, feedback }: LibraryContents): string;
+    indexText({ items, references, standards, feedback, lessons }: LibraryContents): string;
     findItem({ items }: LibraryContents, assetId: string, trial?: boolean): ItemEntry | null;
     private requireItem;
     private problem;
-    private parseCard;
+    parseCard<T>(schema: {
+        safeParse(value: unknown): {
+            success: true;
+            data: T;
+        } | {
+            success: false;
+            error: any;
+        };
+    }, value: unknown): T;
     /** Reads a card, or takes the last reading when the file is still the same one. */
     private card;
     /** Every folder that holds versions, and whether it is a trial one. */
@@ -179,7 +191,7 @@ export declare class ArtLibrary {
     /** What a piece needs for being submitted later, without writing anything. Gives back its subject. */
     checkNewItem(assetId: string, subject: Subject): Subject;
     private checkAssetId;
-    private checkSubject;
+    checkSubject(subject: Subject): Subject;
     private checkConsulted;
     private itemFolder;
     private describeSameArt;
@@ -189,6 +201,6 @@ export declare class ArtLibrary {
     private belongsToAnOlderVersion;
     private readIndex;
     /** The index is only a summary, so failing to write it does not undo what was registered. verify points it out. */
-    private refreshIndex;
+    refreshIndex(): Promise<void>;
 }
 //# sourceMappingURL=library.d.ts.map

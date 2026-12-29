@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 export const OWNED_BY_LIBRARY = "it belongs to the art library, where a version never changes. Save it somewhere else, and send it to the library with library_submit.";
-const DEFAULT_FOLDERS = { references: "references", standards: "standards", trials: "trials", production: "production", feedback: "feedback", index: "library-index.json" };
+const DEFAULT_FOLDERS = { references: "references", standards: "standards", trials: "trials", production: "production", feedback: "feedback", lessons: "lessons", index: "library-index.json" };
 const VERSION_FOLDER = /^v\d{3,4}$/i;
 const isFile = (target) => fs.statSync(target, { throwIfNoEntry: false })?.isFile() ?? false;
 /** Whether a folder holds the versions of an item. Other programs also call a folder "versions". */
@@ -28,7 +28,7 @@ function fixedPlaces(folder) {
     return ["library.json", ...Object.entries(DEFAULT_FOLDERS).map(([name, usual]) => typeof config.paths?.[name] === "string" ? config.paths[name] : usual)];
 }
 /**
- * Whether a file is one that the art library keeps: a frozen version, an official copy, a reference, a rule, what people said, the list of what is to be made or its index.
+ * Whether a file is one that the art library keeps: a frozen version, an official copy, a reference, a rule, what people said, what was learned from it, the list of what is to be made or its index.
  * The library is recognized by its own files, so this holds for every program that asks, whatever its settings.
  * Other folders beside it, such as the ones with work in progress, stay free. Expects a path without links.
  */

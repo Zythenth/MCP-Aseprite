@@ -7,6 +7,7 @@ import { resolveAnimationPlayback } from "../mcp/animationSelection.js";
 import { buildFrameSheet } from "./artHash.js";
 import type { CandidateCard, Limit, Markers, Measure, Subject } from "./cards.js";
 import type { ProjectCopy, ProjectDelivery } from "./delivery.js";
+import { ArtLessons, isGoodExample, type CorrectionEntry, type LessonEntry } from "./lessons.js";
 import type { ArtLibrary, ItemEntry, Publication, VersionEntry } from "./library.js";
 import { LibraryError, SUBJECT_FIELDS } from "./libraryConfig.js";
 import type { StandardEntry } from "./standards.js";
@@ -28,18 +29,18 @@ const measuredWarning = (warning: string): string => {
   return where === undefined ? warning : warningForPeople(rule, where);
 };
 
-export type Waiting = { kind: "version"; item: ItemEntry; entry: VersionEntry } | { kind: "standard"; entry: StandardEntry };
+export type Waiting = { kind: "version"; item: ItemEntry; entry: VersionEntry } | { kind: "standard"; entry: StandardEntry } | { kind: "correction"; lesson: LessonEntry; entry: CorrectionEntry };
 export interface Decided { what: Waiting; answer: PersonAnswer; publication?: Publication; projectCopy?: ProjectCopy }
 
-export interface DecisionFilter extends Subject { assetId?: string; version?: number; standardId?: string; trial?: boolean }
+export interface DecisionFilter extends Subject { assetId?: string; version?: number; standardId?: string; lessonId?: string; trial?: boolean }
 
-const nameOf = (what: Waiting): string => what.kind === "version" ? `${what.item.assetId} v${what.entry.version}` : what.entry.id;
+const nameOf = (what: Waiting): string => what.kind === "version" ? `${what.item.assetId} v${what.entry.version}` : what.kind === "correction" ? `${what.lesson.id}, correction ${what.entry.number}` : what.entry.id;
 
 /** What waits for a person, one entity after the other. Of each item, only the newest version that nobody has passed over. */
-export function listWaiting(library: ArtLibrary, { assetId, version, standardId, trial = false, ...subject }: DecisionFilter = {}): Waiting[] {
-  const { items, standards } = library.scan();
+export function listWaiting(library: ArtLibrary, { assetId, version, standardId, lessonId, trial = false, ...subject }: DecisionFilter = {}): Waiting[] {
+  const { items, standards, lessons } = library.scan();
   const about = (card: { subject: Subject }): boolean => SUBJECT_FIELDS.every((field) => subject[field] === undefined || subject[field] === card.subject[field]);
-  const versions = standardId !== undefined ? [] : items.flatMap((item): Waiting[] => {
+  const versions = standardId !== undefined || lessonId !== undefined ? [] : items.flatMap((item): Waiting[] => {
     if (item.trial !== trial || (assetId !== undefined && item.assetId !== assetId)) return [];
     const candidates = item.versions.filter((entry) => entry.state === "candidate" && entry.card && about(entry.card));
     const entry = version !== undefined ? candidates.find((candidate) => candidate.version === version)
@@ -48,8 +49,13 @@ export function listWaiting(library: ArtLibrary, { assetId, version, standardId,
   });
   const key = (what: Waiting): string => what.kind === "version" ? [what.entry.card!.subject.faction, what.entry.card!.subject.type, what.entry.card!.subject.entity, what.item.assetId].map((part) => part ?? "").join("\n") : "";
   versions.sort((left, right) => key(left).localeCompare(key(right), "en"));
-  const rules = assetId !== undefined || trial ? [] : standards.filter((entry) => entry.state === "proposed" && about(entry.card) && (standardId === undefined || entry.id === standardId));
-  return [...rules.map((entry): Waiting => ({ kind: "standard", entry })), ...versions];
+  const rules = assetId !== undefined || lessonId !== undefined || trial ? [] : standards.filter((entry) => entry.state === "proposed" && about(entry.card) && (standardId === undefined || entry.id === standardId));
+  // Of each lesson, the last try, unless a person already answered it. One that was approved in a chat can still be pressed when it is asked for by name.
+  const corrections = assetId !== undefined || standardId !== undefined || trial ? [] : lessons.filter(({ id, state, card }) => state === "open" && about(card) && (lessonId === undefined || id === lessonId)).flatMap((lesson): Waiting[] => {
+    const entry = lesson.corrections.at(-1);
+    return entry && !entry.answer && entry.state !== "altered" && entry.state !== "refused" && (lessonId !== undefined || !isGoodExample(entry.state)) ? [{ kind: "correction", lesson, entry }] : [];
+  });
+  return [...rules.map((entry): Waiting => ({ kind: "standard", entry })), ...versions, ...corrections];
 }
 
 /**
@@ -63,7 +69,7 @@ export async function decideWaiting(library: ArtLibrary, window: ApprovalWindow,
     if (decided.length > 0 && Date.now() >= deadline) return { decided, skipped, stopped: null, at: what };
     let publication: Publication | undefined;
     try {
-      const review = what.kind === "version" ? reviewVersion(library, what.item, what.entry) : reviewStandard(what.entry);
+      const review = what.kind === "version" ? reviewVersion(library, what.item, what.entry) : what.kind === "correction" ? reviewCorrection(library, what.lesson, what.entry) : reviewStandard(what.entry);
       const result = await window.ask(review, async (answer) => { publication = await record(library, what, answer); }, deadline);
       if (result.state !== "decided") return { decided, skipped, stopped: result.state, at: what };
       const projectCopy = delivery && what.kind === "version" && !what.item.trial && result.answer.decision === "approved" ? await tryToDeliver(delivery, what.item.assetId) : undefined;
@@ -86,6 +92,10 @@ async function tryToDeliver(delivery: ProjectDelivery, assetId: string): Promise
 async function record(library: ArtLibrary, what: Waiting, { decision, feedback, reason, zoom }: PersonAnswer): Promise<Publication | undefined> {
   if (what.kind === "standard") {
     await library.recordPersonStandard(what.entry.id, { answer: decision === "approved" ? "confirmed" : "refused", proposalHash: what.entry.proposalHash, comment: feedback || null });
+    return undefined;
+  }
+  if (what.kind === "correction") {
+    await new ArtLessons(library).recordPersonAnswer(what.lesson.id, what.entry.number, { answer: decision === "approved" ? "approved" : "refused", correctionHash: what.entry.hash, comment: feedback || null });
     return undefined;
   }
   const { item, entry } = what, card = entry.card!;
@@ -168,6 +178,26 @@ export function reviewStandard({ card, proposalHash }: StandardEntry): Review {
     ],
     notes: [...agentText(`Regra: ${card.rule}`, 6), ...agentText(`Origem, segundo a IA, ${source}: ${card.source.text}`, 6)],
     choices: [{ decision: "rejected", label: "Recusar" }, { decision: "approved", label: "Confirmar" }],
+  };
+}
+
+/** A correction beside what was criticized. What is approved is the example, and not the piece that it came from. */
+export function reviewCorrection(library: ArtLibrary, lesson: LessonEntry, entry: CorrectionEntry): Review {
+  const lessons = new ArtLessons(library), { feedback } = library.scan();
+  for (const one of [lesson, entry]) { const damage = lessons.inspect(one); if (damage) throw new LibraryError("ALTERED", `'${lesson.id}' changed after it was filed, so it cannot be judged. ${damage}`); }
+  const pictures = [lessons.picture(entry), lessons.picture(lesson)], width = Math.max(...pictures.map((one) => one.width)), height = Math.max(...pictures.map((one) => one.height));
+  const sheet = buildFrameSheet(pictures.map((one) => enlargeCanvas(one, width, height))), said = feedback.find(({ id }) => id === lesson.card.from[0])?.card, reported = entry.said?.card;
+  return {
+    ...identify("correction", lesson.id, lesson.hash, entry.number, entry.hash),
+    title: "Decisão da biblioteca: correção como exemplo",
+    facts: [cut(`Correção ${entry.number} do aprendizado ${named(lesson.id)}, ao lado do que foi criticado.`), "Aprovar vale só para este exemplo. A peça de onde ele veio não fica aprovada."],
+    notes: [
+      ...(said ? agentText(`Segundo a IA, você disse em ${said.saidAt.slice(0, 10)}: ${lesson.card.excerpt ?? said.quote}`, 6) : []),
+      ...agentText(`O que mudou, segundo a IA: ${entry.card.change}`, 6),
+      ...(reported?.verdict === "approved" ? agentText(`A IA anotou que você aprovou numa conversa em ${reported.saidAt.slice(0, 10)} (${reported.saidIn}): ${reported.quote}`, 6) : []),
+    ],
+    choices: [{ decision: "rejected", label: "Recusar" }, { decision: "approved", label: "Aprovar como exemplo" }],
+    art: { sheetPng: sheet.png.toString("base64"), columns: sheet.columns, frameWidth: width, frameHeight: height, animations: [{ name: "correção", frames: [1], durationsMs: [100] }, { name: "o que foi criticado", frames: [2], durationsMs: [100] }] },
   };
 }
 

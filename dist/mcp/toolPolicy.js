@@ -81,8 +81,8 @@ function permitParameters(name) {
  * schema, the former parameter names, the read-only filter, the live painting guard and the
  * sprite it is for.
  */
-export function createPolicyToolRegistrar(server, { readOnly, offers = () => true }, work, documents) {
-    const questions = new Questions();
+export function createPolicyToolRegistrar(server, { readOnly, offers = () => true }, work, documents, lessons) {
+    const questions = new Questions((document, image, pass) => lessons?.next(document, image, pass) ?? null);
     const register = (name, ...rest) => {
         const changesWork = !isReadOnlyTool(name);
         if ((readOnly && changesWork) || !offers(name))

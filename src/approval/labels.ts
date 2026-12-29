@@ -15,15 +15,16 @@ export const RULE_LABELS: Record<PixelArtRule | (typeof ALL_TEMPORAL_RULES)[numb
   part_color_change: "peça que muda de cor", body_jitter: "corpo que treme", body_gap: "buraco no corpo", blended_frame: "quadro misturado com o vizinho", facing_flip: "figura virada para o outro lado", symmetry_drift: "lados diferentes",
 };
 
-const ASPECT_LABELS: Record<ReviewAspect, string> = { contact: "encontro das partes", light: "luz", volume: "volume", anatomy: "anatomia", coherence: "coerência" };
-export const aspectForPeople = (aspect: string): string => (ASPECT_LABELS as Record<string, string>)[aspect] ?? aspect;
+const ASPECT_LABELS: Record<ReviewAspect | "lesson", string> = { lesson: "problema já apontado em outra arte", contact: "encontro das partes", light: "luz", volume: "volume", anatomy: "anatomia", coherence: "coerência" };
+interface Asked { aspect: string; lesson?: string }
+export const aspectForPeople = ({ aspect, lesson }: Asked): string => `${(ASPECT_LABELS as Record<string, string>)[aspect] ?? aspect}${lesson === undefined ? "" : ` “${lesson}”`}`;
 
 type ReviewPoints<Point> = Record<"toFix" | "takenBack" | "doubtsSetAside", ReadonlyArray<Point>>;
 
 /** What the person reads about the review that the AI made of its own art, one line for each thing. */
-export function selfReviewForPeople({ frames, reviewed, toFix, takenBack, doubtsSetAside }: { frames: number; reviewed: number } & ReviewPoints<{ aspect: string }>): string[] {
+export function selfReviewForPeople({ frames, reviewed, toFix, takenBack, doubtsSetAside }: { frames: number; reviewed: number } & ReviewPoints<Asked>): string[] {
   if (reviewed === 0) return ["A IA não revisou esta arte por aspecto (encontro das partes, luz, volume, anatomia, coerência)."];
-  const which = (points: ReadonlyArray<{ aspect: string }>): string => [...new Set(points.map(({ aspect }) => aspectForPeople(aspect)))].join(", ");
+  const which = (points: readonly Asked[]): string => [...new Set(points.map(aspectForPeople))].join(", ");
   const nothing = toFix.length + takenBack.length + doubtsSetAside.length === 0;
   return [
     `A IA revisou por aspecto ${reviewed} de ${frames} ${frames === 1 ? "quadro" : "quadros"}${toFix.length ? ` e diz que ainda falta corrigir: ${which(toFix)}` : nothing ? " e não achou mais o que corrigir" : ""}. É a opinião dela.`,
@@ -33,18 +34,19 @@ export function selfReviewForPeople({ frames, reviewed, toFix, takenBack, doubts
 }
 
 /** The same, for the points that a person accepts by approving. What the agent waved away is short, and one line for each aspect. */
-export function reviewPointsForPeople({ toFix, takenBack, doubtsSetAside }: ReviewPoints<{ frame: number; aspect: string; seen: string }>): Array<{ from: "agent" | "program"; text: string }> {
-  const waved = new Map<string, { aspect: string; frames: Set<number>; say: string }>();
-  for (const { frame, aspect } of [...doubtsSetAside, ...takenBack]) {
-    const has = (points: ReadonlyArray<{ frame: number; aspect: string }>): boolean => points.some((point) => point.frame === frame && point.aspect === aspect);
+export function reviewPointsForPeople({ toFix, takenBack, doubtsSetAside }: ReviewPoints<Asked & { frame: number; seen: string }>): Array<{ from: "agent" | "program"; text: string }> {
+  const waved = new Map<string, { label: string; frames: Set<number>; say: string }>();
+  for (const point of [...doubtsSetAside, ...takenBack]) {
+    const { frame } = point, label = aspectForPeople(point);
+    const has = (points: ReadonlyArray<Asked & { frame: number }>): boolean => points.some((other) => other.frame === frame && aspectForPeople(other) === label);
     const say = !has(takenBack) ? "em dúvida, e a IA disse que está certo" : `${has(doubtsSetAside) ? "em dúvida, e " : ""}a IA disse para corrigir e depois que está certo, sem mudar o desenho`;
-    const group = waved.get(`${aspect} ${say}`) ?? { aspect, frames: new Set<number>(), say };
+    const group = waved.get(`${label} ${say}`) ?? { label, frames: new Set<number>(), say };
     group.frames.add(frame);
-    waved.set(`${aspect} ${say}`, group);
+    waved.set(`${label} ${say}`, group);
   }
   return [
-    ...toFix.map(({ frame, aspect, seen }) => ({ from: "agent" as const, text: `${aspectForPeople(aspect)}, quadro ${frame}: ${seen}`.slice(0, 200) })),
-    ...[...waved.values()].map(({ aspect, frames, say }) => ({ from: "program" as const, text: `${named(aspectForPeople(aspect), listNumbers([...frames].sort((left, right) => left - right)))} ${say}` })),
+    ...toFix.map(({ frame, seen, ...asked }) => ({ from: "agent" as const, text: `${aspectForPeople(asked)}, quadro ${frame}: ${seen}`.slice(0, 200) })),
+    ...[...waved.values()].map(({ label, frames, say }) => ({ from: "program" as const, text: `${named(label, listNumbers([...frames].sort((left, right) => left - right)))} ${say}` })),
   ];
 }
 

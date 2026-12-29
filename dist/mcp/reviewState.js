@@ -8,18 +8,23 @@ export class ReviewState {
     checkpoints = new Map();
     waivers = new Map();
     art = new ArtReviews();
+    /** Null while nobody looked in the library for this sprite. */
+    lessons = null;
     isEmpty() {
-        return this.checkpoints.size === 0 && this.waivers.size === 0 && this.art.isEmpty();
+        return this.checkpoints.size === 0 && this.waivers.size === 0 && this.art.isEmpty() && this.lessons === null;
     }
     snapshot() {
-        return { checkpoints: this.checkpoints, waivers: this.waivers, art: this.art.snapshot() };
+        return { checkpoints: this.checkpoints, waivers: this.waivers, art: this.art.snapshot(), lessons: this.lessons };
     }
+    useLessons(lessons) { this.lessons = lessons; }
+    lessonsInUse() { return this.lessons; }
     restore(data) {
         if (!(data?.checkpoints instanceof Map) || !(data.waivers instanceof Map))
             throw new Error("the review checkpoints are damaged");
         this.checkpoints = data.checkpoints;
         this.waivers = data.waivers;
         this.art.restore(data.art);
+        this.lessons = Array.isArray(data.lessons) ? data.lessons : null;
     }
     /** The sprite was closed and opened again. */
     documentReopened() {

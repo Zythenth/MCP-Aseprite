@@ -29,24 +29,33 @@ export interface LintWaiver {
   y?: number;
 }
 
+/** A problem that a person pointed out in earlier art, as a question for this sprite. */
+export interface LessonNote { id: string; aspects: string[]; quoted: string; lookFor: string }
+
 export class ReviewState {
   private checkpoints = new Map<string, ReviewCheckpoint>();
   private waivers = new Map<string, LintWaiver>();
   public readonly art = new ArtReviews();
+  /** Null while nobody looked in the library for this sprite. */
+  private lessons: LessonNote[] | null = null;
 
   public isEmpty(): boolean {
-    return this.checkpoints.size === 0 && this.waivers.size === 0 && this.art.isEmpty();
+    return this.checkpoints.size === 0 && this.waivers.size === 0 && this.art.isEmpty() && this.lessons === null;
   }
 
   public snapshot(): unknown {
-    return { checkpoints: this.checkpoints, waivers: this.waivers, art: this.art.snapshot() };
+    return { checkpoints: this.checkpoints, waivers: this.waivers, art: this.art.snapshot(), lessons: this.lessons };
   }
+
+  public useLessons(lessons: LessonNote[]): void { this.lessons = lessons; }
+  public lessonsInUse(): readonly LessonNote[] | null { return this.lessons; }
 
   public restore(data: any): void {
     if (!(data?.checkpoints instanceof Map) || !(data.waivers instanceof Map)) throw new Error("the review checkpoints are damaged");
     this.checkpoints = data.checkpoints;
     this.waivers = data.waivers;
     this.art.restore(data.art);
+    this.lessons = Array.isArray(data.lessons) ? data.lessons : null;
   }
 
   /** The sprite was closed and opened again. */

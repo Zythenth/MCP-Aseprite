@@ -1,0 +1,38 @@
+import type { Subject } from "../library/cards.js";
+import type { ImageBuffer } from "../image/png.js";
+import type { LessonNote, ReviewState } from "./reviewState.js";
+/** What a search says of the drawing that will be made. */
+export type DrawingInMind = Subject & {
+    assetId?: string;
+};
+/** What the library tools offer to the ones that look at the art. */
+export interface LessonSource {
+    /** How many lessons the library has in use. */
+    count(): number;
+    /** Before and after, or null when the lesson is not there any more or its picture was changed. */
+    compare(id: string): {
+        image: ImageBuffer;
+        panels: string[];
+    } | null;
+}
+/**
+ * The lessons that library_query brought. They go to the sprite that is painted or reviewed next and stay with it, also
+ * after a restart. Asking again about the same drawing adds to them, and asking about another one starts over. They only ask: no answer stops the painting or the review.
+ */
+export declare class LessonsInUse {
+    private readonly reviews;
+    source: LessonSource | null;
+    private waiting;
+    private about;
+    private readonly asked;
+    constructor(reviews: ReviewState);
+    /** An empty search also counts: it says that nothing is known about this drawing. */
+    found(lessons: readonly LessonNote[], about?: DrawingInMind): void;
+    /** Those of the active sprite. */
+    ofSprite(): readonly LessonNote[];
+    /** How many there are, when nobody looked for the ones of this sprite. */
+    neverLookedUp(): number;
+    /** One of them, once for each sprite, when what was just painted lets it be seen. */
+    next(document: string, image: ImageBuffer, pass?: string): string | null;
+}
+//# sourceMappingURL=lessonsInUse.d.ts.map

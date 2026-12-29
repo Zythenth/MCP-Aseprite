@@ -151,11 +151,13 @@ export declare const candidateCardSchema: z.ZodObject<{
         toFix: z.ZodArray<z.ZodObject<{
             frame: z.ZodNumber;
             aspect: z.ZodString;
+            lesson: z.ZodOptional<z.ZodString>;
             seen: z.ZodString;
         }, z.core.$strict>>;
         takenBack: z.ZodArray<z.ZodObject<{
             frame: z.ZodNumber;
             aspect: z.ZodString;
+            lesson: z.ZodOptional<z.ZodString>;
             seen: z.ZodString;
         }, z.core.$strict>>;
         doubtsSetAside: z.ZodArray<z.ZodObject<{
@@ -165,6 +167,7 @@ export declare const candidateCardSchema: z.ZodObject<{
             }>;
             frame: z.ZodNumber;
             aspect: z.ZodString;
+            lesson: z.ZodOptional<z.ZodString>;
             seen: z.ZodString;
         }, z.core.$strict>>;
         doubts: z.ZodNumber;
@@ -269,11 +272,14 @@ export declare const standardAnswerSchema: z.ZodObject<{
     signature: z.ZodNullable<z.ZodString>;
 }, z.core.$strict>;
 export type StandardAnswer = z.infer<typeof standardAnswerSchema>;
+export declare const VERDICTS: readonly ["approved", "refused", "better", "withdrawn"];
+export type Verdict = (typeof VERDICTS)[number];
 export declare const FEEDBACK_ASPECTS: readonly ["contact", "anatomy", "proportion", "silhouette", "light", "shade", "volume", "palette", "outline", "detail", "coherence", "motion", "process", "other"];
 /**
  * What a person said about art, or about the way of painting it, outside of the decision window. The agent wrote it down,
  * so it proves nothing: `target` keeps a method that pleased apart from art that did not, and art is only approved by a press.
  * A `style` is what they like in outside references, as a set: a direction to follow, and no approval of any picture in it.
+ * A `lesson` is what they said of a correction that a lesson shows.
  */
 export declare const feedbackCardSchema: z.ZodObject<{
     format: z.ZodLiteral<1>;
@@ -283,9 +289,22 @@ export declare const feedbackCardSchema: z.ZodObject<{
         method: "method";
         style: "style";
         art: "art";
+        lesson: "lesson";
     }>;
     keepMethod: z.ZodOptional<z.ZodBoolean>;
     referenceTags: z.ZodOptional<z.ZodArray<z.ZodString>>;
+    lesson: z.ZodOptional<z.ZodObject<{
+        id: z.ZodString;
+        correction: z.ZodOptional<z.ZodNumber>;
+        hash: z.ZodOptional<z.ZodString>;
+    }, z.core.$strict>>;
+    verdict: z.ZodOptional<z.ZodEnum<{
+        approved: "approved";
+        refused: "refused";
+        better: "better";
+        withdrawn: "withdrawn";
+    }>>;
+    saidIn: z.ZodOptional<z.ZodString>;
     subject: z.ZodObject<{
         project: z.ZodOptional<z.ZodString>;
         faction: z.ZodOptional<z.ZodString>;
@@ -324,4 +343,126 @@ export declare const feedbackCardSchema: z.ZodObject<{
     addedAt: z.ZodString;
 }, z.core.$strict>;
 export type FeedbackCard = z.infer<typeof feedbackCardSchema>;
+export declare const lessonRegionSchema: z.ZodObject<{
+    x: z.ZodNumber;
+    y: z.ZodNumber;
+    width: z.ZodNumber;
+    height: z.ZodNumber;
+}, z.core.$strict>;
+declare const lessonPictureSchema: z.ZodObject<{
+    file: z.ZodString;
+    sha256: z.ZodString;
+    width: z.ZodNumber;
+    height: z.ZodNumber;
+    region: z.ZodOptional<z.ZodObject<{
+        x: z.ZodNumber;
+        y: z.ZodNumber;
+        width: z.ZodNumber;
+        height: z.ZodNumber;
+    }, z.core.$strict>>;
+}, z.core.$strict>;
+export type LessonPicture = z.infer<typeof lessonPictureSchema>;
+/**
+ * What an agent learned from art that a person criticized. Their words stay in the feedback cards of `from`. Everything
+ * else here was written by the agent: it is a question to ask of the next drawings, never a rule or a shape to repeat.
+ */
+export declare const lessonCardSchema: z.ZodObject<{
+    format: z.ZodLiteral<1>;
+    kind: z.ZodLiteral<"lesson">;
+    id: z.ZodString;
+    from: z.ZodArray<z.ZodString>;
+    excerpt: z.ZodOptional<z.ZodString>;
+    subject: z.ZodObject<{
+        project: z.ZodOptional<z.ZodString>;
+        faction: z.ZodOptional<z.ZodString>;
+        type: z.ZodOptional<z.ZodString>;
+        group: z.ZodOptional<z.ZodString>;
+        entity: z.ZodOptional<z.ZodString>;
+        animation: z.ZodOptional<z.ZodString>;
+        category: z.ZodOptional<z.ZodString>;
+    }, z.core.$strict>;
+    aspects: z.ZodArray<z.ZodEnum<{
+        palette: "palette";
+        light: "light";
+        contact: "contact";
+        volume: "volume";
+        anatomy: "anatomy";
+        coherence: "coherence";
+        other: "other";
+        outline: "outline";
+        silhouette: "silhouette";
+        proportion: "proportion";
+        detail: "detail";
+        motion: "motion";
+        shade: "shade";
+        process: "process";
+    }>>;
+    traits: z.ZodArray<z.ZodString>;
+    anyDrawing: z.ZodBoolean;
+    diagnosis: z.ZodString;
+    principle: z.ZodString;
+    lookFor: z.ZodString;
+    picture: z.ZodObject<{
+        file: z.ZodString;
+        sha256: z.ZodString;
+        width: z.ZodNumber;
+        height: z.ZodNumber;
+        region: z.ZodOptional<z.ZodObject<{
+            x: z.ZodNumber;
+            y: z.ZodNumber;
+            width: z.ZodNumber;
+            height: z.ZodNumber;
+        }, z.core.$strict>>;
+    }, z.core.$strict>;
+    over: z.ZodOptional<z.ZodString>;
+    replaces: z.ZodOptional<z.ZodString>;
+    writtenBy: z.ZodLiteral<"agent">;
+    addedAt: z.ZodString;
+}, z.core.$strict>;
+export type LessonCard = z.infer<typeof lessonCardSchema>;
+/** One try at solving it. It says what changed and never whether it was approved. */
+export declare const correctionCardSchema: z.ZodObject<{
+    format: z.ZodLiteral<1>;
+    kind: z.ZodLiteral<"correction">;
+    lesson: z.ZodString;
+    lessonHash: z.ZodString;
+    number: z.ZodNumber;
+    change: z.ZodString;
+    picture: z.ZodObject<{
+        file: z.ZodString;
+        sha256: z.ZodString;
+        width: z.ZodNumber;
+        height: z.ZodNumber;
+        region: z.ZodOptional<z.ZodObject<{
+            x: z.ZodNumber;
+            y: z.ZodNumber;
+            width: z.ZodNumber;
+            height: z.ZodNumber;
+        }, z.core.$strict>>;
+    }, z.core.$strict>;
+    shown: z.ZodOptional<z.ZodObject<{
+        at: z.ZodString;
+        in: z.ZodString;
+    }, z.core.$strict>>;
+    writtenBy: z.ZodLiteral<"agent">;
+    addedAt: z.ZodString;
+}, z.core.$strict>;
+export type CorrectionCard = z.infer<typeof correctionCardSchema>;
+/** Written once, from a press of the person, like a decision. */
+export declare const correctionAnswerSchema: z.ZodObject<{
+    format: z.ZodLiteral<1>;
+    kind: z.ZodLiteral<"correction_answer">;
+    lesson: z.ZodString;
+    number: z.ZodNumber;
+    correctionHash: z.ZodString;
+    answer: z.ZodEnum<{
+        approved: "approved";
+        refused: "refused";
+    }>;
+    comment: z.ZodNullable<z.ZodString>;
+    answeredAt: z.ZodString;
+    signature: z.ZodNullable<z.ZodString>;
+}, z.core.$strict>;
+export type CorrectionAnswer = z.infer<typeof correctionAnswerSchema>;
+export {};
 //# sourceMappingURL=cards.d.ts.map

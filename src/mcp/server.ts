@@ -35,6 +35,7 @@ import { ApprovalWindow } from "../approval/approvalWindow.js";
 import { ApprovalState } from "./approvalState.js";
 import { registerPaintCycleTools } from "./tools/paintCycle.js";
 import { DocumentSession } from "./documentSession.js";
+import { LessonsInUse } from "./lessonsInUse.js";
 import { isReadOnlyTool, STANDARD_PROJECT_TOOLS, STANDARD_TOOLS, TOOL_NAMES } from "./toolClasses.js";
 import { explainWhatIsOff, publishBriefly, type WhyOff } from "./publishedTools.js";
 import { createPolicyToolRegistrar } from "./toolPolicy.js";
@@ -55,6 +56,7 @@ export function createMcpServer(
   const activeStateTracker = stateTracker || new BridgeState();
   const work = new DocumentWork(activeStateTracker, options.workFolder === undefined ? workFolder() : options.workFolder, () => documents.documentOfCall);
   const { reviews: reviewState, workflow: workflowState, livePainting: livePaintingState } = work;
+  const lessons = new LessonsInUse(reviewState);
   const others = () => ({ suspended: work.suspended(), notKept: work.problem() });
   const approvalState = new ApprovalState(options.approvalFolder === undefined ? approvalFolder() : options.approvalFolder, editor, options.approvalWaitMs);
   const readOnly = options.readOnly ?? config.readOnly;
@@ -69,7 +71,7 @@ export function createMcpServer(
       if (!offered) off.set(name, toolset);
       return offered;
     },
-  }, work, documents);
+  }, work, documents, lessons);
 
   registerStatusTool(toolsOf("core"), activeDispatcher, activeStateTracker);
   registerVisualTools(toolsOf("visual"), activeDispatcher);
@@ -94,8 +96,8 @@ export function createMcpServer(
   registerApprovalTools(toolsOf("animation"), activeDispatcher, activeStateTracker, approvalState, workflowState, reviewState);
   registerDirectionalActionTools(toolsOf("animation"), activeDispatcher, activeStateTracker);
   registerPixelArtTools(toolsOf("pixel-art"), activeDispatcher, reviewState);
-  registerArtReviewTools(toolsOf("pixel-art"), activeDispatcher, reviewState);
-  registerLibraryTools(toolsOf("library"), activeDispatcher, new ApprovalWindow(editor, options.approvalWaitMs), reviewState);
+  registerArtReviewTools(toolsOf("pixel-art"), activeDispatcher, reviewState, lessons);
+  registerLibraryTools(toolsOf("library"), activeDispatcher, new ApprovalWindow(editor, options.approvalWaitMs), reviewState, lessons);
   registerProjectProfileTools(toolsOf("library"), activeDispatcher);
   registerReviewTools(toolsOf("review"), activeDispatcher, activeStateTracker, reviewState);
 

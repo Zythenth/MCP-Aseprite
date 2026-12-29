@@ -67,9 +67,14 @@ describe("library tools", () => {
 
   it("has no parameter that decides, in any tool", async () => {
     const { tools } = await harness.client.listTools();
-    expect(tools.filter((tool) => tool.name.startsWith("library_")).map((tool) => tool.name).sort()).toEqual(["library_add_reference", "library_expect", "library_progress", "library_propose_standard", "library_query", "library_record_feedback", "library_repair", "library_request_decision", "library_submit", "library_take_next", "library_verify"]);
+    expect(tools.filter((tool) => tool.name.startsWith("library_")).map((tool) => tool.name).sort()).toEqual(["library_add_reference", "library_expect", "library_progress", "library_propose_standard", "library_query", "library_record_correction", "library_record_feedback", "library_record_lesson", "library_repair", "library_request_decision", "library_submit", "library_take_next", "library_verify"]);
     const names = (schema: any): string[] => schema && typeof schema === "object"
       ? [...Object.keys(schema.properties ?? {}), ...(schema.enum ?? []).map(String), ...Object.values(schema).flatMap(names)] : [];
+    // In library_record_feedback, 'approved' is only one of the values of 'verdict': what a person is reported to have said of
+    // the correction of a lesson. What it can and cannot do is in libraryLessons.test.ts. The word is looked for everywhere else.
+    const verdict = (tools.find(({ name }) => name === "library_record_feedback")!.inputSchema as any).properties.verdict;
+    expect(verdict.enum).toEqual(["approved", "refused", "better", "withdrawn"]);
+    verdict.enum = verdict.enum.slice(1);
     // library_progress only reads, and its field chooses what to list.
     for (const tool of tools.filter((candidate) => candidate.name.startsWith("library_") && candidate.name !== "library_progress")) {
       expect(names(tool.inputSchema).filter((name) => name !== "approved_art" && /approv|decision|decide|accept|reject|state|confirm/i.test(name)), tool.name).toEqual([]);

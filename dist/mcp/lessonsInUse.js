@@ -1,0 +1,71 @@
+/** When a problem of each kind can first be seen in a drawing that is being painted. */
+const SEEN_IN = {
+    sketch: ["silhouette", "proportion", "anatomy"], blocks: ["silhouette", "proportion", "anatomy", "contact"], silhouette: ["silhouette", "proportion", "anatomy", "contact", "outline"],
+    line: ["outline", "contact", "anatomy"], base_colors: ["palette", "contact", "coherence"], shadows: ["light", "shade", "volume"],
+    details: ["detail", "contact", "anatomy", "coherence"], polish: ["silhouette", "proportion", "anatomy", "contact", "outline", "palette", "light", "shade", "volume", "detail", "coherence", "other"],
+};
+/** Without a pass, there must be this much of the canvas painted for the question to make sense. */
+const ENOUGH_PAINTED = 1 / 12;
+/** A type or a faction has many drawings, and these say which one. */
+const NAMES_IT = new Set(["assetId", "entity", "group"]);
+/**
+ * The lessons that library_query brought. They go to the sprite that is painted or reviewed next and stay with it, also
+ * after a restart. Asking again about the same drawing adds to them, and asking about another one starts over. They only ask: no answer stops the painting or the review.
+ */
+export class LessonsInUse {
+    reviews;
+    source = null;
+    waiting = null;
+    about = {};
+    asked = new Set();
+    constructor(reviews) {
+        this.reviews = reviews;
+    }
+    /** An empty search also counts: it says that nothing is known about this drawing. */
+    found(lessons, about = {}) {
+        const named = Object.entries(about).filter(([, value]) => value !== undefined);
+        // Asking for more about the same drawing: nothing is named, or its name is there again and nothing else is different.
+        const same = named.length === 0 || named.some(([field, value]) => NAMES_IT.has(field) && this.about[field] === value) && named.every(([field, value]) => (this.about[field] ?? value) === value);
+        this.waiting = same ? together(lessons, this.waiting ?? []) : [...lessons];
+        this.about = { ...(same ? this.about : {}), ...Object.fromEntries(named) };
+    }
+    /** Those of the active sprite. */
+    ofSprite() {
+        if (this.waiting) {
+            this.reviews.useLessons(together(this.waiting, this.reviews.lessonsInUse() ?? []));
+            this.waiting = null;
+        }
+        return this.reviews.lessonsInUse() ?? [];
+    }
+    /** How many there are, when nobody looked for the ones of this sprite. */
+    neverLookedUp() {
+        if (this.ofSprite().length > 0 || this.reviews.lessonsInUse() !== null)
+            return 0;
+        try {
+            return this.source?.count() ?? 0;
+        }
+        catch {
+            return 0;
+        }
+    }
+    /** One of them, once for each sprite, when what was just painted lets it be seen. */
+    next(document, image, pass) {
+        const kinds = pass === undefined ? null : SEEN_IN[pass] ?? [];
+        const lesson = this.ofSprite().find(({ id, aspects }) => !this.asked.has(`${document} ${id}`) && (kinds === null ? painted(image) >= ENOUGH_PAINTED : aspects.some((aspect) => kinds.includes(aspect))));
+        if (!lesson)
+            return null;
+        this.asked.add(`${document} ${lesson.id}`);
+        return `The person pointed out in an earlier drawing: "${lesson.quoted}" ${lesson.lookFor} If nothing here is like it, say so and go on.`;
+    }
+}
+/** The newest search comes first. More than these would be a list to go through, and not something to look for. */
+const MOST_IN_USE = 6;
+const together = (newest, before) => [...newest, ...before.filter(({ id }) => !newest.some((one) => one.id === id))].slice(0, MOST_IN_USE);
+function painted({ data, width, height }) {
+    let solid = 0;
+    for (let at = 3; at < data.length; at += 4)
+        if (data[at] > 0)
+            solid++;
+    return solid / Math.max(1, width * height);
+}
+//# sourceMappingURL=lessonsInUse.js.map

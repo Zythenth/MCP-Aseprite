@@ -5,6 +5,8 @@ import { paintingView } from "../image/paintingView.js";
 
 type Bounds = { x: number; y: number; width: number; height: number };
 type Question = ReturnType<typeof questionsFor>[number];
+/** One more question about the whole drawing, from what was learned before. */
+type AskOfLessons = (document: string, image: ImageBuffer, pass?: string) => string | null;
 
 /** What the bridge says of an intervention. */
 export interface PaintedPart {
@@ -20,11 +22,15 @@ const LARGEST_ASKED = 384 * 256;
 export class Questions {
   private readonly asked = new Set<string>();
 
+  public constructor(private readonly lessons: AskOfLessons = () => null) {}
+
   public next(document: string, image: ImageBuffer, bounds: Bounds, pass?: string): Question | null {
     if (image.width * image.height > LARGEST_ASKED || bounds.width < 1 || bounds.height < 1) return null;
     const question = questionsFor(image, bounds, { pass }).find(({ text }) => !this.asked.has(`${document} ${text}`));
-    if (question) this.asked.add(`${document} ${question.text}`);
-    return question ?? null;
+    if (question) { this.asked.add(`${document} ${question.text}`); return question; }
+    // What was measured in this result comes first.
+    const lesson = this.lessons(document, image, pass);
+    return lesson === null ? null : { text: lesson };
   }
 }
 

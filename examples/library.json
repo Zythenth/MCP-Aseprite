@@ -7,6 +7,7 @@
     "trials": "library/trials",
     "production": "library/production",
     "feedback": "library/feedback",
+    "lessons": "library/lessons",
     "index": "library/index.json",
     "items": "art/{faction}/{type}/{entity}/{assetId}"
   },
@@ -17,5 +18,6 @@
   "basePose": "base",
   "ancestors": { "king_crab": "crab" },
   "models": [],
-  "rejectionReasons": ["silhouette", "proportion", "palette", "outline", "weight", "facing", "detail", "motion", "other"]
+  "rejectionReasons": ["silhouette", "proportion", "palette", "outline", "weight", "facing", "detail", "motion", "other"],
+  "chatApprovals": false
 }

@@ -2,6 +2,7 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { Toolset } from "../config.js";
 import type { DocumentSession } from "./documentSession.js";
 import type { DocumentWork } from "./documentWork.js";
+import type { LessonsInUse } from "./lessonsInUse.js";
 export interface ToolRegistrationPolicy {
     readOnly: boolean;
     toolsets: ReadonlySet<Toolset>;
@@ -15,5 +16,5 @@ export interface ToolRegistrationPolicy {
 export declare function createPolicyToolRegistrar(server: McpServer, { readOnly, offers }: {
     readOnly: boolean;
     offers?: (name: string) => boolean;
-}, work: DocumentWork, documents: DocumentSession): McpServer;
+}, work: DocumentWork, documents: DocumentSession, lessons?: LessonsInUse): McpServer;
 //# sourceMappingURL=toolPolicy.d.ts.map

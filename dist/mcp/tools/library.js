@@ -1,21 +1,23 @@
 import fs from "node:fs";
 import path from "node:path";
 import { z } from "zod";
-import { decodePngBase64Sync, decodePngBufferSync } from "../../image/png.js";
+import { decodePngBase64Sync, decodePngBufferSync, encodeRgbaToPngBase64 } from "../../image/png.js";
 import { captureActiveSprite, measureCapture } from "../../library/capture.js";
 import { decideWaiting, listWaiting, nameWaiting } from "../../library/decisions.js";
 import { ProjectDelivery } from "../../library/delivery.js";
 import { ArtLibrary } from "../../library/library.js";
 import { ArtProduction, countProduction, PRODUCTION_STATES } from "../../library/production.js";
+import { ArtLessons, describeCorrection } from "../../library/lessons.js";
 import { LibraryError, loadLibraryConfig, nameSchema, resolveLibraryRoot } from "../../library/libraryConfig.js";
-import { FEEDBACK_ASPECTS, limitSchema } from "../../library/cards.js";
-import { LibraryQuery } from "../../library/query.js";
+import { FEEDBACK_ASPECTS, limitSchema, VERDICTS } from "../../library/cards.js";
+import { LibraryQuery, quote as inOneLine } from "../../library/query.js";
 import { getAllowedRoots, isPathWithinRoots, resolveProjectRoot, validateReferencePath } from "../../security/fileAccess.js";
 import { checkAgainstProfile, describeDeviation } from "../../project-profile/check.js";
 import { loadProfile } from "../../project-profile/profile.js";
 import { readPositions, writePositions } from "../../export/anchors.js";
 import { checkSprite } from "../projectProfile.js";
 import { summarizeReviews } from "../artReviews.js";
+import { decodeBridgeCanvas } from "../../image/bridgeCanvas.js";
 import { hashPixels } from "../../image/pixelHash.js";
 import { bridgeToolError } from "./common.js";
 const MAX_REFERENCE_BYTES = 32 * 1024 * 1024;
@@ -68,7 +70,7 @@ function versionsInUse(library) {
 }
 function describeDecision({ what, answer: { decision, feedback, reason }, publication, projectCopy }) {
     return {
-        item: nameWaiting(what), decision: what.kind === "standard" ? decision === "approved" ? "confirmed" : "refused" : decision,
+        item: nameWaiting(what), decision: what.kind === "version" ? decision : decision !== "approved" ? "refused" : what.kind === "standard" ? "confirmed" : "approved",
         ...(reason ? { reason } : {}), ...(feedback ? { comment: feedback } : {}),
         ...(publication && decision === "approved" ? { officialCopy: publication.state, ...(publication.detail ? { detail: publication.detail } : {}) } : {}),
         ...(projectCopy ? { projectCopy } : {}),
@@ -100,7 +102,7 @@ async function decodeReference(dispatcher, file, bytes, extension) {
     }
 }
 /** The folder of the library comes from ASEPRITE_LIBRARY_ROOT. Without it, these tools are not offered. */
-export function registerLibraryTools(server, dispatcher, window, reviews, configuredRoot = process.env.ASEPRITE_LIBRARY_ROOT) {
+export function registerLibraryTools(server, dispatcher, window, reviews, inUse, configuredRoot = process.env.ASEPRITE_LIBRARY_ROOT) {
     if (!configuredRoot?.trim())
         return;
     let opened = null;
@@ -112,16 +114,47 @@ export function registerLibraryTools(server, dispatcher, window, reviews, config
             opened = { library: new ArtLibrary(root, loadLibraryConfig(root)), stamp };
         return opened.library;
     };
-    server.tool("library_query", "Look here before drawing. Lists approved art close to what you will draw, with a numbered sheet, why earlier versions were refused, and the rules a person confirmed. habitsNotRules is only what approved art has in common. mode 'detail' enlarges one or two entries, and 'history' tells every version of an item. Outside references come only with includeExternal, always apart from the originals.", {
+    if (inUse)
+        inUse.source = {
+            count: () => open().scan().lessons.filter(({ state }) => state === "open").length,
+            compare: (id) => {
+                try {
+                    const library = open(), entry = library.scan().lessons.find((lesson) => lesson.id === id && lesson.state === "open");
+                    return entry ? new LibraryQuery(library).compare(entry) : null;
+                }
+                catch {
+                    return null;
+                }
+            },
+        };
+    /** The art of a lesson: a file, or a frame of the sprite that is open. Always at its real size. */
+    const lessonPicture = async ({ filePath, frameNumber, region }) => {
+        const [x, y, width, height] = region ?? [], where = region ? { region: { x, y, width, height } } : {};
+        if (!filePath)
+            return { image: decodeBridgeCanvas(await dispatcher.send("get_canvas", { frameNumber })), ...where };
+        if (frameNumber !== undefined)
+            throw new LibraryError("BAD_IMAGE", "frameNumber is of the open sprite. Leave it out with filePath.");
+        const roots = getAllowedRoots(), file = validateReferencePath(filePath, roots, true, resolveProjectRoot(undefined, roots));
+        if (path.extname(file).toLowerCase() !== ".png")
+            throw new LibraryError("BAD_IMAGE", "Give a PNG, which keeps every pixel as it was.");
+        if (fs.statSync(file).size > MAX_REFERENCE_BYTES)
+            throw new LibraryError("TOO_LARGE", `The file is larger than ${MAX_REFERENCE_BYTES / 1024 / 1024} MB.`);
+        const bytes = fs.readFileSync(file), size = pngSize(bytes);
+        if (size.width * size.height > MAX_REFERENCE_PIXELS)
+            throw new LibraryError("TOO_LARGE", `The image has ${size.width}x${size.height} pixels.`);
+        return { image: decodePngBufferSync(bytes), ...where };
+    };
+    server.tool("library_query", "Look here before drawing. Lists approved art close to what you will draw, with a numbered sheet, why earlier versions were refused, the rules a person confirmed, and problems they pointed out in earlier drawings, before and after. habitsNotRules is only what approved art has in common. mode 'detail' enlarges one or two entries, and 'history' tells every version of an item. Outside references come only with includeExternal, always apart from the originals.", {
         mode: z.enum(["browse", "detail", "history"]).optional().default("browse"),
         assetId: nameSchema.optional().describe("Item to draw, or the one whose history you want"),
         ...subject,
         tags: z.array(nameSchema).max(8).optional().describe("Tags of outside references"),
+        traits: z.array(nameSchema).max(12).optional().describe("What your drawing has, such as joint, grip or dark-background, to find problems pointed out in other kinds of drawing"),
         ids: z.array(nameSchema).min(1).max(2).optional().describe("Entries to enlarge in mode 'detail'"),
         version: z.number().int().positive().optional().describe("Version for mode 'detail'. Default: the one in force"),
         includeExternal: z.boolean().optional().default(false),
         limit: z.number().int().min(1).max(12).optional().default(12),
-    }, async ({ mode, ids, version, includeExternal, limit, assetId, tags, ...about }) => {
+    }, async ({ mode, ids, version, includeExternal, limit, assetId, tags, traits, ...about }) => {
         try {
             const query = new LibraryQuery(open());
             if (mode === "history") {
@@ -134,7 +167,11 @@ export function registerLibraryTools(server, dispatcher, window, reviews, config
                     throw new LibraryError("MISSING_PARAMETER", "mode 'detail' needs ids.");
                 return answer(query.detail(ids, version));
             }
-            return answer(query.browse({ assetId, tags, ...about }, { limit, external: includeExternal }));
+            const found = query.browse({ assetId, tags, traits, ...about }, { limit, external: includeExternal }), quotes = found.body.lessons;
+            // A search for outside pictures alone is not about a drawing that will be made.
+            if (traits || assetId || Object.values(about).some((value) => value !== undefined))
+                inUse?.found((found.lessons ?? []).map(({ id, card }) => ({ id, aspects: card.aspects, quoted: quotes?.find((one) => one.id === id)?.quoted ?? "", lookFor: inOneLine(card.lookFor, 300) })), { assetId, ...about });
+            return answer(found);
         }
         catch (error) {
             return failure(error);
@@ -219,29 +256,85 @@ export function registerLibraryTools(server, dispatcher, window, reviews, config
             return failure(error);
         }
     });
-    server.tool("library_record_feedback", "Files what the person said about finished art, the way of painting it, or the style of outside references, so that it is seen before the next drawing. Keep them apart: pleasing work in progress is not approved art, nor is a style they like. It approves and refuses nothing, and a rule for the future goes to library_propose_standard.", {
+    server.tool("library_record_feedback", "Files what the person said about finished art, the way of painting it, the style of outside references or the correction of a lesson, so that it is seen before the next drawing. Keep them apart: pleasing work in progress is not approved art, nor is a style they like. It approves and refuses nothing, and a rule for the future goes to library_propose_standard.", {
         id: nameSchema.describe("Short name for it"),
-        target: z.enum(["method", "art", "style"]).describe("The way of painting, the finished art, or the look of references they like"),
+        target: z.enum(["method", "art", "style", "lesson"]).describe("The way of painting, the finished art, the look of references they like, or a lesson"),
         keepMethod: z.boolean().optional().describe("Only for a method: whether they want to go on this way"),
         referenceTags: z.array(nameSchema).min(1).max(8).optional().describe("Only for a style: tags of the references that show it"),
+        lesson: z.object({ id: nameSchema.describe("Its id"), correction: z.number().int().positive().optional().describe("The one that they saw") }).strict().optional().describe("Only for a lesson"),
+        verdict: z.enum(VERDICTS).optional().describe("Only for a lesson, and only what they said in so many words. Praise is 'better'. 'withdrawn': the criticism is no longer worth"),
+        saidIn: z.string().min(1).max(300).optional().describe("Link or number of their message, where others can read it. Needed by 'approved' and 'withdrawn'"),
         points: z.array(z.object({ aspect: z.enum(FEEDBACK_ASPECTS).describe("What it is about"), text: z.string().min(1).max(300).describe("In general words, useful for other drawings too") }).strict()).min(1).max(12).describe("What to keep or to do better"),
         quote: z.string().min(1).max(2000).describe("Their own words"),
         saidAt: z.string().datetime().describe("When they said it, as 2026-01-31T12:00:00Z"),
         item: z.object({ assetId: nameSchema, version: z.number().int().positive().optional().describe("The one that they saw") }).strict().optional().describe("The art in the library that it is about"),
         ...subject,
-    }, async ({ id, target, keepMethod, referenceTags, points, quote, saidAt, item, ...about }) => {
+    }, async ({ id, target, keepMethod, referenceTags, lesson, verdict, saidIn, points, quote, saidAt, item, ...about }) => {
         try {
-            const { card } = await open().addFeedback({ id, target, keepMethod, referenceTags, points, quote, saidAt, item, subject: about });
+            const library = open(), { card } = await library.addFeedback({ id, target, keepMethod, referenceTags, lesson, verdict, saidIn, points, quote, saidAt, item, subject: about });
+            if (lesson) {
+                const correction = library.scan().lessons.find((entry) => entry.id === lesson.id).corrections.find(({ number }) => number === lesson.correction);
+                return answer({ pictures: [], body: { success: true, id: card.id, lesson: lesson.id, ...(correction ? { correction: correction.number, now: describeCorrection(correction) } : { now: "withdrawn: library_query does not bring it any more, and marks it in their words when these say other things too" }),
+                        ...(correction && verdict === "refused" && correction.state !== "refused" ? { changedNothing: "They approved it after the time of this refusal, so the approval stands. If the refusal came later, file it again with its exact time." } : {}),
+                        next: "Tell the person what you filed, with their words, so that they can correct it. It is your report, not their press, and says nothing of the piece itself." } });
+            }
             return answer({ pictures: [], body: { success: true, id: card.id, target: card.target, about: card.subject, next: "library_query shows it before drawings of this subject. The state of the art did not change." } });
         }
         catch (error) {
             return failure(error);
         }
     });
-    server.tool("library_request_decision", "Shows the user in Aseprite what waits for them in the library, one after the other: new versions, moving beside the one in force, and proposed rules. Only their press decides. Without fields it goes through everything that waits. Call it again while 'waiting' is not zero, unless they closed a window: then wait until they ask.", {
+    const picture = z.object({
+        filePath: z.string().min(1).optional().describe("PNG at its real size, inside an allowed folder. Default: the open sprite"),
+        frameNumber: z.number().int().positive().optional().describe("Of the open sprite. Default: the active one"),
+        region: z.array(z.number().int().min(0)).length(4).optional().describe("Where the problem is: [x, y, width, height]"),
+    }).strict();
+    server.tool("library_record_lesson", "Files what you learned from art that the person criticized: the picture, where the problem is, your diagnosis and a principle for other drawings. First file their words with library_record_feedback. library_query brings it before drawings that have something in common, and review_artwork asks about it. It guides and never blocks: say what has to convince, not which shape to use.", {
+        id: nameSchema.describe("Short name for it"),
+        from: z.array(nameSchema).min(1).max(4).describe("The feedback with their words"),
+        excerpt: z.string().min(1).max(600).optional().describe("The part of the first one that is about this, copied as it is, when they spoke of several things"),
+        aspects: z.array(z.enum(FEEDBACK_ASPECTS)).min(1).max(4).describe("What it is about"),
+        traits: z.array(nameSchema).min(1).max(12).describe("What the problem is about, in words that other kinds of drawing share, such as joint, grip or dark-background"),
+        anyDrawing: z.boolean().optional().default(false).describe("It can happen in any drawing"),
+        diagnosis: z.string().min(1).max(600).describe("Why it does not convince, in what the picture shows"),
+        principle: z.string().min(1).max(300).describe("What has to convince in other drawings, without a fixed shape, color or size"),
+        lookFor: z.string().min(1).max(300).describe("A question that shows whether the problem is back"),
+        picture: picture.describe("The art that was criticized"),
+        over: z.string().regex(/^#[0-9A-Fa-f]{6}$/).optional().describe("Color to put behind, when the problem only shows over it"),
+        replaces: nameSchema.optional().describe("An earlier lesson that read the same criticism worse"),
+        ...subject,
+    }, async ({ id, from, excerpt, aspects, traits, anyDrawing, diagnosis, principle, lookFor, picture: shown, over, replaces, ...about }) => {
+        try {
+            const { card } = await new ArtLessons(open()).add({ id, from, excerpt, aspects, traits, anyDrawing, diagnosis, principle, lookFor, over, replaces, subject: about, picture: await lessonPicture(shown) });
+            return answer({ pictures: [], body: { success: true, id: card.id, about: card.subject, traits: card.traits, next: "After you correct it, file the result with library_record_correction. Nothing here is approved." } });
+        }
+        catch (error) {
+            return failure(error);
+        }
+    });
+    server.tool("library_record_correction", "Files a corrected drawing beside the criticized one of a lesson. It waits for the person: only what they say or press makes it a good example, never your opinion. Then show it to them and ask.", {
+        lesson: nameSchema.describe("Its id"),
+        change: z.string().min(1).max(600).describe("What you changed, and what it solves"),
+        picture: picture.describe("The corrected art"),
+        shown: z.object({ at: z.string().datetime().describe("As 2026-01-31T12:00:00Z"), in: z.string().min(1).max(300).describe("Link or number of the message") }).strict().optional().describe("Only when the person already saw this picture: when, and where"),
+    }, async ({ lesson, change, picture: corrected, shown }) => {
+        try {
+            const library = open(), entry = await new ArtLessons(library).addCorrection({ lesson, change, shown, picture: await lessonPicture(corrected) }), compared = new LibraryQuery(library).compare(library.scan().lessons.find(({ id }) => id === lesson));
+            return answer({
+                pictures: compared ? [{ type: "image", data: encodeRgbaToPngBase64(compared.image.data, compared.image.width, compared.image.height).base64, mimeType: "image/png" }] : [],
+                body: { success: true, lesson, correction: entry.number, now: describeCorrection(entry), ...(compared ? { panels: compared.panels } : {}),
+                    next: `Show it to the person. library_request_decision opens it in Aseprite for them to press.${library.config.chatApprovals ? " When they answer in a chat, file their words with library_record_feedback, target 'lesson'." : ""}` },
+            });
+        }
+        catch (error) {
+            return failure(error);
+        }
+    });
+    server.tool("library_request_decision", "Shows the user in Aseprite what waits for them in the library, one after the other: new versions, moving beside the one in force, proposed rules and corrections of lessons. Only their press decides. Without fields it goes through everything that waits. Call it again while 'waiting' is not zero, unless they closed a window: then wait until they ask.", {
         assetId: nameSchema.optional(),
         version: z.number().int().positive().optional().describe("With assetId. Default: the newest one that waits"),
         standardId: nameSchema.optional().describe("A proposed rule"),
+        lessonId: nameSchema.optional().describe("A lesson, for its last correction"),
         ...subject,
         trial: z.boolean().optional().default(false).describe("Test pieces instead of the real ones"),
     }, async (filter) => {

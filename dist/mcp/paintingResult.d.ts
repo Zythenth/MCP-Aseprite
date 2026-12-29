@@ -8,6 +8,8 @@ type Bounds = {
     height: number;
 };
 type Question = ReturnType<typeof questionsFor>[number];
+/** One more question about the whole drawing, from what was learned before. */
+type AskOfLessons = (document: string, image: ImageBuffer, pass?: string) => string | null;
 /** What the bridge says of an intervention. */
 export interface PaintedPart {
     intervention: {
@@ -18,7 +20,9 @@ export interface PaintedPart {
 }
 /** What to look at in this result, once for each doubt. The same doubt is not asked at every stroke near it. */
 export declare class Questions {
+    private readonly lessons;
     private readonly asked;
+    constructor(lessons?: AskOfLessons);
     next(document: string, image: ImageBuffer, bounds: Bounds, pass?: string): Question | null;
 }
 /**

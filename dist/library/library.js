@@ -5,6 +5,7 @@ import { buildFrameSheet, cutFrameSheet, hashArtwork } from "./artHash.js";
 import { candidateCardSchema, decisionCardSchema, feedbackCardSchema, referenceCardSchema, standardAnswerSchema, standardCardSchema, markersSchema, } from "./cards.js";
 import { describeIssues, LIBRARY_FORMAT, LibraryError, loadLibraryConfig, nameSchema, SUBJECT_FIELDS, } from "./libraryConfig.js";
 import { shrink } from "../image/scaling.js";
+import { ArtLessons, checkSaidOfLesson, CLOCK_SLACK_MS, readLessons } from "./lessons.js";
 import { ArtProduction } from "./production.js";
 import { compareWithStandards } from "./standards.js";
 import { cardText, LibraryStorage, sha256, syncClashes } from "./storage.js";
@@ -57,7 +58,8 @@ export class ArtLibrary {
             if (twin)
                 problems.push({ code: "duplicate_item", path: item.folder, detail: `'${item.assetId}' also exists in ${twin.folder}.` });
         }
-        return { items, references, standards: this.readStandards(problems), feedback: this.readFeedback(problems), problems };
+        const standards = this.readStandards(problems), feedback = this.readFeedback(problems);
+        return { items, references, standards, feedback, lessons: readLessons(this, (schema, file) => this.card(schema, file), feedback, problems), problems };
     }
     /** Compares the files of a version with its card, pixel by pixel. Returns null when everything matches. */
     inspectVersion(entry) {
@@ -242,15 +244,17 @@ export class ArtLibrary {
     }
     /**
      * Files what a person said about art or about the way of making it, as the agent heard it. It is a record to look at
-     * before the next drawing: no state changes, and art cannot be called approved here.
+     * before the next drawing: no state changes, and art cannot be called approved here. What they say of the correction
+     * of a lesson is kept as a report too, and is told apart from a press everywhere.
      */
     async addFeedback(input) {
+        const contents = this.scan(), lessons = new ArtLessons(this);
+        const hash = input.target === "lesson" && input.lesson && input.verdict ? checkSaidOfLesson(contents.lessons, input, (entry) => lessons.inspect(entry)) : undefined;
         const card = this.parseCard(feedbackCardSchema, {
-            format: LIBRARY_FORMAT, kind: "feedback", ...input, subject: this.checkSubject(input.subject ?? {}), reportedBy: "agent", addedAt: this.now().toISOString(),
+            format: LIBRARY_FORMAT, kind: "feedback", ...input, ...(hash ? { lesson: { ...input.lesson, hash } } : {}), subject: this.checkSubject(input.subject ?? {}), reportedBy: "agent", addedAt: this.now().toISOString(),
         });
-        if (Date.parse(card.saidAt) > this.now().getTime() + 86_400_000)
+        if (Date.parse(card.saidAt) > this.now().getTime() + (card.target === "lesson" ? CLOCK_SLACK_MS : 86_400_000))
             throw new LibraryError("BAD_CARD", "saidAt is in the future.");
-        const contents = this.scan();
         if (card.item) {
             const item = this.findItem(contents, card.item.assetId) ?? this.findItem(contents, card.item.assetId, true);
             if (!item || card.item.version !== undefined && !item.versions.some(({ version }) => version === card.item.version))
@@ -324,6 +328,12 @@ export class ArtLibrary {
             if (damage)
                 problems.push({ code: "altered_reference", path: reference.folder, detail: damage });
         }
+        const pictures = new ArtLessons(this);
+        for (const entry of contents.lessons.flatMap((lesson) => [lesson, ...lesson.corrections])) {
+            const damage = pictures.inspect(entry);
+            if (damage)
+                problems.push({ code: "altered_lesson", path: entry.folder, detail: damage });
+        }
         for (const item of contents.items) {
             for (const entry of item.versions) {
                 const damage = entry.state === "conflict" || entry.state === "altered" ? null : this.inspectVersion(entry);
@@ -368,7 +378,7 @@ export class ArtLibrary {
         return { checked: { versions: contents.items.reduce((total, item) => total + item.versions.length, 0), references: contents.references.length }, problems, repaired };
     }
     /** Summary that depends only on the cards: the same library always gives the same text. */
-    indexText({ items, references, standards, feedback }) {
+    indexText({ items, references, standards, feedback, lessons }) {
         return cardText({
             format: LIBRARY_FORMAT, kind: "index", project: this.config.project,
             items: items.map((item) => ({
@@ -377,6 +387,7 @@ export class ArtLibrary {
             })),
             standards: standards.map(({ id, state, card }) => ({ id, state, subject: card.subject, rule: card.rule, limit: card.limit })),
             ...(feedback.length ? { feedback: feedback.map(({ id, card }) => ({ id, target: card.target, keepMethod: card.keepMethod, subject: card.subject, item: card.item, aspects: [...new Set(card.points.map(({ aspect }) => aspect))] })) } : {}),
+            ...(lessons.length ? { lessons: lessons.map(({ id, state, card, corrections }) => ({ id, state, subject: card.subject, aspects: card.aspects, traits: card.traits, anyDrawing: card.anyDrawing, corrections: corrections.map(({ number, state: its }) => ({ number, state: its })) })) } : {}),
             references: references.map(({ id, folder, card }) => ({ id, folder, title: card.title, licenseConfirmed: card.licenseConfirmed, allowedUse: card.allowedUse })),
         });
     }
@@ -431,7 +442,7 @@ export class ArtLibrary {
     /** Every folder that holds versions, and whether it is a trial one. */
     itemFolders(problems) {
         const found = new Map();
-        const { references, standards, trials, production, feedback } = this.config.paths;
+        const { references, standards, trials, production, feedback, lessons } = this.config.paths;
         const visit = (folder, trial, depth) => {
             let names;
             try {
@@ -449,7 +460,7 @@ export class ArtLibrary {
                 return;
             for (const name of names) {
                 const child = folder ? `${folder}/${name}` : name;
-                if (!trial && [references, standards, trials, production, feedback].includes(child))
+                if (!trial && [references, standards, trials, production, feedback, lessons].includes(child))
                     continue;
                 visit(child, trial, depth + 1);
             }
@@ -604,7 +615,7 @@ export class ArtLibrary {
         }
     }
     itemFolder(assetId, subject, trial) {
-        const { items, trials, references, standards, production, feedback } = this.config.paths;
+        const { items, trials, references, standards, production, feedback, lessons } = this.config.paths;
         if (trial)
             return `${trials}/${assetId}`;
         const values = { project: this.config.project, ...subject, assetId };
@@ -614,7 +625,7 @@ export class ArtLibrary {
         const folder = items.replace(/\{([^{}]*)\}/g, (_, field) => values[field]);
         if (folder.split("/").some((part) => !nameSchema.safeParse(part).success))
             throw new LibraryError("BAD_NAME", `'${folder}' has a folder name that is too long or not valid.`);
-        if ([references, standards, trials, production, feedback].some((fixed) => `${folder}/`.toLowerCase().startsWith(`${fixed}/`.toLowerCase())))
+        if ([references, standards, trials, production, feedback, lessons].some((fixed) => `${folder}/`.toLowerCase().startsWith(`${fixed}/`.toLowerCase())))
             throw new LibraryError("BAD_NAME", `'${folder}' is inside a folder that the library uses for something else.`);
         if (folder.split("/").includes("versions"))
             throw new LibraryError("BAD_NAME", "'versions' cannot be the name of a folder of an item.");

@@ -1,5 +1,12 @@
 import type { ReviewAspect } from "../image/artReview.js";
 import type { ReviewPoint } from "../image/artReviewSheet.js";
+/** What is measured or asked in every drawing, and what was learned from earlier ones. */
+export type AskedAspect = ReviewAspect | "lesson";
+/** Two lessons are two things to answer for, so each one goes by its name. */
+interface Asked {
+    aspect: AskedAspect;
+    lesson?: string;
+}
 export type ReviewVerdict = "right" | "fix" | "intended";
 export interface ReviewAnswer {
     point: string;
@@ -12,15 +19,14 @@ export interface StoredReview {
     frameNumber: number;
     /** Pixels that were looked at. Another drawing needs another review. */
     imageHash: string;
-    points: Array<Pick<ReviewPoint, "id" | "aspect" | "region" | "doubt">>;
+    points: Array<Pick<ReviewPoint, "id" | "region" | "doubt"> & Asked>;
     answers: ReviewAnswer[];
     /** What an earlier review of these same pixels said to fix. It stands: looking again does not correct a drawing. */
     saidToFix: EarlierAnswer[];
     /** What was measured in these same pixels in an earlier review. A light is only measured when it is named, and leaving it out does not settle it. */
     doubted: EarlierAnswer[];
 }
-interface EarlierAnswer {
-    aspect: ReviewAspect;
+interface EarlierAnswer extends Asked {
     seen: string;
     verdict: ReviewVerdict;
 }
@@ -37,9 +43,8 @@ export declare class ArtReviews {
     /** The review of exactly these pixels, when it was answered. */
     of(imageHash: string): StoredReview | undefined;
 }
-interface Said {
+interface Said extends Asked {
     frame: number;
-    aspect: ReviewAspect;
     seen: string;
 }
 export interface ReviewSummary {
