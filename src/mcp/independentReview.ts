@@ -32,6 +32,7 @@ export const LOOKED_AT = {
   overlap: "Where one part passes in front of another, is it clear which one is in front, and where each of them ends?",
   readability: "At real size and as a shape, what cannot be recognized, or is taken for something else? Does it get lost on one of the grounds?",
   coherence: "Does every part belong to the same thing: material, joints, line, detail and light? Is there a piece that nothing explains?",
+  how_much_it_harms: "Weigh a finding by what it does to how the drawing reads, not by how large the place is. High: at real size or in the shape alone, a main part or the whole reads as something else, or as nothing, also when that is on only one of the grounds. Medium: the part is recognized, but looks loose, broken, without a use, or unlike the rest. Low: it is seen only when enlarged, and nothing is understood differently. One cause is one finding, with the weight of all that it does. A few pixels can harm a whole part, as where two parts join, unless being thin is the idea there.",
   before_you_write: "What is good only when enlarged is not yet good at real size: say in which picture you see it. See that each doubt of your first impression became a finding or got an answer. When a big problem is found, look for the smaller ones in the same place too.",
 } as const;
 export const REVIEW_ASPECTS = ["anatomy", "proportion", "posture", "overlap", "readability", "coherence"] as const satisfies ReadonlyArray<keyof typeof LOOKED_AT>;

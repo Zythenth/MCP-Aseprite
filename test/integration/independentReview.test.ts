@@ -59,6 +59,7 @@ describe("the look of somebody who did not make it", () => {
     expect(files).toEqual(["1-real-size.png", "2-enlarged.png", "3-grounds.png", "4-shape.png", "5-part-1.png", "review.json"]);
     const packet = fs.readFileSync(path.join(seen, "review.json"), "utf8");
     for (const hidden of ["lost in front", "Darker steel", "limit", "crane", "afar"]) expect(packet).not.toContain(hidden);
+    expect(JSON.parse(packet).questions.how_much_it_harms, "the weight comes from what it does, and not from its size").toMatch(/not by how large the place is[^]*unless being thin is the idea/);
     expect(fs.readFileSync(path.join(folder, "artist.json"), "utf8"), "not even by accident, in the folder beside it").not.toMatch(/lost in front|afar/);
     const real = decodePngBufferSync(fs.readFileSync(path.join(seen, "1-real-size.png")));
     expect(real.width, "three grounds and the shape, each with the pixels it has").toBe(4 * 32 + 5 * 8);
