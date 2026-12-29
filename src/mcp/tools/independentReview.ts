@@ -13,6 +13,7 @@ import type { PixelRegion } from "../../image/spriteMap.js";
 import { getAllowedRoots, resolveProjectPath, resolveProjectRoot, validateDirectoryPath } from "../../security/fileAccess.js";
 import { ArtReviewFolder, findingInput, KNEW, PICTURES, REVIEW_ASPECTS, type ArtistDefect } from "../independentReview.js";
 import { nobodyLooked, type LessonsInUse } from "../lessonsInUse.js";
+import { paintedRegion, placesToShow } from "../pointedOut.js";
 import { heldBack, shownFrames, StillToFix } from "../refinement.js";
 import type { ReviewState } from "../reviewState.js";
 import { bridgeToolError, bridgeToolResult } from "./common.js";
@@ -33,16 +34,10 @@ function newFolder(wanted: string | undefined): string {
 }
 const oldFolder = (folder: string): string => { const roots = getAllowedRoots(); return validateDirectoryPath(folder, roots, true, resolveProjectRoot(undefined, roots)); };
 const boxOf = ([x, y, width, height]: number[]): PixelRegion => ({ x, y, width, height });
-/** The smallest region with everything that is drawn, in any of the frames. */
-function paintedIn(images: readonly ImageBuffer[]): number[] {
-  const found = images.flatMap(({ width, height, data }) => {
-    let [left, top, right, bottom] = [width, height, -1, -1];
-    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) if (data[(y * width + x) * 4 + 3] > 0) { left = Math.min(left, x); right = Math.max(right, x); top = Math.min(top, y); bottom = Math.max(bottom, y); }
-    return right < 0 ? [] : [{ x: left, y: top, width: right - left + 1, height: bottom - top + 1 }];
-  });
-  if (found.length === 0) throw new Error("There is nothing drawn to look at.");
-  const { x, y, width, height } = joinRegions(found);
-  return [x, y, width, height];
+function paintedIn(images: readonly ImageBuffer[]): PixelRegion {
+  const painted = paintedRegion(images);
+  if (!painted) throw new Error("There is nothing drawn to look at.");
+  return painted;
 }
 const apart = (a: PixelRegion, b: PixelRegion): boolean => a.x >= b.x + b.width || b.x >= a.x + a.width || a.y >= b.y + b.height || b.y >= a.y + a.height;
 
@@ -70,20 +65,24 @@ export function registerIndependentReviewTools(server: McpServer, dispatcher: Co
         if (unknown) throw new Error(nobodyLooked(unknown));
         const outside = parts.find(([x, y, across, down]) => across < 1 || down < 1 || x + across > width || y + down > height);
         if (outside) throw new Error(`The part ${outside.join(",")} is outside the drawing, which has ${width}x${height} pixels.`);
-        const shown = parts.map(boxOf), { interventions = [] } = await dispatcher.send<any>("get_painting_log", { limit: 500 }).catch(() => ({}));
+        const painted = paintedIn(frames.map(({ image }) => image)), shown = parts.map(boxOf), { interventions = [] } = await dispatcher.send<any>("get_painting_log", { limit: 500 }).catch(() => ({}));
         const elsewhere = interventions.filter((one: any) => one.bounds && !one.undone && frames.some(({ frameNumber }) => frameNumber === one.frameNumber) && shown.every((part) => apart(part, one.bounds))).map(({ bounds }: any) => bounds as PixelRegion);
         if (elsewhere.length) shown.push(joinRegions(elsewhere));
+        // Nobody tells the reviewer that a person had pointed there: they only see it from close, as any other part.
+        const pointedOut = placesToShow(frames.flatMap(({ image }) => lessons?.pointedOut(image) ?? []), shown, painted);
+        shown.push(...pointedOut);
         const colors = (grounds ?? []).map((ground): Rgb => { const color = parseHexColor(ground); if (!color) throw new Error(`'${ground}' is not a color as #RRGGBB.`); return [color.r, color.g, color.b]; });
         const defects = hashes.flatMap((hash) => reviews.art.defectsOf(hash)).map((defect, index) => ({ id: `artist-${index + 1}`, ...defect }) as ArtistDefect);
         const drawing = path.basename(String(canvases[0].filename ?? "")).replace(/\.[^.]*$/, "") || "drawing";
         const review = ArtReviewFolder.create(newFolder(folder), {
-          drawing, width, height, painted: paintedIn(frames.map(({ image }) => image)), frames: frames.map(({ frameNumber }) => frameNumber), imageHashes: hashes, views: reviewPictures(frames, { parts: shown, grounds: colors.length ? colors : REVIEW_GROUNDS }),
+          drawing, width, height, painted: [painted.x, painted.y, painted.width, painted.height], frames: frames.map(({ frameNumber }) => frameNumber), imageHashes: hashes, views: reviewPictures(frames, { parts: shown, grounds: colors.length ? colors : REVIEW_GROUNDS }),
           parts: shown.map(({ x, y, width: across, height: down }) => [x, y, across, down]), asked, defects, lessons: [...(lessons?.ofSprite() ?? [])], alsoLookFor: lessons?.source?.questions?.() ?? [], round: reviews.outside.length + 1,
         });
         reviews.lookedFromOutside({ folder: review.folder, frames: frames.map(({ frameNumber }) => frameNumber), imageHashes: hashes });
         return bridgeToolResult({
           success: true, documentId: canvases[0].documentId, revision: canvases[0].revision, folder: review.folder, pictures: review.packet.pictures.map(({ file, shows }) => `${file}: ${shows}`), sealedOfYours: defects.length,
           ...(elsewhere.length ? { alsoShown: "You painted outside of 'parts' too, so that place is shown from close as well." } : {}),
+          ...(pointedOut.length ? { shownWithoutSaying: `The person criticized an earlier version of this drawing at ${pointedOut.map(({ x, y, width: across, height: down }) => [x, y, across, down].join(",")).join(" and ")}, so that is shown from close. Do not tell the reviewer why.` } : {}),
           giveTheReviewer: `Look at the pictures in ${path.join(review.folder, PICTURES)}, all of them, and at nothing else of this project. Read review.json there for the questions. Then call record_art_review with step 'first_look' and folder ${review.folder}.`,
           next: "Give it to somebody who did not make this and does not know why it is as it is: another agent with a new context, or a person. Say nothing about the drawing, its problems or your reasons. If you answer it yourself, it is told as yours and does not count.",
         });

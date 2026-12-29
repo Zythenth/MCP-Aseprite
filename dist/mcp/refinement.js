@@ -1,6 +1,7 @@
 import { hashPixels } from "../image/pixelHash.js";
 import { ArtReviewFolder } from "./independentReview.js";
-import { summarizeReviews } from "./artReviews.js";
+import { area, isAbout, isPlaceIn } from "./pointedOut.js";
+import { leftAsIs, summarizeReviews } from "./artReviews.js";
 /** After this many different drawings of a frame with something to fix, since the user last answered, they see it as it is, with what is still open. Otherwise it could go on for ever. */
 export const MOST_ROUNDS = 5;
 export class StillToFix extends Error {
@@ -77,6 +78,42 @@ function rounds(reviews, frame) {
     return reviews.art.snapshot().filter(({ frameNumber, imageHash, answers, saidToFix, at = 0 }) => frameNumber === frame && at > reviews.answeredAt
         && (answers.some(({ verdict }) => verdict === "fix") || saidToFix.length > 0 || outsideLooks(reviews, [imageHash]).some(({ toFix, missed }) => toFix.length + missed.length > 0))).length;
 }
+/**
+ * What the artist and who looked from outside leave as it is, in a place that the person had already pointed at. That all of
+ * them find it small says nothing of what the person finds: they were the ones who did not. It counts while the pixels of
+ * that place are the ones that it was said of, whatever changed elsewhere and whatever was answered later.
+ */
+export function stillThere(reviews, frames) {
+    const found = [], answered = reviews.art.snapshot().filter(({ answers }) => answers.length > 0), looks = reviews.outside.map(({ folder, imageHashes }) => ({ imageHashes, status: read(folder) }));
+    for (const { hash, pointedOut = [] } of frames) {
+        /** Of these places, the ones that are the same in another drawing. The smallest first: its words are the closest. */
+        const sameIn = (other) => (other === hash ? [...pointedOut] : pointedOut.filter(({ pixels }) => answered.some(({ imageHash, pointedOut: then }) => imageHash === other && then?.some((one) => one.pixels === pixels)))).sort((a, b) => area(a.region) - area(b.region));
+        const add = ({ aspect, seen, lesson }, region, places, here) => {
+            const place = places.find((one) => one.lesson === lesson) ?? places.find((one) => region && isAbout(region, one.region));
+            const said = place ?? (lesson === undefined || !here ? undefined : { lesson, quoted: reviews.lessonsInUse()?.find(({ id }) => id === lesson)?.quoted ?? "" });
+            if (said && !found.some((one) => one.seen === seen))
+                found.push({ aspect, seen, lesson: said.lesson, quoted: said.quoted });
+        };
+        for (const review of answered) {
+            const here = review.imageHash === hash, places = sameIn(review.imageHash);
+            if (here || places.length)
+                for (const { at, ...left } of leftAsIs(review))
+                    add(left, at ? { x: at[0], y: at[1], width: 1, height: 1 } : null, places, here);
+        }
+        for (const { imageHashes, status } of looks) {
+            if (!status?.reviewer || status.own)
+                continue;
+            const here = imageHashes.includes(hash), places = here ? sameIn(hash) : imageHashes.flatMap(sameIn), [x, y, width, height] = status.painted;
+            if (here || places.length)
+                for (const { finding, lesson } of [...status.limits, ...status.disagreed]) {
+                    const region = { x: finding.region[0], y: finding.region[1], width: finding.region[2], height: finding.region[3] };
+                    // What is about most of the drawing covers every place, and is about none of them.
+                    add({ aspect: finding.aspect, seen: finding.seen, lesson }, isPlaceIn(region, { x, y, width, height }) ? region : null, places, here);
+                }
+        }
+    }
+    return found;
+}
 /** Frames that had something to fix, were changed, and were not looked at again. */
 export const notLookedAgain = (reviews, frames) => frames.filter(({ frameNumber, hash }) => !reviews.art.of(hash) && reviews.art.toFixBefore(frameNumber, hash).length > 0).map(({ frameNumber }) => frameNumber);
 /** Why these frames do not go to the user yet, or null. Each frame has its own rounds, so one that took too many frees no other. */
@@ -87,6 +124,8 @@ export function heldBack(reviews, frames, { alone = false } = {}) {
     // A look that missed something is no look, and neither is one at the drawing from before the correction.
     const before = alone ? [] : held.map((frame) => leftBefore(reviews, frame)), lost = before.some((one) => one.lost > 0);
     const another = alone ? [] : [...before.flatMap(({ left }) => left), ...hashes.flatMap((hash) => { const here = outsideLooks(reviews, [hash]).filter((look) => !look.own); return here.some(({ satisfactory }) => satisfactory) ? [] : here.flatMap(({ missed }) => missed.map(({ defect }) => defect)); })];
+    // Whoever painted cannot settle this alone, and asking somebody else to look does not settle it either.
+    const there = alone ? [] : stillThere(reviews, held);
     const some = (seen) => seen.slice(0, 3).map((one) => `"${(typeof one === "string" ? one : one.seen).slice(0, 100)}"`).join("; ");
     const why = [
         ...(toFix.length ? [["to_fix", `${toFix.length} thing(s) are still to fix: ${some(toFix)}. Go on refining, and review again. When one of them does not get better, answer 'limit' and say what you tried.`]] : []),
@@ -94,8 +133,9 @@ export function heldBack(reviews, frames, { alone = false } = {}) {
         ...(waiting.length ? [["not_answered", `${waiting.length} thing(s) of the look from outside wait for the answer of the artist, in record_art_review: ${some(waiting)}.`]] : []),
         ...(again.length ? [["not_looked_again", `Frame ${again.join(", ")} had something to fix and is another drawing now. Look at it again with review_artwork.`]] : []),
         ...(another.length || lost ? [["needs_another_look", `${another.length ? `The last look from outside left ${another.length} thing(s) open: ${some(another)}.` : ""}${another.length && lost ? " " : ""}${lost ? "A review from outside of this drawing is gone or was changed, and nobody knows what it left open." : ""} Your own eyes do not close that: have somebody else look at the drawing as it is now, with prepare_art_review.`]] : []),
+        ...(there.length ? [["pointed_out_before", `The person already criticized this place of the drawing${there[0].quoted ? ` ("${there[0].quoted.slice(0, 160)}")` : ""}, and ${there.length} thing(s) there stay as they are: ${some(there)}. That it is small, on purpose or a limit is theirs to say. Go on refining it. When nothing better is left to try, ask with asIs, and say in it what is still there and what you tried.`]] : []),
     ];
     return why.length ? { causes: why.map(([cause]) => cause), message: why.map(([, text]) => text).join(" ") } : null;
 }
-export const shownFrames = (frames) => frames.map(({ frameNumber, image }) => ({ frameNumber, hash: hashPixels(image) }));
+export const shownFrames = (frames, lessons) => frames.map(({ frameNumber, image }) => ({ frameNumber, hash: hashPixels(image), ...(lessons ? { pointedOut: lessons.pointedOut(image) } : {}) }));
 //# sourceMappingURL=refinement.js.map

@@ -93,10 +93,12 @@ export function pointText(text) {
 }
 const HELD_FOR_PEOPLE = {
     to_fix: "com algo por corrigir", taken_back: "com algo que a IA disse para corrigir e deixou como estava", not_answered: "sem resposta da IA ao que o revisor achou", not_looked_again: "sem a IA olhar de novo o que corrigiu",
-    needs_another_look: "sem outra revisão de fora, embora a última tenha deixado algo em aberto", no_outside_look: "sem a revisão de fora que este projeto pede",
+    needs_another_look: "sem outra revisão de fora, embora a última tenha deixado algo em aberto", pointed_out_before: "com algo que a IA deixou como está num lugar que você já criticou", no_outside_look: "sem a revisão de fora que este projeto pede",
 };
 /** What the person reads when something that was held is shown anyway. */
 export const shownAnyway = (causes, reason) => `Mostrado ${causes.map((cause) => HELD_FOR_PEOPLE[cause]).join(", e ")}. O motivo, segundo a IA: ${reason}`;
+/** What stays as it is where the person had already criticized: their words, and what the AI says of it. */
+export const pointedOutForPeople = (there) => there.slice(0, 3).map(({ aspect, seen, quoted }) => `Você já criticou este lugar${quoted ? ` (“${quoted.slice(0, 90)}”)` : ""}, e a IA deixou como está (${aspectForPeople({ aspect })}): “${seen.slice(0, 110)}”`);
 const REVIEWERS = { other_agent: "outra IA", person: "uma pessoa", artist: "a própria IA que desenhou" };
 /** What the person reads about the look of somebody else. Who that was is what the agent wrote down. */
 export function outsideReviewForPeople(review) {

@@ -1,3 +1,4 @@
+import { pixelsAt } from "./pointedOut.js";
 /** When a problem of each kind can first be seen in a drawing that is being painted. */
 const SEEN_IN = {
     sketch: ["silhouette", "proportion", "anatomy"], blocks: ["silhouette", "proportion", "anatomy", "contact"], silhouette: ["silhouette", "proportion", "anatomy", "contact", "outline"],
@@ -38,6 +39,10 @@ export class LessonsInUse {
             this.waiting = null;
         }
         return this.reviews.lessonsInUse() ?? [];
+    }
+    /** Where the person criticized an earlier version of this drawing, as it is in the library now. */
+    pointedOut(image) {
+        return (this.source?.pointedOut?.(image) ?? []).map((one) => ({ ...one, pixels: pixelsAt(image, one.region) }));
     }
     /** How many there are, when nobody looked for the ones of this sprite. */
     neverLookedUp() {

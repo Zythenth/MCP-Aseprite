@@ -8,7 +8,7 @@ import { decideWaiting, listWaiting, nameWaiting } from "../../library/decisions
 import { ProjectDelivery } from "../../library/delivery.js";
 import { ArtLibrary } from "../../library/library.js";
 import { ArtProduction, countProduction, PRODUCTION_STATES } from "../../library/production.js";
-import { ArtLessons, describeCorrection, goesOn, isNo } from "../../library/lessons.js";
+import { ArtLessons, bestCorrection, describeCorrection, goesOn, isGoodExample, isNo } from "../../library/lessons.js";
 import { addReviewGap, questionsOfGaps } from "../../library/reviewGaps.js";
 import { LibraryError, loadLibraryConfig, nameSchema, resolveLibraryRoot } from "../../library/libraryConfig.js";
 import { FEEDBACK_ASPECTS, limitSchema, VERDICTS } from "../../library/cards.js";
@@ -19,7 +19,8 @@ import { loadProfile } from "../../project-profile/profile.js";
 import { readPositions, writePositions } from "../../export/anchors.js";
 import { checkSprite } from "../projectProfile.js";
 import { summarizeReviews } from "../artReviews.js";
-import { MOST_ROUNDS, notLookedAgain, outsideReviewOf, tellOutside } from "../refinement.js";
+import { isPlaceIn, isVersionOf, paintedRegion } from "../pointedOut.js";
+import { MOST_ROUNDS, notLookedAgain, outsideReviewOf, shownFrames, stillThere, tellOutside } from "../refinement.js";
 import { decodeBridgeCanvas } from "../../image/bridgeCanvas.js";
 import { hashPixels } from "../../image/pixelHash.js";
 import { bridgeToolError } from "./common.js";
@@ -89,6 +90,7 @@ function notReady(library, what, feedback) {
             ...(waits.length ? [["not_answered", `${waits.length} thing(s) of the look from outside waited for the answer of the artist: ${some(waits)}.`]] : []),
             ...(again.length ? [["not_looked_again", `frame ${again.join(", ")} had something to fix, and you did not look at the new drawing with review_artwork.`]] : []),
             ...(earlier.length || missed || look?.lost ? [["needs_another_look", `the last look from outside ${earlier.length ? `was at another drawing, and left this open: ${some(earlier)}` : missed ? "missed something that the artist saw" : "is gone or was changed, and nobody knows what it left open"}. Have somebody else look at it as it is now, with prepare_art_review.`]] : []),
+            ...(entry.card.pointedOut ? [["pointed_out_before", `the person had already criticized this place, and this was left there: ${some(entry.card.pointedOut)}. That it is small, on purpose or a limit is theirs to say. Go on refining it, or say in asIs what is still there and what you tried.`]] : []),
         ]),
         // After enough rounds, what is still to fix is told. That somebody else looked is still asked for.
         ...(asked && !(look?.satisfactory && (enough || look.missing.length === 0)) ? [["no_outside_look", `it needs the look of somebody who did not make it, and this project asks for it. ${look?.missing.length ? `Missing: ${look.missing.join("; ")}.` : "Start with prepare_art_review."}`]] : []),
@@ -153,6 +155,26 @@ export function registerLibraryTools(server, dispatcher, window, reviews, inUse,
                 }
                 catch {
                     return null;
+                }
+            },
+            pointedOut: (image) => {
+                try {
+                    const library = open(), { lessons, feedback } = library.scan(), art = new ArtLessons(library), painted = paintedRegion([image]);
+                    return lessons.filter(({ state }) => state === "open").flatMap((entry) => {
+                        // The agent may read a criticism again and mark another place. Only the person ends the one before.
+                        const chain = [entry, ...art.replacedBy(entry)], best = bestCorrection(entry);
+                        if (best && isGoodExample(best.state))
+                            return [];
+                        return chain.flatMap((one) => {
+                            const { region } = one.card.picture;
+                            if (!region || !painted || !isPlaceIn(region, painted) || art.inspect(one) || !isVersionOf(image, art.picture(one)))
+                                return [];
+                            return [{ lesson: entry.id, quoted: inOneLine(one.card.excerpt ?? feedback.find(({ id }) => id === one.card.from[0])?.card.quote ?? "", 300) ?? "", region }];
+                        });
+                    });
+                }
+                catch {
+                    return [];
                 }
             },
             questions: () => { try {
@@ -268,9 +290,9 @@ export function registerLibraryTools(server, dispatcher, window, reviews, inUse,
             const measured = { ...await measureCapture(capture), ...(outsideProfile ? { outsideProfile: outsideProfile.map(({ rule, message, frames, count }) => ({ rule, message, ...(frames ? { frames } : {}), ...(count ? { count } : {}) })) } : {}) };
             const hashes = capture.frames.map(hashPixels), shown = hashes.map((hash, index) => ({ frameNumber: index + 1, hash })), look = reviews && outsideReviewOf(reviews, shown), again = reviews ? notLookedAgain(reviews, shown) : [];
             const selfReview = reviews && summarizeReviews(reviews.art, hashes);
-            const outsideReview = look ? tellOutside(look) : null;
+            const outsideReview = look ? tellOutside(look) : null, there = reviews ? stillThere(reviews, shownFrames(capture.frames.map((image, index) => ({ frameNumber: index + 1, image })), inUse)).slice(0, 24) : [];
             const { version, card } = await library.submit({
-                outsideReview,
+                outsideReview, pointedOut: there.length ? there : undefined,
                 selfReview: selfReview && { ...selfReview, notLookedAgain: again, toFix: selfReview.toFix.slice(0, 64), takenBack: selfReview.takenBack.slice(0, 64), limits: selfReview.limits.slice(0, 64), doubtsSetAside: selfReview.doubtsSetAside.slice(0, 64) },
                 assetId, subject: about, trial, consulted, measured, markers: { anchors: capture.anchors.map(({ name, positions }) => ({ name, positions: writePositions(positions) })), events }, agentOpinion: opinion ?? null,
                 frames: capture.frames, durationsMs: capture.durationsMs, tags: capture.tags, artFile: { extension: ".aseprite", bytes: capture.document },
@@ -352,7 +374,7 @@ export function registerLibraryTools(server, dispatcher, window, reviews, inUse,
     }, async ({ id, from, excerpt, aspects, traits, anyDrawing, diagnosis, principle, lookFor, picture: shown, over, replaces, ...about }) => {
         try {
             const { card } = await new ArtLessons(open()).add({ id, from, excerpt, aspects, traits, anyDrawing, diagnosis, principle, lookFor, over, replaces, subject: about, picture: await lessonPicture(shown) });
-            return answer({ pictures: [], body: { success: true, id: card.id, about: card.subject, traits: card.traits, next: "After you correct it, file the result with library_record_correction. Nothing here is approved." } });
+            return answer({ pictures: [], body: { success: true, id: card.id, about: card.subject, traits: card.traits, next: `After you correct it, file the result with library_record_correction. Nothing here is approved.${card.picture.region ? "" : " You did not mark where the problem is, so nothing will ask about that place in the next versions of this drawing: file it again under another id, with 'region' and 'replaces'."}` } });
         }
         catch (error) {
             return failure(error);

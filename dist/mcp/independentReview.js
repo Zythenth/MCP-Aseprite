@@ -279,7 +279,7 @@ export class ArtReviewFolder {
     }
     status() {
         const artist = this.artist(), steps = this.steps(), first = steps.first?.value, asked = steps.asked?.value, compared = steps.compared?.value, answered = steps.answers?.value, answers = answered?.answers ?? null;
-        const findings = this.findings(), of = (verdict) => (answers ?? []).filter((one) => one.verdict === verdict).map(({ finding, why, tried }) => ({ finding: findings.find(({ id }) => id === finding), why, tried }));
+        const findings = this.findings(), of = (verdict) => (answers ?? []).filter((one) => one.verdict === verdict).map(({ finding, why, tried }) => { const lesson = compared?.lessons.find((other) => other.back && other.finding === finding)?.lesson; return { finding: findings.find(({ id }) => id === finding), why, tried, ...(lesson ? { lesson } : {}) }; });
         const said = (compared?.artist ?? []).map((one) => ({ ...one, matters: Boolean(answered?.matters.includes(one.defect)), defect: artist.defects.find(({ id }) => id === one.defect) }));
         // What the artist sees and the reviewer does not is never settled by the reviewer alone.
         const missed = said.filter(({ result, severity, matters }) => result !== "same" && (matters || (result === "missed" && severity !== "low"))).map(({ defect, why, seen }) => ({ defect, why: why ?? seen }));
@@ -295,7 +295,7 @@ export class ArtReviewFolder {
             ...(toFix.length ? [`${toFix.length} finding(s) to fix, and then a new review`] : []),
         ];
         return {
-            id: this.packet.id, reviewer: first?.reviewer ?? null, own, blind: Boolean(first && !own && first.reviewer.knew.every((one) => one === "nothing")), guided: this.packet.alsoLookFor.length > 0,
+            id: this.packet.id, painted: this.packet.painted, reviewer: first?.reviewer ?? null, own, blind: Boolean(first && !own && first.reviewer.knew.every((one) => one === "nothing")), guided: this.packet.alsoLookFor.length > 0,
             satisfactory: Boolean(first && compared && !own && missed.length === 0 && (answered || disputed.length === 0)), missing, missed, missedSmall, disputed,
             notMet: (asked?.asked ?? []).filter(({ met }) => met !== "yes").map(({ item }) => artist.asked[item - 1]), back: (compared?.lessons ?? []).filter(({ back }) => back).map(({ lesson }) => lesson),
             open: answers ? [] : findings, toFix,

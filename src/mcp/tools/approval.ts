@@ -13,9 +13,10 @@ import { resolveAnimationPlayback, type AnimationInspection } from "../animation
 import { withoutPoints, type AnimationWorkflowState, type TargetSelection } from "../animationWorkflowState.js";
 import { ApprovalError, pointsThatFit, receiptOf, type ApprovalReceipt, type ApprovalState } from "../approvalState.js";
 import { summarizeReviews } from "../artReviews.js";
-import { heldBack, outsideReviewOf, shownFrames, StillToFix, tellOutside } from "../refinement.js";
+import { heldBack, outsideReviewOf, shownFrames, stillThere, StillToFix, tellOutside } from "../refinement.js";
+import type { LessonsInUse } from "../lessonsInUse.js";
 import type { ReviewState } from "../reviewState.js";
-import { outsidePointsForPeople, outsideReviewForPeople, reviewPointsForPeople, shownAnyway } from "../../approval/labels.js";
+import { outsidePointsForPeople, outsideReviewForPeople, pointedOutForPeople, reviewPointsForPeople, shownAnyway } from "../../approval/labels.js";
 import { hashPixels } from "../../image/pixelHash.js";
 import { bridgeToolError } from "./common.js";
 
@@ -54,7 +55,7 @@ function describe(approval: StoredApproval): object {
   };
 }
 
-export function registerApprovalTools(server: McpServer, dispatcher: CommandDispatcher, stateTracker: BridgeState, approvals: ApprovalState, workflow?: AnimationWorkflowState, reviews?: ReviewState): void {
+export function registerApprovalTools(server: McpServer, dispatcher: CommandDispatcher, stateTracker: BridgeState, approvals: ApprovalState, workflow?: AnimationWorkflowState, reviews?: ReviewState, lessons?: LessonsInUse): void {
   server.tool(
     "request_human_approval",
     "Shows the art to the user in Aseprite, enlarged and moving, and only a press of theirs decides. Without tagNames or frameNumber it shows every tag, or the whole timeline. It holds for the pixels, durations and order shown, and ends when they change. If the answer is 'pending', call again with the approvalId. Final exports need an approved one.",
@@ -78,14 +79,14 @@ export function registerApprovalTools(server: McpServer, dispatcher: CommandDisp
           const { art, document } = await freeze(dispatcher, stateTracker, inspection, tagNames, frameNumber);
           // Approving accepts what is still open in the work about these very animations, so it has to be on the screen.
           // What the program accuses in the others that are shown is there too, also when no work is about them.
-          const shown = shownFrames(art.frames), held = reviews && heldBack(reviews, shown);
+          const shown = shownFrames(art.frames, lessons), held = reviews && heldBack(reviews, shown);
           if (held && !asIs) throw new StillToFix(`${held.message} Nothing was shown. If the user asked to see it as it is, say so in asIs.`);
           const reviewed = reviews && summarizeReviews(reviews.art, art.frames.map(({ image }) => hashPixels(image)));
           const real = <T extends { frame: number }>(points: readonly T[]): T[] => points.map((point) => ({ ...point, frame: art.frames[point.frame - 1].frameNumber }));
           const ofReview = reviewed ? reviewPointsForPeople({ toFix: real(reviewed.toFix), takenBack: real(reviewed.takenBack), doubtsSetAside: real(reviewed.doubtsSetAside), limits: real(reviewed.limits) }) : [];
           const outside = reviews && outsideReviewOf(reviews, shown);
           if (outside) ofReview.push(...outsidePointsForPeople(outside));
-          if (reviews) art.outsideReview = outsideReviewForPeople(outside ? tellOutside(outside) : null);
+          if (reviews) art.outsideReview = [...pointedOutForPeople(stillThere(reviews, shown)), ...outsideReviewForPeople(outside ? tellOutside(outside) : null)];
           const points = [...ofReview, ...(workflow ? [...(workflow.isAbout(art.animations) ? workflow.openPoints() : []), ...workflow.warningPoints(art.animations)] : [])];
           if (points.length) {
             const accepted = approvals.current({ document, frames: art.frames, sequences: art.animations.map(({ frameNumbers }) => frameNumbers) })?.acceptedPoints ?? [];

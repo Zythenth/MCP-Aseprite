@@ -194,8 +194,8 @@ export class ArtLessons {
     }
   }
 
-  /** The lessons that this one took the place of, one after the other. */
-  private replacedBy(lesson: LessonEntry): LessonEntry[] {
+  /** The lessons that this one took the place of, one after the other. A better reading keeps the criticism, and does not end what the earlier ones pointed at. */
+  public replacedBy(lesson: LessonEntry): LessonEntry[] {
     const { lessons } = this.library.scan(), chain: LessonEntry[] = [];
     for (let next = lesson.card.replaces; next && !chain.some(({ id }) => id === next);) {
       const old = lessons.find(({ id }) => id === next);

@@ -184,6 +184,12 @@ export declare const candidateCardSchema: z.ZodObject<{
         }, z.core.$strict>>;
         doubts: z.ZodNumber;
     }, z.core.$strict>>;
+    pointedOut: z.ZodOptional<z.ZodArray<z.ZodObject<{
+        aspect: z.ZodString;
+        seen: z.ZodString;
+        lesson: z.ZodString;
+        quoted: z.ZodString;
+    }, z.core.$strict>>>;
     outsideReview: z.ZodOptional<z.ZodNullable<z.ZodObject<{
         id: z.ZodString;
         frames: z.ZodNumber;

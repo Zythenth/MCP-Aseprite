@@ -84,7 +84,8 @@ export function registerArtReviewTools(server, dispatcher, reviews, lessons) {
             const learned = (lessons?.ofSprite() ?? []).map((lesson, index, all) => ({ lesson, point: `lesson-${index + 1}`, compared: lessons?.source?.compare(lesson.id, all.map(({ id }) => id)) ?? null })), unknown = lessons?.neverLookedUp() ?? 0;
             const corrected = reviews.art.toFixBefore(canvas.frameNumber, imageHash).slice(0, LARGEST_CORRECTED).map(({ at, seen }) => `${at?.join(",")}: ${seen.slice(0, 160)}`);
             const id = randomBytes(4).toString("hex");
-            reviews.art.open({ id, frameNumber: canvas.frameNumber, imageHash, points: [...points.map(({ id: point, aspect, region, doubt }) => ({ id: point, aspect, region, doubt })), ...learned.map(({ lesson, point }) => ({ id: point, aspect: "lesson", lesson: lesson.id }))] });
+            const pointedOut = lessons?.pointedOut(image) ?? [];
+            reviews.art.open({ id, frameNumber: canvas.frameNumber, imageHash, ...(pointedOut.length ? { pointedOut } : {}), points: [...points.map(({ id: point, aspect, region, doubt }) => ({ id: point, aspect, region, doubt })), ...learned.map(({ lesson, point }) => ({ id: point, aspect: "lesson", lesson: lesson.id }))] });
             const withPicture = learned.filter(({ compared }) => compared).map(({ point }) => point), pictureOf = (point) => withPicture.includes(point) ? pictures.length + withPicture.indexOf(point) + 1 : undefined;
             const said = (region) => {
                 const one = region && log.filter(({ bounds }) => covers(bounds, region)).sort((a, b) => a.bounds.width * a.bounds.height - b.bounds.width * b.bounds.height)[0];
@@ -100,6 +101,7 @@ export function registerArtReviewTools(server, dispatcher, reviews, lessons) {
                             points: [...points.map(({ region, aspect: _aspect, ...point }) => ({ ...point, ...(point.id.startsWith("contact") || point.id.startsWith("light") ? said(region) : {}), ...(point.id.startsWith("proportion") && corrected.length ? { correctedSinceTheLastReview: corrected } : {}) })), ...learned.map(({ lesson, point }) => ({
                                     id: point, ...(pictureOf(point) ? { pictures: [pictureOf(point)] } : {}), lesson: lesson.id, pointedOut: lesson.quoted, lookFor: lesson.lookFor,
                                 }))],
+                            ...(pointedOut.length ? { theyPointedHere: pointedOut.map(({ lesson, quoted, region: { x, y, width, height } }) => ({ lesson, at: `${x},${y} ${width}x${height}`, said: quoted })), inThosePlaces: "They said this of an earlier version of this very drawing. What stays as it is there is not yours to call a limit: they are asked about it." } : {}),
                             ...(possibleLights.length ? { mayGiveLight: possibleLights.map(({ x, y, width, height }) => `${x},${y} ${width}x${height}`) } : {}),
                             ...(moreMeetings ? { moreDoubts: `${moreMeetings} more place(s) where parts do not hold each other. Fix these and review again to see them.` } : {}),
                             next: "Look at each picture, then call again with reviewId and an answer to every point. A 'doubt' was measured and may be on purpose. What has no doubt was not approved by any measurement.",

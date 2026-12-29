@@ -1,5 +1,6 @@
 import type { Subject } from "../library/cards.js";
 import type { ImageBuffer } from "../image/png.js";
+import { type Criticized, type PointedOut } from "./pointedOut.js";
 import type { LessonNote, ReviewState } from "./reviewState.js";
 /** What a search says of the drawing that will be made. */
 export type DrawingInMind = Subject & {
@@ -17,6 +18,8 @@ export interface LessonSource {
         image: ImageBuffer;
         panels: string[];
     } | null;
+    /** The places that were criticized in earlier versions of this very drawing, looked up or not, while the person approved no correction of them. */
+    pointedOut?(image: ImageBuffer): Criticized[];
     /** What earlier outside looks did not see, as questions for the next one. */
     questions?(): string[];
     /** Files one more of them. */
@@ -45,6 +48,8 @@ export declare class LessonsInUse {
     found(lessons: readonly LessonNote[], about?: DrawingInMind): void;
     /** Those of the active sprite. */
     ofSprite(): readonly LessonNote[];
+    /** Where the person criticized an earlier version of this drawing, as it is in the library now. */
+    pointedOut(image: ImageBuffer): PointedOut[];
     /** How many there are, when nobody looked for the ones of this sprite. */
     neverLookedUp(): number;
     /** One of them, once for each sprite, when what was just painted lets it be seen. */

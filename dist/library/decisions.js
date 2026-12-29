@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { agentText, plainText } from "../approval/approvalWindow.js";
-import { deviationsForPeople, outsideReviewForPeople, selfReviewForPeople, warningForPeople } from "../approval/labels.js";
+import { deviationsForPeople, outsideReviewForPeople, pointedOutForPeople, selfReviewForPeople, warningForPeople } from "../approval/labels.js";
 import { listNumbers } from "../image/numberRuns.js";
 import { resolveAnimationPlayback } from "../mcp/animationSelection.js";
 import { buildFrameSheet } from "./artHash.js";
@@ -146,6 +146,7 @@ export function reviewVersion(library, item, entry) {
             cut(`Peça ${named(item.assetId)} v${entry.version}: ${card.frames.width}x${card.frames.height}, ${count} ${count === 1 ? "quadro" : "quadros"}, ${measured.colors ?? "?"} cores. Assunto ${named(describeSubject(card.subject))}`),
             ...(warnings.length ? [cut(`Avisos do programa: ${warnings.join("; ")}`)] : card.selfReview?.doubts ? [] : ["O programa não apontou nada."]),
             ...(deviations.length ? [cut(`Fora do perfil do projeto: ${deviations.join("; ")}`)] : []),
+            ...pointedOutForPeople(card.pointedOut ?? []).map((line) => cut(line, 260)),
             ...(card.selfReview ? selfReviewForPeople(card.selfReview).map((line) => cut(line)) : []),
             ...(card.outsideReview === undefined ? [] : outsideReviewForPeople(card.outsideReview).map((line) => cut(line, 260))),
             ...(card.markers ? [cut(markersForPeople(card.markers))] : []),

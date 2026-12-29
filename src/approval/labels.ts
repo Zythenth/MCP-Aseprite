@@ -103,13 +103,17 @@ export function pointText(text: string): string {
 }
 
 /** Why something was held back before it was shown to a person. */
-export type HeldCause = "to_fix" | "taken_back" | "not_answered" | "not_looked_again" | "needs_another_look" | "no_outside_look";
+export type HeldCause = "to_fix" | "taken_back" | "not_answered" | "not_looked_again" | "needs_another_look" | "pointed_out_before" | "no_outside_look";
 const HELD_FOR_PEOPLE: Record<HeldCause, string> = {
   to_fix: "com algo por corrigir", taken_back: "com algo que a IA disse para corrigir e deixou como estava", not_answered: "sem resposta da IA ao que o revisor achou", not_looked_again: "sem a IA olhar de novo o que corrigiu",
-  needs_another_look: "sem outra revisão de fora, embora a última tenha deixado algo em aberto", no_outside_look: "sem a revisão de fora que este projeto pede",
+  needs_another_look: "sem outra revisão de fora, embora a última tenha deixado algo em aberto", pointed_out_before: "com algo que a IA deixou como está num lugar que você já criticou", no_outside_look: "sem a revisão de fora que este projeto pede",
 };
 /** What the person reads when something that was held is shown anyway. */
 export const shownAnyway = (causes: readonly HeldCause[], reason: string): string => `Mostrado ${causes.map((cause) => HELD_FOR_PEOPLE[cause]).join(", e ")}. O motivo, segundo a IA: ${reason}`;
+
+/** What stays as it is where the person had already criticized: their words, and what the AI says of it. */
+export const pointedOutForPeople = (there: ReadonlyArray<{ aspect: string; seen: string; quoted: string }>): string[] => there.slice(0, 3).map(({ aspect, seen, quoted }) =>
+  `Você já criticou este lugar${quoted ? ` (“${quoted.slice(0, 90)}”)` : ""}, e a IA deixou como está (${aspectForPeople({ aspect })}): “${seen.slice(0, 110)}”`);
 
 interface Seen { aspect: string; seen: string }
 interface OutsideReview {

@@ -1,5 +1,6 @@
 import type { ReviewAspect } from "../image/artReview.js";
 import type { ReviewPoint } from "../image/artReviewSheet.js";
+import type { PointedOut } from "./pointedOut.js";
 /** What is measured or asked in every drawing, and what was learned from earlier ones. */
 /** `own` is what the artist sees as weak and no question asked. */
 export type AskedAspect = ReviewAspect | "lesson" | "own";
@@ -25,12 +26,21 @@ export interface StoredReview {
     imageHash: string;
     points: Array<Pick<ReviewPoint, "id" | "region" | "doubt"> & Asked>;
     answers: ReviewAnswer[];
+    /** Where the person criticized an earlier version of this drawing. Missing in older ones. */
+    pointedOut?: PointedOut[];
     /** When it was answered. */
     at?: number;
     /** What an earlier review of these same pixels said to fix. It stands: looking again does not correct a drawing. */
     saidToFix: EarlierAnswer[];
+    /** What was left as it is in earlier reviews of these same pixels. The person hears of it where they had criticized. Missing in older ones. */
+    leftBefore?: LeftAsIs[];
     /** What was measured in these same pixels in an earlier review. A light is only measured when it is named, and leaving it out does not settle it. */
     doubted: EarlierAnswer[];
+}
+/** A weak thing that stays: `limit`, or odd on purpose. */
+export interface LeftAsIs extends Asked {
+    seen: string;
+    at?: number[];
 }
 interface EarlierAnswer extends Asked {
     seen: string;
@@ -43,7 +53,7 @@ export declare class ArtReviews {
     isEmpty(): boolean;
     snapshot(): StoredReview[];
     restore(data: unknown): void;
-    open(review: Omit<StoredReview, "answers" | "saidToFix" | "doubted">): void;
+    open(review: Omit<StoredReview, "answers" | "saidToFix" | "leftBefore" | "doubted">): void;
     find(id: string): StoredReview | undefined;
     /** Takes the answers to all the points at once, so that none is left out in silence. */
     answer(id: string, answers: readonly ReviewAnswer[], nothingElseWeak?: boolean): StoredReview;
@@ -60,6 +70,8 @@ export declare class ArtReviews {
     /** The review of exactly these pixels, when it was answered. */
     of(imageHash: string): StoredReview | undefined;
 }
+/** All that the artist left as it is in these pixels, in this review of them and in the ones before. Looking again does not correct a drawing. */
+export declare function leftAsIs(review: StoredReview): LeftAsIs[];
 interface Said extends Asked {
     frame: number;
     seen: string;

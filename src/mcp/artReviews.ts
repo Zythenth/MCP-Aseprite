@@ -1,5 +1,6 @@
 import type { ReviewAspect } from "../image/artReview.js";
 import type { ReviewPoint } from "../image/artReviewSheet.js";
+import type { PointedOut } from "./pointedOut.js";
 
 /** What is measured or asked in every drawing, and what was learned from earlier ones. */
 /** `own` is what the artist sees as weak and no question asked. */
@@ -18,13 +19,19 @@ export interface StoredReview {
   imageHash: string;
   points: Array<Pick<ReviewPoint, "id" | "region" | "doubt"> & Asked>;
   answers: ReviewAnswer[];
+  /** Where the person criticized an earlier version of this drawing. Missing in older ones. */
+  pointedOut?: PointedOut[];
   /** When it was answered. */
   at?: number;
   /** What an earlier review of these same pixels said to fix. It stands: looking again does not correct a drawing. */
   saidToFix: EarlierAnswer[];
+  /** What was left as it is in earlier reviews of these same pixels. The person hears of it where they had criticized. Missing in older ones. */
+  leftBefore?: LeftAsIs[];
   /** What was measured in these same pixels in an earlier review. A light is only measured when it is named, and leaving it out does not settle it. */
   doubted: EarlierAnswer[];
 }
+/** A weak thing that stays: `limit`, or odd on purpose. */
+export interface LeftAsIs extends Asked { seen: string; at?: number[] }
 interface EarlierAnswer extends Asked { seen: string; verdict: ReviewVerdict; at?: number[] }
 
 const MAX_REVIEWS = 200;
@@ -40,7 +47,7 @@ export class ArtReviews {
   public snapshot(): StoredReview[] { return this.reviews; }
   public restore(data: unknown): void { this.reviews = Array.isArray(data) ? data as StoredReview[] : []; }
 
-  public open(review: Omit<StoredReview, "answers" | "saidToFix" | "doubted">): void {
+  public open(review: Omit<StoredReview, "answers" | "saidToFix" | "leftBefore" | "doubted">): void {
     // What was answered about these pixels counts until this one is answered too.
     this.reviews = [...this.reviews.filter((other) => other.imageHash !== review.imageHash || other.answers.length > 0), { ...review, answers: [], saidToFix: [], doubted: [] }].slice(-MAX_REVIEWS);
   }
@@ -62,6 +69,7 @@ export class ArtReviews {
       if (seen.trim().length < SHORTEST_ANSWER) throw new Error(`Point ${point}: say what the picture shows there, not only the verdict.`);
       if ((verdict === "fix" || verdict === "limit" || OWN_POINT.test(point)) && !at) throw new Error(`Point ${point}: give in 'at' the pixel [x, y] where it is.`);
       if (verdict === "limit" && (tried ?? "").trim().length < SHORTEST_ANSWER) throw new Error(`Point ${point}: a limit is known by trying. Say in 'tried' what you tried and what it cost, or that the user asked to keep this part as it is. Otherwise answer 'fix'.`);
+      if (verdict === "intended" && !at && review.pointedOut?.length) throw new Error(`Point ${point}: the person criticized a place of this drawing. Give in 'at' the pixel [x, y] of what is on purpose.`);
       if (verdict === "right" && OWN_POINT.test(point)) throw new Error(`Point ${point}: this is for what is weak. Answer 'fix', 'limit' or 'intended'.`);
     }
     if (answers.some((one, index) => answers.some((other, position) => position > index && one.seen.trim() === other.seen.trim()))) throw new Error("Two points have the same text. Look at each picture and say what it shows.");
@@ -70,6 +78,7 @@ export class ArtReviews {
       const said = before.answers.map(({ point, seen, verdict, at }) => ({ ...about(pointOf(before, point)), seen, verdict, at, doubt: pointOf(before, point).doubt }));
       const kept = (some: typeof said): EarlierAnswer[] => some.map(({ seen, verdict, at, ...one }) => ({ ...about(one), seen, verdict, ...(at ? { at } : {}) }));
       review.saidToFix = withoutEqual([...before.saidToFix, ...kept(said.filter(({ verdict }) => verdict === "fix"))]);
+      review.leftBefore = leftAsIs(before);
       review.doubted = withoutEqual([...before.doubted, ...kept(said.filter(({ doubt }) => doubt))]);
     }
     review.at = Date.now();
@@ -95,6 +104,12 @@ export class ArtReviews {
 
   /** The review of exactly these pixels, when it was answered. */
   public of(imageHash: string): StoredReview | undefined { return this.reviews.find((review) => review.imageHash === imageHash && review.answers.length > 0); }
+}
+
+/** All that the artist left as it is in these pixels, in this review of them and in the ones before. Looking again does not correct a drawing. */
+export function leftAsIs(review: StoredReview): LeftAsIs[] {
+  const now = review.answers.filter(({ verdict }) => verdict === "limit" || verdict === "intended").map(({ point, seen, at }): LeftAsIs => ({ ...about(pointOf(review, point)), seen, ...(at ? { at } : {}) }));
+  return [...review.leftBefore ?? [], ...now].filter((one, index, all) => all.findIndex((other) => other.seen === one.seen && keyOf(other) === keyOf(one) && String(other.at) === String(one.at)) === index);
 }
 
 const pointOf = (review: StoredReview, point: string): StoredReview["points"][number] =>

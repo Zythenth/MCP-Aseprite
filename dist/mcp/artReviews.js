@@ -35,6 +35,8 @@ export class ArtReviews {
                 throw new Error(`Point ${point}: give in 'at' the pixel [x, y] where it is.`);
             if (verdict === "limit" && (tried ?? "").trim().length < SHORTEST_ANSWER)
                 throw new Error(`Point ${point}: a limit is known by trying. Say in 'tried' what you tried and what it cost, or that the user asked to keep this part as it is. Otherwise answer 'fix'.`);
+            if (verdict === "intended" && !at && review.pointedOut?.length)
+                throw new Error(`Point ${point}: the person criticized a place of this drawing. Give in 'at' the pixel [x, y] of what is on purpose.`);
             if (verdict === "right" && OWN_POINT.test(point))
                 throw new Error(`Point ${point}: this is for what is weak. Answer 'fix', 'limit' or 'intended'.`);
         }
@@ -45,6 +47,7 @@ export class ArtReviews {
             const said = before.answers.map(({ point, seen, verdict, at }) => ({ ...about(pointOf(before, point)), seen, verdict, at, doubt: pointOf(before, point).doubt }));
             const kept = (some) => some.map(({ seen, verdict, at, ...one }) => ({ ...about(one), seen, verdict, ...(at ? { at } : {}) }));
             review.saidToFix = withoutEqual([...before.saidToFix, ...kept(said.filter(({ verdict }) => verdict === "fix"))]);
+            review.leftBefore = leftAsIs(before);
             review.doubted = withoutEqual([...before.doubted, ...kept(said.filter(({ doubt }) => doubt))]);
         }
         review.at = Date.now();
@@ -67,6 +70,11 @@ export class ArtReviews {
     }
     /** The review of exactly these pixels, when it was answered. */
     of(imageHash) { return this.reviews.find((review) => review.imageHash === imageHash && review.answers.length > 0); }
+}
+/** All that the artist left as it is in these pixels, in this review of them and in the ones before. Looking again does not correct a drawing. */
+export function leftAsIs(review) {
+    const now = review.answers.filter(({ verdict }) => verdict === "limit" || verdict === "intended").map(({ point, seen, at }) => ({ ...about(pointOf(review, point)), seen, ...(at ? { at } : {}) }));
+    return [...review.leftBefore ?? [], ...now].filter((one, index, all) => all.findIndex((other) => other.seen === one.seen && keyOf(other) === keyOf(one) && String(other.at) === String(one.at)) === index);
 }
 const pointOf = (review, point) => review.points.find(({ id }) => id === point) ?? { id: point, aspect: "own", place: review.answers.find((answer) => answer.point === point)?.at?.join(",") };
 /** Two places where parts meet are two things to answer for, although both are about the same aspect. */

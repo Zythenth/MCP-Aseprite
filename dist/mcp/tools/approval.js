@@ -6,8 +6,8 @@ import { resolveAnimationPlayback } from "../animationSelection.js";
 import { withoutPoints } from "../animationWorkflowState.js";
 import { ApprovalError, pointsThatFit, receiptOf } from "../approvalState.js";
 import { summarizeReviews } from "../artReviews.js";
-import { heldBack, outsideReviewOf, shownFrames, StillToFix, tellOutside } from "../refinement.js";
-import { outsidePointsForPeople, outsideReviewForPeople, reviewPointsForPeople, shownAnyway } from "../../approval/labels.js";
+import { heldBack, outsideReviewOf, shownFrames, stillThere, StillToFix, tellOutside } from "../refinement.js";
+import { outsidePointsForPeople, outsideReviewForPeople, pointedOutForPeople, reviewPointsForPeople, shownAnyway } from "../../approval/labels.js";
 import { hashPixels } from "../../image/pixelHash.js";
 import { bridgeToolError } from "./common.js";
 const MAX_ANIMATIONS = 16;
@@ -42,7 +42,7 @@ function describe(approval) {
         shown: { filename: request.document.filename, frames: listNumbers(request.frames.map(({ frameNumber }) => frameNumber)), animations: request.animations.map(({ name }) => name) },
     };
 }
-export function registerApprovalTools(server, dispatcher, stateTracker, approvals, workflow, reviews) {
+export function registerApprovalTools(server, dispatcher, stateTracker, approvals, workflow, reviews, lessons) {
     server.tool("request_human_approval", "Shows the art to the user in Aseprite, enlarged and moving, and only a press of theirs decides. Without tagNames or frameNumber it shows every tag, or the whole timeline. It holds for the pixels, durations and order shown, and ends when they change. If the answer is 'pending', call again with the approvalId. Final exports need an approved one.", {
         approvalId: z.string().uuid().optional().describe("A request that still waits"),
         title: z.string().max(128).optional().default("").describe("What is being judged"),
@@ -64,7 +64,7 @@ export function registerApprovalTools(server, dispatcher, stateTracker, approval
                 const { art, document } = await freeze(dispatcher, stateTracker, inspection, tagNames, frameNumber);
                 // Approving accepts what is still open in the work about these very animations, so it has to be on the screen.
                 // What the program accuses in the others that are shown is there too, also when no work is about them.
-                const shown = shownFrames(art.frames), held = reviews && heldBack(reviews, shown);
+                const shown = shownFrames(art.frames, lessons), held = reviews && heldBack(reviews, shown);
                 if (held && !asIs)
                     throw new StillToFix(`${held.message} Nothing was shown. If the user asked to see it as it is, say so in asIs.`);
                 const reviewed = reviews && summarizeReviews(reviews.art, art.frames.map(({ image }) => hashPixels(image)));
@@ -74,7 +74,7 @@ export function registerApprovalTools(server, dispatcher, stateTracker, approval
                 if (outside)
                     ofReview.push(...outsidePointsForPeople(outside));
                 if (reviews)
-                    art.outsideReview = outsideReviewForPeople(outside ? tellOutside(outside) : null);
+                    art.outsideReview = [...pointedOutForPeople(stillThere(reviews, shown)), ...outsideReviewForPeople(outside ? tellOutside(outside) : null)];
                 const points = [...ofReview, ...(workflow ? [...(workflow.isAbout(art.animations) ? workflow.openPoints() : []), ...workflow.warningPoints(art.animations)] : [])];
                 if (points.length) {
                     const accepted = approvals.current({ document, frames: art.frames, sequences: art.animations.map(({ frameNumbers }) => frameNumbers) })?.acceptedPoints ?? [];

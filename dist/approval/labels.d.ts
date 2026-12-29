@@ -43,9 +43,15 @@ export declare const roughWidth: (text: string) => number;
 /** Something that a person has to read whole, in one line. */
 export declare function pointText(text: string): string;
 /** Why something was held back before it was shown to a person. */
-export type HeldCause = "to_fix" | "taken_back" | "not_answered" | "not_looked_again" | "needs_another_look" | "no_outside_look";
+export type HeldCause = "to_fix" | "taken_back" | "not_answered" | "not_looked_again" | "needs_another_look" | "pointed_out_before" | "no_outside_look";
 /** What the person reads when something that was held is shown anyway. */
 export declare const shownAnyway: (causes: readonly HeldCause[], reason: string) => string;
+/** What stays as it is where the person had already criticized: their words, and what the AI says of it. */
+export declare const pointedOutForPeople: (there: ReadonlyArray<{
+    aspect: string;
+    seen: string;
+    quoted: string;
+}>) => string[];
 interface Seen {
     aspect: string;
     seen: string;

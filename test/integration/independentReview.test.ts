@@ -246,4 +246,85 @@ describe("the look of somebody who did not make it", () => {
     await submit(6);
     await held();
   });
+
+  describe("where the person already pointed", () => {
+    const words = "The bar sticks out, and nothing holds it.";
+    const said = (id: string, more: object) => call("library_record_feedback", { id, points: [{ aspect: "contact", text: "Show what holds it." }], type: "structure", entity: "crane", ...more });
+    beforeEach(async () => {
+      await said("bar", { target: "art", quote: words, saidAt: "2026-01-02T10:00:00Z" });
+      expect((await call("library_record_lesson", { id: "loose-bar", from: ["bar"], aspects: ["contact"], traits: ["attachment"], type: "structure", entity: "crane", diagnosis: "It only touches the post.", principle: "What is held shows by what.", lookFor: "What holds the part that sticks out?", picture: { region: [16, 5, 12, 6] } })).isError).toBe(false);
+      await box(16, 7, 12, 2, "#5a6482");
+    });
+
+    it("does not let the artist call it small, and shows that place to who looks without saying why", async () => {
+      expect((await call("review_artwork")).body, "also when nobody asked the library").toMatchObject({ theyPointedHere: [{ lesson: "loose-bar", at: "16,5 12x6", said: words }] });
+      await call("library_query", { type: "other", entity: "bush" });
+      await reviewItself();
+      expect((await call("request_human_approval")).body).toMatchObject({ code: "STILL_TO_FIX", error: expect.stringContaining(`already criticized this place of the drawing ("${words}")`) });
+      const { body } = await call("prepare_art_review", { parts: [[6, 4, 10, 8]], asked });
+      expect(body.shownWithoutSaying).toMatch(/at 16,5,12,6, so that is shown from close/);
+      const packet = fs.readFileSync(path.join(body.folder, "pictures", "review.json"), "utf8");
+      expect(fs.readdirSync(path.join(body.folder, "pictures"))).toContain("6-part-2.png");
+      for (const hidden of ["criticized", "sticks out", "loose-bar", "pointed"]) expect(packet).not.toContain(hidden);
+      const { read } = await ask({ asIs: "A thicker bar was tried, and it hides the post." });
+      expect(read).toMatch(/^Mostrado com algo que a IA deixou como está num lugar que você já criticou\. O motivo, segundo a IA: A thicker bar/);
+      expect(read).toContain(`Você já criticou este lugar (“${words}”), e a IA deixou como está (fraqueza que ela mesma viu): “The arm of the crane is lost`);
+    });
+
+    it("does not let both of them settle it either, in the window of the sprite or in that of the library", async () => {
+      await call("library_query", { type: "other", entity: "bush" });
+      await reviewItself([]);
+      const folder = await prepare();
+      await firstLook(folder);
+      await whatWasAsked(folder);
+      await call("record_art_review", { folder, step: "compare" });
+      await call("record_art_review", { folder, step: "answer", answers: [{ finding: "finding-1", verdict: "disagree", why: "The bar is good as it is, and nothing is lost." }] });
+      expect((await call("request_human_approval")).body).toMatchObject({ code: "STILL_TO_FIX", error: expect.stringContaining("On the light ground") });
+      await call("library_submit", { assetId: "crane", type: "structure", entity: "crane" });
+      expect((await call("library_request_decision", { assetId: "crane" })).body).toMatchObject({ code: "STILL_TO_FIX", error: expect.stringContaining("had already criticized this place") });
+      const [, window] = await Promise.all([call("library_request_decision", { assetId: "crane", asIs: "Another tone was tried, and it was worse." }), whenAsked(harness.bridge.engine, undefined, "")]);
+      expect(window.facts.join("\n")).toContain(`Você já criticou este lugar (“${words}”)`);
+    });
+
+    it("is still there when another corner changes, and is not what covers the whole drawing", async () => {
+      await call("library_query", { type: "other", entity: "bush" });
+      await reviewItself([]);
+      const folder = await prepare(), whole = { ...finding, region: [0, 0, 32, 32], seen: "The brown and the steel do not go together at all." };
+      await firstLook(folder, { findings: [finding, whole] });
+      await whatWasAsked(folder);
+      await call("record_art_review", { folder, step: "compare" });
+      await call("record_art_review", { folder, step: "answer", answers: [1, 2].map((number) => ({ finding: `finding-${number}`, verdict: "limit", why: `Of the two, number ${number} did not get better.`, tried: "Another tone was tried there, and it was worse." })) });
+      await box(6, 27, 1, 1, "#000000");
+      await reviewItself([]);
+      const { body } = await call("request_human_approval");
+      expect(body).toMatchObject({ code: "STILL_TO_FIX", error: expect.stringMatching(/and 1 thing\(s\) there stay as they are: "On the light ground/) });
+      expect((await ask({ asIs: "Another tone was tried, and it was worse." })).read).toMatch(/Você já criticou este lugar[^]*“On the light ground/);
+      await box(16, 5, 12, 6, "#223344");
+      await reviewItself([]);
+      expect((await ask()).read, "painted again, and looked at").not.toContain("Você já criticou");
+    });
+
+    it("does not go away when the agent reads the same criticism again", async () => {
+      await call("library_query", { type: "other", entity: "bush" });
+      const again = (id: string, replaces: string, picture: object) => call("library_record_lesson", { id, replaces, from: ["bar"], aspects: ["contact"], traits: ["attachment"], type: "structure", entity: "crane", diagnosis: "It only touches the post, seen better.", principle: "What is held shows by what.", lookFor: "What holds the part that sticks out?", picture });
+      expect((await again("bar-2", "loose-bar", {})).body.next, "without a place, it says so").toMatch(/You did not mark where the problem is/);
+      expect((await again("bar-3", "bar-2", { region: [6, 20, 6, 6] })).body.next).not.toMatch(/did not mark/);
+      expect((await call("review_artwork")).body.theyPointedHere).toEqual([{ lesson: "bar-3", at: "6,20 6x6", said: words }, { lesson: "bar-3", at: "16,5 12x6", said: words }]);
+      await reviewItself();
+      expect((await call("request_human_approval")).body).toMatchObject({ code: "STILL_TO_FIX", error: expect.stringContaining("already criticized this place") });
+    });
+
+    it("ends when they approve how it was solved, or take the criticism back", async () => {
+      configure({ chatApprovals: true });
+      const held = async (): Promise<string> => { await reviewItself(); return (await call("request_human_approval", { asIs: undefined })).text; };
+      await call("library_query", { type: "other", entity: "bush" });
+      expect(await held()).toMatch(/already criticized this place/);
+      await call("library_record_correction", { lesson: "loose-bar", change: "The bar is darker, and it is part of the post.", picture: {} });
+      expect(await held(), "waiting is not approved").toMatch(/already criticized this place/);
+      const { isError, text } = await said("good", { target: "lesson", lesson: { id: "loose-bar", correction: 1 }, verdict: "approved", quote: "I approve this bar.", saidAt: new Date(Date.now() + 1000).toISOString(), saidIn: "message 7" });
+      expect(isError, text).toBe(false);
+      await reviewItself();
+      expect((await ask()).read).not.toContain("Você já criticou");
+    });
+  });
 });

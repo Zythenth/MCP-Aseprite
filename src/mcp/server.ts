@@ -94,7 +94,7 @@ export function createMcpServer(
   registerBatchTools(toolsOf("animation"), activeDispatcher, activeStateTracker);
   registerWorkflowTools(toolsOf("animation"), activeDispatcher, activeStateTracker, workflowState, others, approvalState);
   registerPixelMotionTools(toolsOf("animation"), activeDispatcher, activeStateTracker);
-  registerApprovalTools(toolsOf("animation"), activeDispatcher, activeStateTracker, approvalState, workflowState, reviewState);
+  registerApprovalTools(toolsOf("animation"), activeDispatcher, activeStateTracker, approvalState, workflowState, reviewState, lessons);
   registerDirectionalActionTools(toolsOf("animation"), activeDispatcher, activeStateTracker);
   registerPixelArtTools(toolsOf("pixel-art"), activeDispatcher, reviewState);
   registerArtReviewTools(toolsOf("pixel-art"), activeDispatcher, reviewState, lessons);

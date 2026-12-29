@@ -53,7 +53,7 @@ export interface NewReference {
 export interface NewVersion extends Artwork {
   assetId: string; subject: Subject; trial?: boolean;
   artFile: { extension: string; bytes: Uint8Array };
-  markers?: Markers; consulted?: CandidateCard["consulted"]; measured?: Record<string, unknown>; agentOpinion?: string | null; selfReview?: CandidateCard["selfReview"]; outsideReview?: CandidateCard["outsideReview"];
+  markers?: Markers; consulted?: CandidateCard["consulted"]; measured?: Record<string, unknown>; agentOpinion?: string | null; selfReview?: CandidateCard["selfReview"]; outsideReview?: CandidateCard["outsideReview"]; pointedOut?: CandidateCard["pointedOut"];
 }
 export type NewFeedback = Pick<FeedbackCard, "id" | "target" | "keepMethod" | "referenceTags" | "verdict" | "saidIn" | "points" | "quote" | "saidAt"> & { lesson?: Omit<NonNullable<FeedbackCard["lesson"]>, "hash">; subject?: Subject; item?: FeedbackCard["item"] };
 export type NewStandard = Pick<StandardCard, "id" | "rule" | "source" | "limit" | "replaces"> & { subject?: Subject };
@@ -217,7 +217,7 @@ export class ArtLibrary {
         sheet: { file: "sheet.png", sha256: sha256(sheet.png), columns: sheet.columns, rows: sheet.rows },
         art: { file: `art.${extension}`, sha256: sha256(input.artFile.bytes) }, ...(markers ? { markers } : {}),
         consulted: input.consulted ?? [], measured: { ...input.measured, ...(standards ? { standards } : {}) },
-        agentOpinion: input.agentOpinion ? { author: "agent", text: input.agentOpinion } : null, selfReview: input.selfReview, outsideReview: input.outsideReview, createdAt: this.now().toISOString(),
+        agentOpinion: input.agentOpinion ? { author: "agent", text: input.agentOpinion } : null, selfReview: input.selfReview, pointedOut: input.pointedOut, outsideReview: input.outsideReview, createdAt: this.now().toISOString(),
       });
       const text = cardText(card);
       const target = `${folder}/versions/${versionFolder(version)}`;

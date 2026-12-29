@@ -269,6 +269,8 @@ declare const answersSchema: z.ZodObject<{
 export type ArtistAnswers = z.infer<typeof answersSchema>;
 export interface ReviewStatus {
     id: string;
+    /** Everything that is drawn: [x, y, width, height]. */
+    painted: readonly number[];
     reviewer: FirstLook["reviewer"] | null;
     /** Whoever looked made the drawing, or knew the reasons of who did. */
     own: boolean;
@@ -305,11 +307,13 @@ export interface ReviewStatus {
         finding: Finding;
         why: string;
         tried?: string; /** What the reviewer said that was left to try, before the artist answered. */
-        notTried?: string;
+        notTried?: string; /** Of the library, when the reviewer says that this is it again. */
+        lesson?: string;
     }>;
     disagreed: Array<{
         finding: Finding;
         why: string;
+        lesson?: string;
     }>;
 }
 export declare class ArtReviewFolder {

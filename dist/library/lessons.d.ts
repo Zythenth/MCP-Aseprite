@@ -93,8 +93,8 @@ export declare class ArtLessons {
     }): ImageBuffer;
     /** A better reading of the same criticism, and not a way to put another one in its place. */
     private checkReplaced;
-    /** The lessons that this one took the place of, one after the other. */
-    private replacedBy;
+    /** The lessons that this one took the place of, one after the other. A better reading keeps the criticism, and does not end what the earlier ones pointed at. */
+    replacedBy(lesson: LessonEntry): LessonEntry[];
     private require;
     private frozen;
 }

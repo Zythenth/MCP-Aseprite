@@ -197,7 +197,7 @@ export class ArtLessons {
             throw new LibraryError("OTHER_CRITICISM", `'${old.id}' comes from ${old.card.from.join(", ")}${kept ? `: "${oneSpaced(kept)}"` : ""}. Only a lesson of those same words can replace it. File this one without 'replaces'.`);
         }
     }
-    /** The lessons that this one took the place of, one after the other. */
+    /** The lessons that this one took the place of, one after the other. A better reading keeps the criticism, and does not end what the earlier ones pointed at. */
     replacedBy(lesson) {
         const { lessons } = this.library.scan(), chain = [];
         for (let next = lesson.card.replaces; next && !chain.some(({ id }) => id === next);) {

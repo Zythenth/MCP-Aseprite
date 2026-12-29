@@ -1,6 +1,7 @@
 import type { FEEDBACK_ASPECTS } from "../library/cards.js";
 import type { Subject } from "../library/cards.js";
 import type { ImageBuffer } from "../image/png.js";
+import { pixelsAt, type Criticized, type PointedOut } from "./pointedOut.js";
 import type { LessonNote, ReviewState } from "./reviewState.js";
 
 type Aspect = (typeof FEEDBACK_ASPECTS)[number];
@@ -29,6 +30,8 @@ export interface LessonSource {
    * what another of `asked` criticizes: then the picture of that one shows how the story went on.
    */
   compare(id: string, asked: readonly string[]): { image: ImageBuffer; panels: string[] } | null;
+  /** The places that were criticized in earlier versions of this very drawing, looked up or not, while the person approved no correction of them. */
+  pointedOut?(image: ImageBuffer): Criticized[];
   /** What earlier outside looks did not see, as questions for the next one. */
   questions?(): string[];
   /** Files one more of them. */
@@ -63,6 +66,11 @@ export class LessonsInUse {
   public ofSprite(): readonly LessonNote[] {
     if (this.waiting) { this.reviews.useLessons(together(this.waiting, this.reviews.lessonsInUse() ?? [])); this.waiting = null; }
     return this.reviews.lessonsInUse() ?? [];
+  }
+
+  /** Where the person criticized an earlier version of this drawing, as it is in the library now. */
+  public pointedOut(image: ImageBuffer): PointedOut[] {
+    return (this.source?.pointedOut?.(image) ?? []).map((one) => ({ ...one, pixels: pixelsAt(image, one.region) }));
   }
 
   /** How many there are, when nobody looked for the ones of this sprite. */

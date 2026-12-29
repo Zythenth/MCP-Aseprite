@@ -184,7 +184,7 @@ export class ArtLibrary {
                 sheet: { file: "sheet.png", sha256: sha256(sheet.png), columns: sheet.columns, rows: sheet.rows },
                 art: { file: `art.${extension}`, sha256: sha256(input.artFile.bytes) }, ...(markers ? { markers } : {}),
                 consulted: input.consulted ?? [], measured: { ...input.measured, ...(standards ? { standards } : {}) },
-                agentOpinion: input.agentOpinion ? { author: "agent", text: input.agentOpinion } : null, selfReview: input.selfReview, outsideReview: input.outsideReview, createdAt: this.now().toISOString(),
+                agentOpinion: input.agentOpinion ? { author: "agent", text: input.agentOpinion } : null, selfReview: input.selfReview, pointedOut: input.pointedOut, outsideReview: input.outsideReview, createdAt: this.now().toISOString(),
             });
             const text = cardText(card);
             const target = `${folder}/versions/${versionFolder(version)}`;

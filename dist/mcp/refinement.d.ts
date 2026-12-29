@@ -1,6 +1,8 @@
 import type { HeldCause } from "../approval/labels.js";
 import type { ImageBuffer } from "../image/png.js";
 import { type Finding, type ReviewStatus } from "./independentReview.js";
+import type { LessonsInUse } from "./lessonsInUse.js";
+import { type PointedOut, type StillThere } from "./pointedOut.js";
 import type { ReviewState } from "./reviewState.js";
 /** After this many different drawings of a frame with something to fix, since the user last answered, they see it as it is, with what is still open. Otherwise it could go on for ever. */
 export declare const MOST_ROUNDS = 5;
@@ -10,9 +12,10 @@ export declare class StillToFix extends Error {
 type Left = Pick<Finding, "severity" | "seen"> & {
     aspect: string;
 };
-interface Shown {
+export interface Shown {
     frameNumber: number;
-    hash: string;
+    hash: string; /** Where the person criticized an earlier version of it, as it is now. */
+    pointedOut?: readonly PointedOut[];
 }
 /** What was written down by whoever looked from outside at any of these pixels, the newest first. */
 export declare function outsideLooks(reviews: ReviewState, hashes: readonly string[]): ReviewStatus[];
@@ -68,6 +71,12 @@ export declare function tellOutside({ id, frames, framesLooked, reviewer, blind,
         aspect: string;
     }[];
 };
+/**
+ * What the artist and who looked from outside leave as it is, in a place that the person had already pointed at. That all of
+ * them find it small says nothing of what the person finds: they were the ones who did not. It counts while the pixels of
+ * that place are the ones that it was said of, whatever changed elsewhere and whatever was answered later.
+ */
+export declare function stillThere(reviews: ReviewState, frames: readonly Shown[]): StillThere[];
 /** Frames that had something to fix, were changed, and were not looked at again. */
 export declare const notLookedAgain: (reviews: ReviewState, frames: readonly Shown[]) => number[];
 export interface Held {
@@ -81,6 +90,6 @@ export declare function heldBack(reviews: ReviewState, frames: readonly Shown[],
 export declare const shownFrames: (frames: ReadonlyArray<{
     frameNumber: number;
     image: ImageBuffer;
-}>) => Shown[];
+}>, lessons?: LessonsInUse) => Shown[];
 export {};
 //# sourceMappingURL=refinement.d.ts.map

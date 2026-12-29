@@ -104,6 +104,8 @@ export const candidateCardSchema = z.object({
     /** Aspects that the server doubted, whatever the agent answered. */
     doubts: z.number().int().min(0),
   }).strict().optional(),
+  /** What the agent left as it is where the person had criticized an earlier version of this drawing. Missing in older cards. */
+  pointedOut: z.array(z.object({ aspect: z.string().max(40), seen: z.string().max(600), lesson: nameSchema, quoted: z.string().max(600) }).strict()).min(1).max(24).optional(),
   /** The look of somebody who did not make it, as it was when this was submitted. Null when nobody looked. Who it was is a report. */
   outsideReview: z.object({
     id: z.string().max(40), frames: z.number().int().positive(), framesLooked: z.number().int().min(0), reviewer: z.object({ role: z.string().max(20), knew: z.array(z.string().max(30)).max(8) }).strict().nullable(), blind: z.boolean(), /** With questions that came from what earlier looks did not see. */ guided: z.boolean(), satisfactory: z.boolean(), missing: z.array(z.string().max(300)).max(8), back: z.array(nameSchema).max(12), notMet: z.array(z.string().max(400)).max(12), missedSmall: z.number().int().min(0),
