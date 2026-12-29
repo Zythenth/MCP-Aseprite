@@ -3,7 +3,7 @@ import { encodeRgbaToPngBase64 } from "../image/png.js";
 import { parseHexColor } from "../image/pixelArt.js";
 import { composeComparison, composeContactSheet, composeDetail, SHEET_CAPACITY } from "./contactSheet.js";
 import { describeApproval, isApproved, whyNot } from "./library.js";
-import { ArtLessons, bestCorrection, criticizedIn, describeCorrection, findLessons, goesOn } from "./lessons.js";
+import { ArtLessons, bestCorrection, criticizedIn, describeCorrection, findLessons, goesOn, sameWord } from "./lessons.js";
 import { LibraryError, SUBJECT_FIELDS } from "./libraryConfig.js";
 import { openWhenApproved } from "./openPoints.js";
 import { appliesTo, limitText, suggestStandards } from "./standards.js";
@@ -17,6 +17,8 @@ const MAX_RULES = 8;
 const MAX_FEEDBACK = 6;
 const MAX_TAGS = 40;
 const MAX_LESSONS = 4;
+/** Only named, so there can be more of them. */
+const MAX_HELD = 8;
 const QUOTED = 240;
 /** Of the closest lessons. The others are enlarged by mode detail. */
 const MAX_LESSON_PICTURES = 3;
@@ -192,7 +194,7 @@ export class LibraryQuery {
     }
     /** Problems that a person already pointed out in drawings like this one. Those of other drawings are only counted, with the words that find them. */
     lessonsFor(contents, topic, wanted, after, sheet, warnings) {
-        const { found, others } = findLessons(contents, { ...wanted, traits: topic.traits }), shown = found.slice(0, MAX_LESSONS), pictures = [];
+        const { found, held, others } = findLessons(contents, { ...wanted, traits: topic.traits }), shown = found.slice(0, MAX_LESSONS), pictures = [];
         const names = shown.map(({ entry }) => entry.id);
         const rows = shown.map(({ entry, why }) => {
             // Of one drawing that was corrected several times, only the last criticism has the picture. What each one says stays.
@@ -209,11 +211,13 @@ export class LibraryQuery {
         const uses = new Map();
         for (const { card } of [...found.slice(MAX_LESSONS).map(({ entry }) => entry), ...others])
             for (const trait of card.traits)
-                uses.set(trait, (uses.get(trait) ?? 0) + 1);
+                if (!topic.traits?.some((asked) => sameWord(asked, trait)))
+                    uses.set(trait, (uses.get(trait) ?? 0) + 1);
         const words = [...uses].sort((left, right) => right[1] - left[1] || left[0].localeCompare(right[0], "en")).slice(0, MAX_TAGS).map(([trait]) => trait), hidden = found.length - shown.length + others.length;
         return { lessons: shown.map(({ entry }) => entry), pictures, rows: {
                 lessons: optional(rows), ...(shown.length ? { aboutLessons: "Problems that were pointed out in earlier drawings. Look for them in yours. They ask that it convinces, and do not say which shape it must have." + (this.library.config.lessonPictures === "asked" ? " Their pictures are of refused art, and only come with mode detail." : "") } : {}),
-                ...(hidden ? { otherLessons: `${hidden}, about: ${words.join(", ")}. If your drawing has some of these, ask again with them in traits.` } : {}),
+                ...(held.length ? { mayNotFit: held.slice(0, MAX_HELD).map(({ entry, shares }) => `${entry.id}: ${shares.join(", ")}`), aboutMayNotFit: `${held.length > MAX_HELD ? `The closest ${MAX_HELD} of ${held.length} lessons` : "Lessons"} of other kinds of drawing, with the little that they share with yours. If a name fits what you will draw, read it with mode detail before you paint.` } : {}),
+                ...(hidden ? { otherLessons: `${hidden}${words.length ? `, about: ${words.join(", ")}. If your drawing has some of these, ask again with them in traits.` : " more, about the same things. A narrower subject or fewer traits change which come first."}` } : {}),
             } };
     }
     /** An approval is of a picture, so it ends when that picture is no longer the same. */

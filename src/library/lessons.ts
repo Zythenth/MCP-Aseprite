@@ -261,23 +261,37 @@ export function checkSaidOfVersion(item: ItemEntry | null, { item: about, saidAt
 /** What the search asks about: what will be drawn, and what it has. */
 export interface LessonTopic extends Subject { traits?: string[] }
 export interface FoundLesson { entry: LessonEntry; why: string }
+/** With too little in common to be asked about, and enough to be named. */
+export interface HeldLesson { entry: LessonEntry; shares: string[] }
 
-const sameWord = (left: string, right: string): boolean => left.toLowerCase() === right.toLowerCase();
+export const sameWord = (left: string, right: string): boolean => left.toLowerCase() === right.toLowerCase();
 /** How much each thing in common says. A shared trait crosses kinds of drawing: the joint of a claw is one for a leg. */
 const WEIGHTS = { entity: 5, group: 3, category: 2, type: 1 } as const;
 const TRAIT = 3;
+/** They say what kind of drawing it is. A group does not: it has drawings of every kind. */
+const KIND = ["entity", "category", "type"] as const;
+/** In a drawing that is not of its kind, less than this of what the lesson is about may be a coincidence: a small part of an icon is no hand. */
+const ENOUGH_IN_COMMON = 1 / 3;
 
 /** The lessons for what will be drawn, the closest first, and the newest criticism first among equals. */
-export function findLessons({ lessons, feedback }: { lessons: readonly LessonEntry[]; feedback: readonly FeedbackEntry[] }, topic: LessonTopic): { found: FoundLesson[]; others: LessonEntry[] } {
+export function findLessons({ lessons, feedback }: { lessons: readonly LessonEntry[]; feedback: readonly FeedbackEntry[] }, topic: LessonTopic): { found: FoundLesson[]; held: HeldLesson[]; others: LessonEntry[] } {
   const said = (entry: LessonEntry): string => entry.card.from.map((id) => feedback.find((one) => one.id === id)?.card.saidAt ?? "").sort().at(-1) ?? "";
   const ranked = lessons.filter(({ state }) => state === "open").map((entry) => {
-    const { subject, traits, anyDrawing } = entry.card, shared = traits.filter((trait) => topic.traits?.some((word) => sameWord(word, trait)));
+    const { subject, traits, anyDrawing } = entry.card, alike = traits.filter((trait) => topic.traits?.some((word) => sameWord(word, trait)));
     const same = (Object.keys(WEIGHTS) as Array<keyof typeof WEIGHTS>).filter((field) => topic[field] !== undefined && topic[field] === subject[field]);
+    // When the search does not say the kind of drawing, the traits are all that was asked.
+    const named = KIND.some((field) => topic[field] !== undefined);
+    const shared = same.length || !named || alike.length >= traits.length * ENOUGH_IN_COMMON ? alike : [];
     const score = shared.length * TRAIT + same.reduce((total, field) => total + WEIGHTS[field], 0);
-    return { entry, score: score || (anyDrawing ? 0.5 : 0), why: [...same.map((field) => `same ${field}`), ...(shared.length ? [`shares ${shared.join(", ")}`] : []), ...(!score && anyDrawing ? ["can happen in any drawing"] : [])].join("; ") };
+    return { entry, alike, score: score || (anyDrawing ? 0.5 : 0), why: [...same.map((field) => `same ${field}`), ...(shared.length ? [`shares ${shared.join(", ")}`] : []), ...(!score && anyDrawing ? ["can happen in any drawing"] : [])].join("; ") };
   });
-  const found = ranked.filter(({ score }) => score > 0).sort((left, right) => right.score - left.score || said(right.entry).localeCompare(said(left.entry)) || left.entry.id.localeCompare(right.entry.id, "en"));
-  return { found: found.map(({ entry, why }) => ({ entry, why })), others: ranked.filter(({ score }) => score === 0).map(({ entry }) => entry) };
+  const order = (by: (one: typeof ranked[number]) => number) => (left: typeof ranked[number], right: typeof ranked[number]) => by(right) - by(left) || said(right.entry).localeCompare(said(left.entry)) || left.entry.id.localeCompare(right.entry.id, "en");
+  const left = ranked.filter(({ score }) => score === 0);
+  return {
+    found: ranked.filter(({ score }) => score > 0).sort(order(({ score }) => score)).map(({ entry, why }) => ({ entry, why })),
+    held: left.filter(({ alike }) => alike.length > 0).sort(order(({ alike, entry }) => alike.length / entry.card.traits.length)).map(({ entry, alike }) => ({ entry, shares: alike })),
+    others: left.filter(({ alike }) => alike.length === 0).map(({ entry }) => entry),
+  };
 }
 
 /** The other lessons that criticize this very picture: the correction of one problem can be where the next one shows. */

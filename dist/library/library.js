@@ -16,6 +16,8 @@ export function whyNot({ decision, said }) {
         return { at: said.card.saidAt, category: said.card.points[0].aspect, text: said.card.quote };
     return decision?.reason ? { at: decision.decidedAt, ...decision.reason } : null;
 }
+/** The anchors and events of two versions are the same. With the same art, nothing was corrected from one to the other. */
+const sameMarkers = (one, other) => JSON.stringify(one.markers) === JSON.stringify(other.markers);
 export const isApproved = ({ state }) => state === "approved" || state === "approved_in_chat";
 /** Said the same everywhere, so that a report is never read as a press. */
 export function describeApproval({ approval }) {
@@ -186,7 +188,7 @@ export class ArtLibrary {
             const item = this.findItem(contents, assetId, trial);
             if (!item && contents.references.some((entry) => sameText(entry.id, assetId)))
                 throw new LibraryError("NAME_TAKEN", `'${assetId}' is already the name of an outside reference. Choose another assetId.`);
-            const same = item?.versions.find((entry) => entry.card?.artHash === artHash && entry.state !== "altered" && !(entry.decision?.decision === "approved" && !entry.approval) && JSON.stringify(entry.card.markers) === JSON.stringify(markers));
+            const same = item?.versions.find((entry) => entry.card?.artHash === artHash && entry.state !== "altered" && !(entry.decision?.decision === "approved" && !entry.approval) && sameMarkers(entry.card, { markers }));
             if (same)
                 throw new LibraryError("SAME_ART", this.describeSameArt(assetId, same));
             const folder = item?.folder ?? this.itemFolder(assetId, subject, trial);
@@ -270,10 +272,10 @@ export class ArtLibrary {
             format: LIBRARY_FORMAT, kind: "feedback", ...input, ...(hash ? { lesson: { ...input.lesson, hash } } : {}), ...(seen ? { item: { ...input.item, hash: seen } } : {}), subject: this.checkSubject(input.subject ?? {}), reportedBy: "agent", addedAt: this.now().toISOString(),
         });
         if (seen && card.verdict === "approved") {
-            const seenArt = contents.items.find((one) => !one.trial && one.assetId === card.item.assetId).versions.find((one) => one.version === card.item.version).card.artHash;
-            const pressed = contents.items.filter(({ trial }) => !trial).flatMap((one) => one.versions.map((entry) => ({ one, entry }))).find(({ one, entry }) => entry.card?.artHash === seenArt && entry.decision && entry.decision.decision !== "approved" && (one.assetId === card.item.assetId || Date.parse(entry.decision.decidedAt) >= Date.parse(card.saidAt)));
+            const told = contents.items.find((one) => !one.trial && one.assetId === card.item.assetId).versions.find((one) => one.version === card.item.version).card;
+            const pressed = contents.items.filter(({ trial }) => !trial).flatMap((one) => one.versions.map((entry) => ({ one, entry }))).find(({ one, entry }) => entry.card?.artHash === told.artHash && entry.decision && entry.decision.decision !== "approved" && (one.assetId === card.item.assetId && sameMarkers(entry.card, told) || Date.parse(entry.decision.decidedAt) >= Date.parse(card.saidAt)));
             if (pressed)
-                throw new LibraryError("REFUSED_LATER", `They pressed '${pressed.entry.decision.decision}' for this very art, as ${pressed.one.assetId} v${pressed.entry.version}, on ${pressed.entry.decision.decidedAt}. No report changes that, only their press.`);
+                throw new LibraryError("REFUSED_LATER", `They pressed '${pressed.entry.decision.decision}' for this very art, as ${pressed.one.assetId} v${pressed.entry.version}, on ${pressed.entry.decision.decidedAt}. No report changes that. Correct it and submit it as a new version.`);
             const drawn = (assetId, version) => contents.items.find((one) => !one.trial && one.assetId === assetId)?.versions.find((one) => one.version === version)?.card?.artHash;
             const later = contents.feedback.find((one) => one.card.target === "art" && isNo(one.card.verdict) && one.card.item?.version !== undefined && one.card.item.version !== card.item.version && Date.parse(one.card.saidAt) >= Date.parse(card.saidAt) && drawn(one.card.item.assetId, one.card.item.version) === drawn(card.item.assetId, card.item.version));
             if (later)
@@ -556,10 +558,10 @@ export class ArtLibrary {
         catch {
             return null;
         } };
-        const art = new Map(numbers.map((version) => [version, of(candidateCardSchema, version, CANDIDATE)?.artHash]));
+        const cards = new Map(numbers.map((version) => [version, of(candidateCardSchema, version, CANDIDATE)]));
         const versions = numbers.map((version) => {
-            const same = numbers.filter((other) => other !== version && art.get(other) !== undefined && art.get(other) === art.get(version));
-            return this.readVersion(`${folder}/versions/${versionFolder(version)}`, version, trial, verdicts, { versions: same, pressedNo: same.some((other) => { const pressed = of(decisionCardSchema, other, DECISION)?.decision; return pressed !== undefined && pressed !== "approved"; }) });
+            const same = numbers.filter((other) => other !== version && cards.get(version) && cards.get(other)?.artHash === cards.get(version).artHash);
+            return this.readVersion(`${folder}/versions/${versionFolder(version)}`, version, trial, verdicts, { versions: same, pressedNo: same.flatMap((other) => { const pressed = of(decisionCardSchema, other, DECISION); return pressed && pressed.decision !== "approved" ? [sameMarkers(cards.get(other), cards.get(version)) ? Infinity : Date.parse(pressed.decidedAt)] : []; }) });
         });
         const owner = versions.find((entry) => entry.card)?.card?.assetId;
         if (!owner) {
@@ -603,7 +605,10 @@ export class ArtLibrary {
             return named === entry.version && entry.state === "candidate" && !said;
         }) ?? null;
     }
-    /** `sameArt` has the other versions with the very same drawing: a no to one of them is a no to all, and no report changes a pressed one. */
+    /**
+     * `sameArt` has the other versions with the very same drawing: a no to one of them is a no to all. `pressedNo` says until when a pressed
+     * one counts against a report that they approved this version: for ever, when the markers are the same too and so nothing was corrected.
+     */
     readVersion(folder, version, trial, verdicts, sameArt) {
         const entry = { version, folder, state: "altered", card: null, candidateHash: null, ...NOBODY };
         try {
@@ -621,7 +626,7 @@ export class ArtLibrary {
             const about = verdicts.filter(({ card: { item } }) => item.assetId === candidate.value.assetId), own = about.filter(({ card }) => card.item.version === version);
             const noes = about.filter(({ card }) => isNo(card.verdict) && sameArt.versions.includes(card.item.version));
             // Sent again after a no, it waits for a new answer. What they had said before that no is no answer to it.
-            entry.reports = [...own.filter(({ card }) => card.verdict !== "approved" || !(sameArt.pressedNo || noes.some((no) => Date.parse(no.card.saidAt) >= Date.parse(card.saidAt)))), ...noes.filter(({ card }) => Date.parse(card.saidAt) >= Date.parse(candidate.value.createdAt))];
+            entry.reports = [...own.filter(({ card }) => card.verdict !== "approved" || ![...sameArt.pressedNo, ...noes.map((no) => Date.parse(no.card.saidAt))].some((no) => no >= Date.parse(card.saidAt))), ...noes.filter(({ card }) => Date.parse(card.saidAt) >= Date.parse(candidate.value.createdAt))];
             const press = entry.decision && { ...entry.decision, answer: entry.decision.decision === "approved" ? "approved" : "refused", answeredAt: entry.decision.decidedAt };
             const settled = settle(press ? [press] : [], entry.reports, this.config.chatApprovals), told = settled.said?.card;
             entry.said = settled.said;

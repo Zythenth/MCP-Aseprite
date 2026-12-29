@@ -161,6 +161,26 @@ describe("a version that the person decides in a chat", () => {
     expect([states(), item().current], "nor when the card comes from elsewhere").toEqual([["rejected", "rejected"], null]);
   });
 
+  it("lets them approve in a chat the same art with other markers, after they pressed a no", async () => {
+    const send = (foot: string) => library.submit({
+      assetId: "boat-base", subject: boat, trial: false, frames: [flatFrame(16, 16, [7, 80, 120, 255])], durationsMs: [100], tags: [], artFile: { extension: ".aseprite", bytes: emptyAseprite(16, 16, 1, 7) },
+      markers: { anchors: [{ name: "foot", positions: foot }], events: [] },
+    });
+    await send("1:3,4");
+    await press("changes_requested");
+    await expect(send("1:3,4")).rejects.toMatchObject({ code: "SAME_ART" });
+    await send("1:5,6");
+    await say("yes", "approved", 2);
+    expect([states(), item().current?.version]).toEqual([["changes_requested", "approved_in_chat"], 2]);
+    const before = now().toISOString();
+    await send("1:7,8");
+    await press("rejected", 3);
+    expect([states(), item().current], "a later no is of the drawing").toEqual([["changes_requested", "candidate", "rejected"], null]);
+    await expect(say("before", "approved", 2, { saidAt: before })).rejects.toMatchObject({ code: "REFUSED_LATER" });
+    await say("again", "approved", 2);
+    expect([states(), item().current?.version]).toEqual([["changes_requested", "approved_in_chat", "rejected"], 2]);
+  });
+
   it("does not bring an older version back when what they decided of the newer one cannot be read", async () => {
     await submit();
     await say("one", "approved", 1);

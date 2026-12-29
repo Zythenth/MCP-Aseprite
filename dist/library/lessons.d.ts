@@ -125,12 +125,19 @@ export interface FoundLesson {
     entry: LessonEntry;
     why: string;
 }
+/** With too little in common to be asked about, and enough to be named. */
+export interface HeldLesson {
+    entry: LessonEntry;
+    shares: string[];
+}
+export declare const sameWord: (left: string, right: string) => boolean;
 /** The lessons for what will be drawn, the closest first, and the newest criticism first among equals. */
 export declare function findLessons({ lessons, feedback }: {
     lessons: readonly LessonEntry[];
     feedback: readonly FeedbackEntry[];
 }, topic: LessonTopic): {
     found: FoundLesson[];
+    held: HeldLesson[];
     others: LessonEntry[];
 };
 /** The other lessons that criticize this very picture: the correction of one problem can be where the next one shows. */

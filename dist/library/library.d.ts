@@ -216,7 +216,10 @@ export declare class ArtLibrary {
     private readItem;
     /** A version newer than the one that would rule, that may have been approved: its files are there and say nothing that can be read. */
     private lostApproval;
-    /** `sameArt` has the other versions with the very same drawing: a no to one of them is a no to all, and no report changes a pressed one. */
+    /**
+     * `sameArt` has the other versions with the very same drawing: a no to one of them is a no to all. `pressedNo` says until when a pressed
+     * one counts against a report that they approved this version: for ever, when the markers are the same too and so nothing was corrected.
+     */
     private readVersion;
     /** What a piece needs for being submitted later, without writing anything. Gives back its subject. */
     checkNewItem(assetId: string, subject: Subject): Subject;

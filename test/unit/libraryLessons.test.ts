@@ -75,6 +75,27 @@ describe("what was learned from art that a person criticized", () => {
     expect(consult({ entity: "crab", traits: ["joint"] }).feedback.map((one: any) => one.id)).toEqual(["night"]);
   });
 
+  it("does not bring a lesson to another kind of drawing for one word among many", async () => {
+    await say("claw");
+    await learn("claw-joint", { traits: ["joint", "grip", "limb", "moving-part", "small-part"] });
+    await learn("lost-shape", { traits: ["small-part"], anyDrawing: true });
+    const found = (topic: Topic) => (consult(topic).lessons ?? []).map(({ id }: any) => id);
+    const icon = consult({ type: "other", entity: "icon", traits: ["small-part", "outline"] });
+    expect(icon.lessons.map(({ id }: any) => id), "a small part of an icon is no hand").toEqual(["lost-shape"]);
+    expect([icon.mayNotFit, icon.otherLessons], "and it is still told that it is there, by its name").toEqual([["claw-joint: small-part"], undefined]);
+    expect(icon.aboutMayNotFit).toMatch(/read it with mode detail/);
+    const turret = consult({ type: "structure", entity: "turret", traits: ["joint"] });
+    expect([turret.lessons.map(({ id }: any) => id), turret.mayNotFit, turret.otherLessons], "the joint of a turret").toEqual([["lost-shape"], ["claw-joint: joint"], undefined]);
+    expect(found({ group: "red", traits: ["joint"] }), "a group has every kind of drawing").toContain("claw-joint");
+    await learn("no-subject", { subject: {}, traits: ["grip", "held-object", "attachment", "strap"] });
+    expect(consult({ type: "weapon", entity: "rifle", traits: ["grip"] }).mayNotFit, "it does not say its kind, so it is only named").toEqual(["no-subject: grip", "claw-joint: grip"]);
+    const asked = consult({ type: "weapon", entity: "rifle", traits: ["grip"] });
+    expect(asked.otherLessons ?? "", "nobody is told to ask again for what was asked").not.toMatch(/grip/);
+    expect(found({ type: "structure", entity: "crane", traits: ["grip", "moving-part"] })).toContain("claw-joint");
+    expect(found({ type: "unit", entity: "shrimp", traits: ["small-part"] }), "of the same type").toContain("claw-joint");
+    expect(found({ traits: ["small-part"] }), "asked by the word alone").toContain("claw-joint");
+  });
+
   it("brings four at the most, and says how to reach the rest", async () => {
     await say("claw");
     for (let number = 1; number <= 7; number++) await learn(`one-${number}`, { traits: [`trait-${number}`] });
