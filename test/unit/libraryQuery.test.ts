@@ -8,7 +8,7 @@ import { shrink } from "../../src/image/scaling.js";
 import { composeContactSheet } from "../../src/library/contactSheet.js";
 import { ArtLibrary, type NewVersion } from "../../src/library/library.js";
 import { loadLibraryConfig } from "../../src/library/libraryConfig.js";
-import { LibraryQuery, quote, type QueryAnswer } from "../../src/library/query.js";
+import { LibraryQuery, quote, type QueryAnswer, type Topic } from "../../src/library/query.js";
 import { emptyAseprite, flatFrame } from "../harness/libraryArt.js";
 
 /** The way of the proposal: one token for each 28x28 block of image and for each 3.5 characters of text. */
@@ -58,10 +58,53 @@ describe("library query", () => {
     const { body } = query.browse({ assetId: "king-crab-idle" });
     expect((body.originals as string[]).map((row) => row.replace(/, 32x32, 2 frame\(s\)$/, ""))).toEqual([
       "1. king-crab-idle v1, same item", "2. king-crab-base v1, base pose of the entity", "3. crab-idle v1, entity it evolves from", "4. king-crab-walk v1, same entity",
-      "5. hermit-walk v1, same group", "6. eel-idle v1, same animation", "7. lamp-glow v1, chosen as model",
+      "5. hermit-walk v1, same group", "6. eel-idle v1, same animation", "7. lamp-glow v1, another kind of drawing: its look, not its shape",
     ]);
     // A piece that does not exist yet is described by its subject.
-    expect(ids(query.browse(unit("king-crab", "attack")))).toEqual(["king-crab-base", "crab-idle", "king-crab-idle", "king-crab-walk", "lamp-glow"]);
+    expect(ids(query.browse(unit("king-crab", "attack")))).toEqual(["king-crab-base", "crab-idle", "king-crab-walk", "king-crab-idle", "lamp-glow"]);
+  });
+
+  it("shows the family of a drawing first, and keeps a place for the model that all of them follow", async () => {
+    const icon = (entity: string, more: Subject = {}): Subject => ({ type: "other", entity, ...more });
+    await add("lamp-glow", { type: "structure", entity: "lamp", animation: "glow" });
+    await add("robot", { type: "unit", entity: "robot" });
+    await add("icon-stun", icon("stun", { group: "status" }));
+    const kinds = (topic: Topic, options = {}) => (query.browse(topic, options).body.originals as string[]).map((row) => row.replace(/^\d+\. (\S+) v1, ([^,:]+).*$/, "$1: $2"));
+    expect(kinds(icon("burn"), { limit: 4 }), "without the group, the icon still goes before the model").toEqual(["icon-stun: another kind of drawing", "lamp-glow: another kind of drawing"]);
+    expect(kinds(icon("burn", { group: "status" }))).toEqual(["icon-stun: same group", "lamp-glow: another kind of drawing", "robot: another kind of drawing"]);
+    for (const name of ["slow", "root", "shield"]) await add(`icon-${name}`, icon(name, { group: "status" }));
+    expect(kinds(icon("burn")), "two of its type would leave no place for the model").toEqual([expect.stringMatching(/^icon-.*: another/), "lamp-glow: another kind of drawing"]);
+    const family = ["icon-shield: same group", "icon-root: same group", "icon-slow: same group", "icon-stun: same group"], model = "lamp-glow: another kind of drawing";
+    expect(kinds(icon("burn", { group: "status" })), "and with many of the family, the last approved first").toEqual([...family, model]);
+    expect(kinds(icon("burn", { group: "status" }), { limit: 3 })).toEqual([family[0], family[1], model]);
+    expect(kinds(icon("burn", { group: "status" }), { limit: 1 })).toEqual([family[0]]);
+    expect(kinds({ entity: "burn", group: "status" }), "the family says that it is of another kind").toEqual([...family, model]);
+    expect(kinds({ type: "other" }), "who only looks at the icons gets the icons").toHaveLength(4);
+    expect(query.browse({ type: "icon", entity: "burn" }).body.warnings, "a word that no piece can have finds nothing, and is told").toEqual(["'icon' is not a known type, so no piece matches it. Known: unit, structure, effect, other."]);
+  });
+
+  it("gives the last approved piece and one model a place, however many there are and whatever the limit", async () => {
+    const config = path.join(root, "library.json");
+    fs.writeFileSync(config, JSON.stringify({ ...JSON.parse(fs.readFileSync(config, "utf8")), models: ["lamp-glow", "eel-model", "crab-model"] }));
+    library = new ArtLibrary(root, loadLibraryConfig(root), () => new Date(clock += 1000));
+    query = new LibraryQuery(library);
+    await add("eel-model", unit("eel", "base", { group: "eels" }));
+    await add("lamp-glow", { type: "structure", entity: "lamp" });
+    await add("robot", { type: "effect", entity: "robot" });
+    const names = (topic: Topic, limit?: number) => ids(query.browse(topic, { limit })), crab = (entity: string): Subject => ({ type: "unit", entity, group: "crabs" });
+    await add("z-crab", crab("z"));
+    await add("a-crab", crab("a"));
+    expect(names({ type: "other", entity: "new", group: "crabs" }, 2), "with little room, the model goes before a loose piece").toEqual(["a-crab", "lamp-glow"]);
+    for (let i = 0; i < 12; i++) await add(`m${i}-crab`, crab(`m${i}`));
+    const many = names(crab("new"));
+    expect([many.length, many[0], many[10], many.at(-1)], "a model of the same type keeps its place too").toEqual([12, "m11-crab", "m1-crab", "eel-model"]);
+    expect(names(crab("new"), 3)).toEqual(["m11-crab", "m10-crab", "eel-model"]);
+    fs.writeFileSync(path.join(root, "art/unit/eel/eel-model/eel-model.png"), "edited");
+    const { body } = query.browse(crab("new"), { limit: 3 });
+    expect([ids({ body, pictures: [] }), body.more], "another model takes the place of a damaged one").toEqual([["m11-crab", "m10-crab", "lamp-glow"], 12]);
+    expect(body.warnings).toEqual(["eel-model was left out: The official copy was edited."]);
+    await add("crab-model", crab("model"));
+    expect(names(crab("new"), 3), "one of the family is enough").toEqual(["crab-model", "m11-crab", "m10-crab"]);
   });
 
   it("finds by faction, type, animation and category", async () => {

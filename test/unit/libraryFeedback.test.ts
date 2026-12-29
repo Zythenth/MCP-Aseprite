@@ -49,6 +49,14 @@ describe("what a person said, in the library", () => {
     await expect(said("both", { target: "style", keepMethod: true })).rejects.toThrow(/Only for target 'method'/);
   });
 
+  it("tells first the look that they want for a family, however much was said after it", async () => {
+    await said("family", { target: "style", points: [{ aspect: "palette", text: "The colors of the approved units." }], quote: "Keep the palette of the units.", subject: { type: "other", group: "status" }, saidAt: "2025-12-30T10:00:00Z" });
+    for (let i = 0; i < 7; i++) await said(`later-${i}`, { subject: {}, saidAt: `2025-12-31T1${i}:00:00Z` });
+    const ids = (topic: Subject): string[] => consult(topic).feedback.map(({ id }: any) => id);
+    expect(ids({ type: "other", entity: "burn", group: "status" })).toEqual(["family", "later-6", "later-5", "later-4", "later-3", "later-2"]);
+    expect(ids(coral), "and says nothing to the others").not.toContain("family");
+  });
+
   it("never approves art, nor changes the state of a version", async () => {
     await expect(said("praise", { keepMethod: true })).rejects.toThrow(/goes in 'verdict'/);
     await submit();

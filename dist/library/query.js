@@ -41,8 +41,9 @@ function subjectOf({ items }, assetId) {
     const item = assetId === undefined ? undefined : items.find((other) => other.assetId === assetId && !other.trial);
     return [...item?.versions ?? []].reverse().find((entry) => entry.card)?.card?.subject ?? {};
 }
+const isModel = ({ models }, { assetId }) => models.includes(assetId);
 /** Lower is closer. Null leaves the item out. */
-function closeness({ config }, topic, wanted, item, subject) {
+function closeness({ config }, topic, wanted, kind, item, subject) {
     if (topic.assetId === item.assetId)
         return 0;
     if (wanted.entity) {
@@ -54,21 +55,28 @@ function closeness({ config }, topic, wanted, item, subject) {
             return 4;
         if (wanted.animation && subject.animation === wanted.animation && (!wanted.faction || subject.faction === wanted.faction))
             return 5;
-        return config.models.includes(item.assetId) ? 6 : null;
+        // A model of another type tells the look of this one, and not its shape: see otherKinds.
+        return isModel(config, item) && (!kind || !subject.type || subject.type === kind) ? 6 : null;
     }
     // With only what the drawing has, nothing says of what it is.
     if (!topic.assetId && (Object.keys(pickSubject(topic)).length || !topic.traits) && matches(topic, subject, []))
-        return config.models.includes(item.assetId) ? 6 : 7;
-    return config.models.includes(item.assetId) && !Object.keys(topic).length ? 6 : null;
+        return isModel(config, item) ? 6 : 7;
+    return isModel(config, item) && !Object.keys(topic).length ? 6 : null;
 }
-/** Approved art of other kinds. It tells how light, outline, values and detail were solved, and says nothing of the form of this one. */
+const newest = (left, right) => right.entry.approval.at.localeCompare(left.entry.approval.at) || left.item.assetId.localeCompare(right.item.assetId, "en");
+/** The type that is asked for or, when only the family is, the one that all of the family has. */
+function kindOf({ items }, { type, group }) {
+    const types = new Set(type !== undefined || group === undefined ? [type] : items.flatMap((item) => !item.trial && item.current?.card?.subject.group === group ? [item.current.card.subject.type] : []));
+    return types.size === 1 ? [...types][0] : undefined;
+}
+/**
+ * Approved art of other kinds, what is most like the drawing first. It tells how light, outline, values and detail were
+ * solved, and says nothing of the form of this one.
+ */
 function otherKinds({ config }, { items }, wanted, close) {
-    if (close.length >= CLOSE_ENOUGH)
-        return [];
-    const alike = ({ card }) => ["faction", "type", "category"].filter((field) => wanted[field] !== undefined && wanted[field] === card.subject[field]).length;
+    const alike = ({ entry }) => ["faction", "type", "category"].filter((field) => wanted[field] !== undefined && wanted[field] === entry.card.subject[field]).length;
     return items.flatMap((item) => !item.trial && item.current?.card && !close.some((one) => one.item === item) ? [{ item, entry: item.current, rank: OTHER_KIND }] : [])
-        .sort((left, right) => Number(config.models.includes(right.item.assetId)) - Number(config.models.includes(left.item.assetId)) || alike(right.entry) - alike(left.entry)
-        || right.entry.approval.at.localeCompare(left.entry.approval.at) || left.item.assetId.localeCompare(right.item.assetId, "en")).slice(0, MAX_OTHER_KINDS);
+        .sort((left, right) => alike(right) - alike(left) || Number(isModel(config, right.item)) - Number(isModel(config, left.item)) || newest(left, right));
 }
 function refusals(contents, topic) {
     const entity = topic.entity ?? subjectOf(contents, topic.assetId).entity;
@@ -102,7 +110,9 @@ function saysAll({ card }, { feedback }) {
     const said = quote(feedback.find(({ id }) => id === card.from[0])?.card.quote, 2000);
     return said !== undefined && said.length <= QUOTED && (card.excerpt === undefined || quote(card.excerpt, QUOTED) === said);
 }
-/** What people said about drawings like this one, the newest first. A method that pleased says nothing about the art. */
+/** A look that they want for this kind of drawing counts for each new one, so what they said of single pieces does not push it out. */
+const ofFamily = ({ card }) => card.target === "style" && Object.values(card.subject).some((value) => value !== undefined);
+/** What people said about drawings like this one: first the look that they want for all of them, and then the newest. A method that pleased says nothing about the art. */
 function feedbackFor(contents, project, topic, wanted, told) {
     const { feedback, items, lessons } = contents, takenBack = lessons.filter(({ state }) => state === "withdrawn");
     // They took all of it back, and nothing else that is in use comes from it.
@@ -111,7 +121,7 @@ function feedbackFor(contents, project, topic, wanted, told) {
     const subject = { project, faction: known?.faction, type: known?.type, group: known?.group, ...wanted }, anything = Object.values(wanted).every((value) => value === undefined);
     // What a lesson above quotes from end to end, and what was said of a correction, is told there.
     const mine = feedback.filter(({ id, card }) => card.target !== "lesson" && !told.has(id) && !gone(id)).filter(({ card }) => anything || (card.item && card.item.assetId === topic.assetId) || SUBJECT_FIELDS.every((field) => card.subject[field] === undefined || card.subject[field] === subject[field]))
-        .sort((left, right) => right.card.saidAt.localeCompare(left.card.saidAt) || left.id.localeCompare(right.id, "en"));
+        .sort((left, right) => Number(ofFamily(right)) - Number(ofFamily(left)) || right.card.saidAt.localeCompare(left.card.saidAt) || left.id.localeCompare(right.id, "en"));
     return {
         feedback: optional(mine.slice(0, MAX_FEEDBACK).map(({ id, card }) => ({
             id, about: card.target === "art" ? card.verdict === "approved" ? "the finished art" : "the finished art, which this does not approve" : card.target === "style" ? "the look they like, shown by outside references: a direction for original art, which approves no picture" : `the way of painting${card.keepMethod === undefined ? "" : `. The agent reports that they want to ${card.keepMethod ? "go on with it" : "change it"}`}. It says nothing of the art`, at: card.saidAt.slice(0, 10), referenceTags: card.referenceTags,
@@ -148,27 +158,47 @@ export class LibraryQuery {
     browse(topic, { limit = SHEET_CAPACITY, external = false, sheet = true } = {}) {
         const contents = this.library.scan();
         const wanted = { ...subjectOf(contents, topic.assetId), ...topic };
-        const close = contents.items.flatMap((item) => {
+        const kind = kindOf(contents, wanted);
+        const near = contents.items.flatMap((item) => {
             if (item.trial || !item.current?.card)
                 return [];
-            const rank = closeness(this.library, topic, wanted, item, item.current.card.subject);
+            const rank = closeness(this.library, topic, wanted, kind, item, item.current.card.subject);
             return rank === null || (topic.tags?.length ?? 0) > 0 ? [] : [{ item, entry: item.current, rank }];
-        }).sort((left, right) => left.rank - right.rank || left.item.assetId.localeCompare(right.item.assetId, "en"));
+        });
         // Somebody who only looks for a faction or a type gets that, when there is some.
-        const forDrawing = !topic.tags?.length && (topic.assetId || wanted.entity || topic.traits || (close.length === 0 && Object.keys(pickSubject(topic)).length > 0));
-        const ranked = forDrawing ? [...close, ...otherKinds(this.library, contents, wanted, close)] : close;
-        const warnings = [], shown = [];
-        for (const candidate of ranked) {
-            if (shown.length === limit)
-                break;
-            // Only what is about to be shown is compared with its card, so the search stays quick.
+        const forDrawing = !topic.tags?.length && (topic.assetId || wanted.entity || topic.traits || (near.length === 0 && Object.keys(pickSubject(topic)).length > 0));
+        // For a drawing the newest approval goes first among equals, because each one is the reference of the next. A list goes by name.
+        const close = near.sort((left, right) => left.rank - right.rank || (forDrawing ? newest(left, right) : left.item.assetId.localeCompare(right.item.assetId, "en")));
+        const far = forDrawing ? otherKinds(this.library, contents, wanted, close) : [], ranked = close.length < CLOSE_ENOUGH ? [...close, ...far.slice(0, MAX_OTHER_KINDS)] : close;
+        const vocabulary = this.library.config.vocabulary;
+        const warnings = SUBJECT_FIELDS.flatMap((field) => topic[field] !== undefined && vocabulary[field] && !vocabulary[field].includes(topic[field]) ? [`'${topic[field]}' is not a known ${field}, so no piece matches it. Known: ${vocabulary[field].join(", ")}.`] : []);
+        const damaged = new Set();
+        // Only what is about to be shown is compared with its card, so the search stays quick.
+        const intact = (candidate) => {
+            if (damaged.has(candidate))
+                return false;
             const damage = this.library.inspectVersion(candidate.entry) ?? (this.library.inspectOfficial(candidate.item) === "altered" ? "The official copy was edited." : null);
             if (damage) {
                 warnings.push(`${candidate.item.assetId} was left out: ${damage}`);
-                continue;
+                damaged.add(candidate);
             }
-            shown.push({ ...candidate, image: this.library.readFrames(candidate.entry)[0] });
+            return !damage;
+        };
+        const chosen = [], ofModel = ({ item }) => isModel(this.library.config, item);
+        for (const candidate of ranked) {
+            if (chosen.length === limit)
+                break;
+            if (intact(candidate))
+                chosen.push(candidate);
         }
+        // One model always has a place, at the end, so that the tenth icon still sees the unit whose look all of them follow.
+        const model = forDrawing && limit > 1 && !chosen.some(ofModel) ? [...close, ...far].filter(ofModel).find(intact) : undefined;
+        if (model) {
+            if (chosen.length === limit || chosen.filter(({ rank }) => rank === OTHER_KIND).length === MAX_OTHER_KINDS)
+                chosen.pop();
+            chosen.push(model);
+        }
+        const shown = chosen.map((candidate) => ({ ...candidate, image: this.library.readFrames(candidate.entry)[0] }));
         // One short line for each, because this answer is read before every drawing.
         const originals = shown.map(({ item, entry: { version, card }, rank }, index) => `${index + 1}. ${item.assetId} v${version}, ${REASONS[rank]}, ${size(card.frames)}, ${card.frames.count} frame(s)`);
         // What they said when they approved it is about another drawing, and still tells what they like.
@@ -178,7 +208,7 @@ export class LibraryQuery {
         pictures.push(...compared);
         const body = {
             originals, ...(others.length ? { otherKinds: optional(told), aboutOtherKinds: "The person approved these, and they are not of what you will draw. Take how they treat light, outline, values, color and detail, and never their anatomy, parts or pose." } : {}),
-            ...(shown.length && contents.references.length ? { whatComesFirst: "What the person approved comes before any outside reference." } : {}), more: Math.max(0, ranked.length - shown.length - warnings.length) || undefined, ...rows, ...refusals(contents, topic), ...standardsFor(contents, this.library.config.project, pickSubject(wanted)), ...feedbackFor(contents, this.library.config.project, topic, pickSubject(wanted), new Set(lessons.filter((entry) => saysAll(entry, contents)).map(({ card }) => card.from[0]))),
+            ...(shown.length && contents.references.length ? { whatComesFirst: "What the person approved comes before any outside reference." } : {}), more: ranked.filter((candidate) => !chosen.includes(candidate) && !damaged.has(candidate)).length || undefined, ...rows, ...refusals(contents, topic), ...standardsFor(contents, this.library.config.project, pickSubject(wanted)), ...feedbackFor(contents, this.library.config.project, topic, pickSubject(wanted), new Set(lessons.filter((entry) => saysAll(entry, contents)).map(({ card }) => card.from[0]))),
         };
         if (external) {
             const { rows: outside, image, more } = this.externals(contents, topic, limit, shown.length, warnings);
