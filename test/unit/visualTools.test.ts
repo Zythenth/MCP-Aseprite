@@ -5,7 +5,7 @@ import { registerVisualTools } from "../../src/mcp/tools/visual.js";
 type RegisteredTool = { handler: (params: any) => Promise<any> };
 
 describe("visual tools with in-memory bridge canvas", () => {
-  let tools: Map<string, RegisteredTool>;
+  let tools: Map<string, RegisteredTool>, large = false;
 
   beforeEach(() => {
     tools = new Map();
@@ -28,6 +28,7 @@ describe("visual tools with in-memory bridge canvas", () => {
     const dispatcher: any = {
       send: async (command: string) => {
         if (command === "get_canvas") return canvas;
+        if (command === "inspect_sprite" && large) return { ...canvas, activeLayer: "Body", activeFrame: 3, pixelGrid: { width: 200, height: 200, grid: Array(200).fill("ab".repeat(100)) } };
         if (command === "inspect_sprite") {
           return { ...canvas, activeLayer: "Body", activeFrame: 3, pixelGrid: { width: 2, height: 1, grid: [] } };
         }
@@ -69,5 +70,15 @@ describe("visual tools with in-memory bridge canvas", () => {
     const image = result.content.find((entry: any) => entry.type === "image");
     const decoded = decodePngBase64Sync(image.data);
     expect({ width: decoded.width, height: decoded.height }).toEqual({ width: 8, height: 4 });
+  });
+
+  it("leaves out the pixels of a large sprite, and says how to get the ones of a part", async () => {
+    large = true;
+    try {
+      const { content } = await tools.get("inspect_sprite")!.handler({ scale: 1, format: "compact", includePixels: true });
+      expect(content[0].type).toBe("image");
+      expect(JSON.parse(content[1].text)).toMatchObject({ width: 2, warnings: [expect.stringMatching(/^The pixels are left out, because they would take 4\d{4} letters\. Use get_pixel_grid with the region/)] });
+      expect(JSON.parse(content[1].text)).not.toHaveProperty("pixels");
+    } finally { large = false; }
   });
 });

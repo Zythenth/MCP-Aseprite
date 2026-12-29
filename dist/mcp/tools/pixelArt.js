@@ -35,7 +35,7 @@ export function registerPixelArtTools(server, dispatcher, reviews) {
         asTile: z.boolean().optional().default(false).describe("It repeats side by side: check its seams"),
         besideFrames: z.array(z.number().int().positive()).max(64).optional().describe("Tiles that may stay beside this one: check those seams too"),
         includeEvidence: z.boolean().optional().default(true).describe("Up to three enlarged crops"),
-        maxFindings: z.number().int().min(1).max(1000).optional().default(200),
+        maxFindings: z.number().int().min(1).max(1000).optional().default(60).describe("Warnings come first"),
     }, async (params) => {
         try {
             const canvas = await fetchCanvas(dispatcher, params);
@@ -48,7 +48,7 @@ export function registerPixelArtTools(server, dispatcher, reviews) {
                     throw new Error("The sprite changed while its frames were being read. Try again.");
                 beside.push({ frameNumber, image: other.image });
             }
-            const report = lintPixelArt(canvas.image, params.maxFindings ?? 200, { palette: params.palette, asTile: params.asTile || params.besideFrames !== undefined, beside });
+            const report = lintPixelArt(canvas.image, params.maxFindings ?? 60, { palette: params.palette, asTile: params.asTile || params.besideFrames !== undefined, beside });
             const waiverResult = reviews
                 ? reviews.applyWaivers(report.findings, {
                     frameNumber: canvas.frameNumber,

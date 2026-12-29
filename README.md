@@ -384,7 +384,7 @@ O conjunto completo contém **162 ferramentas únicas**. O cliente recebe 51 del
 - `aseprite_status`: Estado da conexão, arquivo ativo, tamanho do canvas, camada e frame selecionados e revisão atual.
 - `get_operation`: diz o que aconteceu com uma alteração que respondeu `OPERATION_UNKNOWN`, isto é, que foi enviada e ficou sem resposta porque o Aseprite estava ocupado ou a conexão caiu. O MCP pergunta sozinho por 20 segundos antes disso, e o Aseprite nunca aplica a mesma alteração duas vezes.
 - `get_sprite_info`: Estrutura hierárquica de camadas, frames, opacidades e blend modes.
-- `inspect_sprite`: a imagem em PNG e os pixels da camada ativa, em faixas.
+- `inspect_sprite`: a imagem em PNG e os pixels da camada ativa, em faixas. Num sprite grande, os pixels ficam de fora, e `get_pixel_grid` traz os de uma região.
 - `get_canvas`: Renderiza o canvas completo, uma parte dele (`region`) ou uma camada isolada como PNG. Uma imagem que passaria de 4 milhões de pixels ou 5 MB volta menor, com aviso da escala usada.
 - `get_pixel_grid`: os pixels exatos de um cel ou de uma parte dele, em faixas. `format` aceita também `hex`, `rgba`, `indexed` e `compact`, uma matriz com um valor por pixel.
 - `get_changes_since`: o que mudou desde uma revisão. Quando foi só um cel, traz os pixels da parte alterada.

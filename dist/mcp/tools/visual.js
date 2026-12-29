@@ -72,6 +72,8 @@ const FORMAT = "rows: where each color is, as set_pixels takes it. A very mixed 
 const regionSchema = z.object({
     x: z.number().int().min(0), y: z.number().int().min(0), width: z.number().int().positive(), height: z.number().int().positive(),
 });
+/** An agent reads this answer again and again. The pixels of a sprite of 128 x 128 usually fit in it, and the ones of a building do not. */
+const MAX_PIXEL_LETTERS = 24_000;
 export function registerVisualTools(server, dispatcher) {
     // 1. get_sprite_info
     server.tool("get_sprite_info", "Returns the size, color mode, layers, frames and active layer and frame of the sprite.", {}, async () => {
@@ -196,8 +198,11 @@ export function registerVisualTools(server, dispatcher) {
                 scale,
             };
             const warnings = warning ? [warning] : [];
-            if (res.pixelGrid)
-                metadata.pixels = params.format === "rows" ? pixelText(res.pixelGrid) : res.pixelGrid;
+            const pixels = res.pixelGrid && (params.format === "rows" ? pixelText(res.pixelGrid) : res.pixelGrid), letters = pixels ? JSON.stringify(pixels).length : 0;
+            if (letters > MAX_PIXEL_LETTERS)
+                warnings.push(`The pixels are left out, because they would take ${letters} letters. Use get_pixel_grid with the region that you need.`);
+            else if (pixels)
+                metadata.pixels = pixels;
             else if (params.includePixels)
                 warnings.push("The pixels are too many to list. Use get_pixel_grid with a region.");
             if (warnings.length > 0)
