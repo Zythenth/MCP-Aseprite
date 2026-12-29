@@ -135,6 +135,62 @@ describe.skipIf(!hasRealEditor)("files for game engines, read back from the disk
     }
   });
 
+  it("cuts the empty margins, and another program puts every frame and every piece back where it was", async () => {
+    await editor.lua(`
+      local sprite, color = Sprite(24, 20), app.pixelColor.rgba
+      for number = 2, 6 do sprite:newEmptyFrame(number) end
+      -- A different size in each frame, one of them on the corner, and the fourth with nothing.
+      for number, box in pairs{ { 4, 6, 9, 5 }, { 0, 0, 3, 3 }, { 20, 2, 4, 18 }, false, { 7, 7, 1, 1 }, { 1, 1, 22, 9 } } do
+        if box then
+          local image = Image(box[3], box[4])
+          for pixel in image:pixels() do pixel(color(number * 40, pixel.x * 10, pixel.y * 10, pixel.x == 0 and 128 or 255)) end
+          sprite:newCel(sprite.layers[1], number, image, Point(box[1], box[2]))
+        end
+      end
+      sprite:newTag(1, 3).name = "walk_E"
+      sprite:newTag(4, 6).name = "walk_W"
+      for _, name in ipairs{ "panel", "foot", "plain" } do
+        local slice = sprite:newSlice(Rectangle(8, 8, 8, 6)) slice.name = name
+        if name == "panel" then slice.center = Rectangle(2, 1, 4, 3) end
+        if name == "foot" then slice.pivot = Point(0, 0) end
+      end
+      app.sprite = sprite
+      sprite:saveAs(${JSON.stringify(file("art.aseprite"))}) sprite:close() return "ok"`);
+    placeSlice(file("art.aseprite"), "panel", [{ frame: 1, x: 3, y: 5, width: 11, height: 8, center: [2, 1, 6, 4] }, { frame: 3, x: 12, y: 4, width: 9, height: 7, center: [3, 3, 3, 1] }]);
+    await editor.ok("open_sprite", { filePath: "art.aseprite" });
+    const pivotOnly = await editor.ok("export_engine_assets", { outputDirectory: ".", baseName: "whole", regions: [] });
+    expect([pivotOnly.columns, JSON.parse(fs.readFileSync(file("whole.engine.json"), "utf8")).formatVersion], "as before, when nothing new is used").toEqual([3, 2]);
+
+    for (const [scale, spacing, regions] of [[1, 0, undefined], [2, 3, ["panel", "plain"]]] as const) {
+      const baseName = `cut${scale}`, answer = await editor.ok("export_engine_assets", { outputDirectory: ".", baseName, scale, spacing, trim: true, ...(regions ? { regions } : {}) });
+      expect(answer).toMatchObject({ frames: 6, regions: regions ? expect.arrayContaining([...regions]) : ["panel"], anchors: ["foot"] });
+      const sheet = read(`${baseName}_spritesheet.png`), atlas = JSON.parse(fs.readFileSync(file(`${baseName}.engine.json`), "utf8"));
+      expect([answer.columns, answer.trimmed, atlas.formatVersion, atlas.canvas]).toEqual([undefined, { before: expect.any(Number), after: sheet.width * sheet.height }, 3, { width: 24 * scale, height: 20 * scale }]);
+      expect(answer.trimmed.after).toBeLessThan(answer.trimmed.before * (regions ? 0.8 : 0.7));
+      expect(atlas.regions.filter(({ name }: any) => name === "panel")).toEqual([
+        { name: "panel", frames: [0, 1], x: 3 * scale, y: 5 * scale, width: 11 * scale, height: 8 * scale, margins: { left: 2 * scale, top: scale, right: 3 * scale, bottom: 3 * scale } },
+        { name: "panel", frames: [2, 3, 4, 5], x: 12 * scale, y: 4 * scale, width: 9 * scale, height: 7 * scale, margins: { left: 3 * scale, top: 3 * scale, right: 3 * scale, bottom: 3 * scale } },
+      ]);
+      expect(atlas.frames[2].anchors.foot, "the anchor is still counted from the corner of the canvas").toEqual({ x: 8 * scale, y: 8 * scale });
+      // Two pieces never touch.
+      const near = (a: Region, b: Region, gap: number): boolean => a.x < b.x + b.width + gap && b.x < a.x + a.width + gap && a.y < b.y + b.height + gap && b.y < a.y + a.height + gap;
+      expect(atlas.frames.flatMap((one: Region, index: number) => atlas.frames.slice(index + 1).filter((other: Region) => near(one, other, Math.max(1, spacing))))).toEqual([]);
+
+      execFileSync(process.execPath, [fileURLToPath(new URL("harness/rebuild.mjs", import.meta.url)), file(`${baseName}.engine.json`), file(`rebuilt${scale}`)]);
+      for (let index = 0; index < 6; index++) {
+        await editor.ok("export_png", { outputPath: `frame${scale}-${index}.png`, frameNumber: index + 1, scale });
+        const whole = read(`frame${scale}-${index}.png`), [x, y, width, height] = (index < 2 ? [3, 5, 11, 8] : [12, 4, 9, 7]).map((value) => value * scale), piece = new PNG({ width, height });
+        PNG.bitblt(whole, piece, x, y, width, height, 0, 0);
+        expect(read(`rebuilt${scale}/${index}.png`).data.equals(whole.data), `frame ${index + 1}, scale ${scale}`).toBe(true);
+        expect(read(`rebuilt${scale}/panel-${index}.png`).data.equals(piece.data), `panel of frame ${index + 1}, scale ${scale}`).toBe(true);
+      }
+      const { offset, width, height } = atlas.frames[0];
+      expect(resource(`${baseName}.tres`).text).toContain(`margin = Rect2(${offset.x}, ${offset.y}, ${24 * scale - width}, ${20 * scale - height})`);
+    }
+    expect((await editor.call("export_engine_assets", { outputDirectory: ".", baseName: "both", trim: true, columns: 2 })).text).toContain("Leave out one of the two.");
+    expect((await editor.call("export_engine_assets", { outputDirectory: ".", baseName: "none", regions: ["door"] })).text).toContain("There is no slice 'door'.");
+  });
+
   it("lets another program rebuild every frame, anchor and event from the image and the atlas alone", async () => {
     await editor.lua(`
       local sprite = Sprite(12, 9)

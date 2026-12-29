@@ -11,7 +11,11 @@ export interface SliceWithKeys {
             width: number;
             height: number;
         };
-        pivot: Point | null;
+        pivot: Point | null; /** The middle of the nine slices, counted from the corner of the slice. */
+        center?: (Point & {
+            width: number;
+            height: number;
+        }) | null;
     }>;
 }
 /** Positions of every frame as a short text: only where they change, and "none" where the point is not in the art. */

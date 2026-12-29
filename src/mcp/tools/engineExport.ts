@@ -7,7 +7,7 @@ import type { BridgeState } from "../../bridge/state.js";
 import { getAllowedRoots, resolveProjectRoot, validateDirectoryPath, validateExportPngPath, validateSaveAsPath } from "../../security/fileAccess.js";
 import { eventsOf, requireTagNames, resolveAnimationPlayback, type AnimationInspection } from "../animationSelection.js";
 import { loadProfile } from "../../project-profile/profile.js";
-import { readAnchors } from "../projectProfile.js";
+import { anchorsOf, readSlices, regionsOf } from "../projectProfile.js";
 import type { ApprovalState } from "../approvalState.js";
 import { approvalFailure, documentOf, readFrames } from "./approval.js";
 import { DRAFT } from "./common.js";
@@ -33,6 +33,8 @@ export function registerEngineExportTools(server: McpServer, dispatcher: Command
       anchors: z.array(z.string().min(1).max(128)).max(32).optional().describe("Slices to export as anchors. Default: every one with a pivot or with positions in its data"),
       godotTexturePath: z.string().min(1).max(512).optional().describe("res:// path used by the generated .tres; default assumes the PNG is at the Godot project root"),
       events: z.array(frameEvent()).max(256).default([]).describe("Added to the ones that the tags have, from update_tag"),
+      regions: z.array(z.string().min(1).max(128)).max(256).optional().describe("Slices that go in the atlas as named pieces, such as buttons. Default: the ones with a center, which are nine slices"),
+      trim: z.boolean().default(false).describe("Cuts the empty margins of each frame, for a smaller texture. The atlas says where each part goes, and in Godot nothing changes"),
       onlyTagged: z.boolean().default(false).describe("Leaves out the frames that are in no tag, such as one with a base drawing"),
       overwrite: z.boolean().default(false),
       humanApprovalId: z.string().uuid().optional().describe("Approval of every tag and frame of the sprite. With it, the metadata says that this is final art; without it, a draft"),
@@ -56,19 +58,19 @@ export function registerEngineExportTools(server: McpServer, dispatcher: Command
         }) : null;
         // The file goes to other people, so it does not tell where the sprite is on this computer.
         const delivery = receipt ? { delivery: "final" as const, humanApproval: { approvalId: receipt.approvalId, decision: "approved" as const, decidedAt: receipt.decidedAt, contentHash: receipt.contentHash } } : DRAFT;
-        const profile = loadProfile(), anchors = await readAnchors(dispatcher, inspection.frames.length, args.anchors);
+        const profile = loadProfile(), slices = await readSlices(dispatcher), anchors = anchorsOf(slices, inspection.frames.length, args.anchors), { regions, leftOut } = regionsOf(slices, inspection.frames.length, inspection, args.regions);
         const pngPath = validateExportPngPath(path.join(outputDirectory, `${baseName}_spritesheet.png`), args.overwrite, roots, true, projectRoot);
         const godotPath = validateSaveAsPath(path.join(outputDirectory, `${baseName}.tres`), args.overwrite, [".tres"], roots, true, projectRoot);
         const metadataPath = validateSaveAsPath(path.join(outputDirectory, `${baseName}.engine.json`), args.overwrite, [".json"], roots, true, projectRoot);
-        const { exported, columns, frames, events: went, warnings, outsideProfile } = await writeEngineFiles(dispatcher, { inspection, anchors, events }, {
+        const { exported, columns, frames, events: went, warnings, outsideProfile, trimmed } = await writeEngineFiles(dispatcher, { inspection, anchors, events, regions, leftOut }, {
           files: { png: { path: pngPath, overwrite: args.overwrite }, godot: { path: godotPath, overwrite: args.overwrite }, atlas: { path: metadataPath, overwrite: args.overwrite } },
-          id: args.id ?? baseName, assetId: args.id, delivery, profile, onlyTagged: args.onlyTagged, columns: args.columns, spacing: args.spacing, scale: args.scale,
+          id: args.id ?? baseName, assetId: args.id, delivery, profile, onlyTagged: args.onlyTagged, trim: args.trim, columns: args.columns, spacing: args.spacing, scale: args.scale,
           texturePath: args.godotTexturePath ?? `res://${path.basename(pngPath)}`,
           sheet: (params) => ({ command: "export_sprite_sheet", params: { ...params, layout: "grid" } }),
         });
         return { content: [{ type: "text", text: JSON.stringify({
           success: true, ...(outsideProfile.length ? { outsideProfile } : {}), ...(warnings.length ? { warnings } : {}), ...delivery, pngPath, godotPath, metadataPath, frames, columns,
-          tags: inspection.tags.map((tag) => tag.name), anchors: anchors.map(({ name }) => name), events: went, bridgeResult: exported,
+          tags: inspection.tags.map((tag) => tag.name), anchors: anchors.map(({ name }) => name), events: went, ...(regions.length ? { regions: regions.map(({ name }) => name) } : {}), ...(trimmed ? { trimmed } : {}), bridgeResult: exported,
         }) }] };
       } catch (error) {
         return approvalFailure(error);

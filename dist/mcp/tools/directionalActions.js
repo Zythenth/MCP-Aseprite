@@ -1,4 +1,5 @@
 import { anchorPositions, isAnchor, isWritten, movedByHand, writePositions } from "../../export/anchors.js";
+import { readSlices } from "../projectProfile.js";
 import { z } from "zod";
 import { decodeBridgeCanvas } from "../../image/bridgeCanvas.js";
 import { buildClusterTween } from "../../image/pixelMotion.js";
@@ -525,7 +526,7 @@ export function registerDirectionalActionTools(server, dispatcher, state) {
                 throw new Error("No image layers are available to mirror.");
             const sourceFrames = before.frames.filter((frame) => frame.frameNumber >= sourceTag.from && frame.frameNumber <= sourceTag.to);
             const targetFrames = sourceFrames.map((_, index) => sourceTag.to + 1 + index);
-            const { slices = [] } = await dispatcher.send("list_slices", { withKeys: true }, 30_000);
+            const slices = await readSlices(dispatcher);
             const { steps, notMirrored } = mirrorAnchors(slices.filter(isAnchor), { frames: before.frames.length, width: before.width, from: sourceTag.from, to: sourceTag.to });
             await runTogether(dispatcher, "mirrored animation", [
                 ...sourceFrames.map((frame, index) => newFrame(targetFrames[index], frame.durationMs, frame.frameNumber, true)),

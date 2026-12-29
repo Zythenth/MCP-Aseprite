@@ -244,7 +244,7 @@ export const SCENARIOS: Scenario[] = [
     name: "slices and selection",
     steps: [
       canvas(), s("create_slice", { name: "Hit", bounds: { x: 1, y: 1, width: 4, height: 4 }, pivot: { x: 1, y: 2 }, color: RED, data: "note" }),
-      s("get_slice", { name: "Hit" }), s("update_slice", { name: "Hit", newName: "Box", center: { x: 1, y: 1, width: 2, height: 2 } }), s("list_slices"),
+      s("get_slice", { name: "Hit" }), s("update_slice", { name: "Hit", newName: "Box", center: { x: 1, y: 1, width: 2, height: 2 } }), s("list_slices"), s("list_slices", { withKeys: true }),
       s("create_slice", { name: "Box", bounds: { x: 0, y: 0, width: 1, height: 1 } }), s("delete_slice", { name: "Box", confirm: true }), s("get_slice", { name: "Box" }),
       s("set_selection", { x: 1, y: 1, width: 3, height: 3 }), s("get_selection"), s("set_selection", { x: 4, y: 1, width: 2, height: 2, operation: "add" }),
       s("invert_selection"), s("clear_selection"), s("clear_selection"), s("get_selection"),

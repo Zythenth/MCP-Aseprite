@@ -1,18 +1,18 @@
 import fs from "node:fs";
 
 /** Gives a slice of a saved sprite a position in several frames, as the slice tool does when a person drags it in each one. */
-export function placeSlice(file: string, name: string, keys: Array<{ frame: number; x: number; y: number; width: number; height: number; pivot: [number, number] }>): void {
+export function placeSlice(file: string, name: string, keys: Array<{ frame: number; x: number; y: number; width: number; height: number; pivot?: [number, number]; center?: [number, number, number, number] }>): void {
   const bytes = fs.readFileSync(file), title = Buffer.from(name, "utf8");
   const head = Buffer.alloc(14);
   head.writeUInt32LE(keys.length, 0);
-  head.writeUInt32LE(2, 4);
+  head.writeUInt32LE((keys[0].center ? 1 : 0) | (keys[0].pivot ? 2 : 0), 4);
   head.writeUInt16LE(title.length, 12);
-  const places = keys.map(({ frame, x, y, width, height, pivot }) => {
-    const key = Buffer.alloc(28);
+  const places = keys.map(({ frame, x, y, width, height, pivot = [], center = [] }) => {
+    const key = Buffer.alloc(20 + center.length * 4 + pivot.length * 4);
     key.writeUInt32LE(frame - 1, 0);
     [x, y].forEach((value, index) => key.writeInt32LE(value, 4 + index * 4));
     [width, height].forEach((value, index) => key.writeUInt32LE(value, 12 + index * 4));
-    pivot.forEach((value, index) => key.writeInt32LE(value, 20 + index * 4));
+    [...center, ...pivot].forEach((value, index) => key.writeInt32LE(value, 20 + index * 4));
     return key;
   });
   const body = Buffer.concat([head, title, ...places]), chunk = Buffer.alloc(6);

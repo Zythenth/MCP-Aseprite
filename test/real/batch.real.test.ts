@@ -103,6 +103,33 @@ describe.skipIf(!hasRealEditor)("exporting many files", () => {
     expect(frames.map(({ anchors, events }: any) => [anchors.muzzle.x, events.map(({ name }: any) => name)])).toEqual([[5, []], [5, ["shot"]], [7, []]]);
     expect(animations).toMatchObject([{ name: "fire", loop: false, frames: [0, 1, 2] }]);
     expect(await editor.lua(`return Image{fromFile=${JSON.stringify(files[0])}}.width`)).toBe("24");
+
+    const [, cut] = (await batch({ ...args, scales: [3], trim: true })).outputs;
+    expect([cut.columns, cut.trimmed]).toEqual([undefined, { before: 4 * 12 * 10 * 9, after: expect.any(Number) }]);
+    expect(atlas(files[2].replace("scout", "scout@3x"))).toMatchObject({ formatVersion: 3, canvas: { width: 36, height: 30 }, frames: Array(4).fill({ width: 3, height: 3, offset: { x: 12, y: 9 } }), regions: [] });
+    expect((await batch({ ...args, scales: [3], trim: true })).outputs[1]).toMatchObject({ alreadyDone: true, trimmed: cut.trimmed });
+  });
+
+  it("a slice that cannot be a region is told, and stops nothing unless it was asked for", async () => {
+    const problems = {
+      outside: ["a.bounds = Rectangle(18, 10, 10, 8)", "The slice 'panel' goes out of the canvas in frame 1"],
+      twice: ["local c = s:newSlice(Rectangle(3, 2, 10, 8)) c.name = 'panel' c.center = Rectangle(2, 2, 4, 4)", "There are 2 slices named 'panel'"],
+      nameless: ["a.name = ''", "There is a slice with a center and without a name"],
+      center: ["a.center = Rectangle(4, 4, 9, 9)", "The middle of the slice 'panel' goes out of it in frame 1"],
+    };
+    const folder = path.join(editor.workspace, "slices"), out = path.join(editor.workspace, "slices-out");
+    for (const one of [folder, out]) fs.mkdirSync(one);
+    for (const [name, [change, said]] of Object.entries(problems)) {
+      await editor.lua(`local s = Sprite(24, 20) app.sprite = s
+        for index, name in ipairs({ "panel", "button" }) do local a = s:newSlice(Rectangle(1, index * 4, 10, 8)) a.name = name a.center = Rectangle(2, 2, 4, 4) end
+        local a = s.slices[1] if a.name ~= "panel" then a = s.slices[2] end ${change} s:saveCopyAs([[${path.join(folder, `${name}.aseprite`)}]])`);
+      const alone = await editor.ok("export_engine_assets", { outputDirectory: ".", baseName: name });
+      expect([alone.regions, alone.warnings], name).toEqual([["button"], [expect.stringContaining(said)]]);
+      if (name !== "nameless") expect((await editor.call("export_engine_assets", { outputDirectory: ".", baseName: `${name}-asked`, regions: ["panel"] })).text).toContain(said);
+      await editor.lua("app.sprite:close()");
+    }
+    const { outputs } = await editor.ok("batch_export_sprites", { inputDirectory: "slices", outputDirectory: "slices-out", format: "engine" });
+    expect(outputs.map((output: { sourcePath: string; warnings: string[] }) => [path.basename(output.sourcePath, ".aseprite"), output.warnings])).toEqual(Object.entries(problems).sort().map(([name, [, said]]) => [name, [expect.stringContaining(said)]]));
   });
 
   it("refuses two sprites that would be the same file", async () => {

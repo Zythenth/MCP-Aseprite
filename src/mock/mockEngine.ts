@@ -2523,7 +2523,7 @@ export class MockAsepriteEngine {
 
       // Slice tools
       case "list_slices":
-        return { success: true, slices: this.slices.map(({ keys, ...slice }) => structuredClone(params.withKeys ? { ...slice, keys: keys ?? [{ frameNumber: 1, bounds: slice.bounds, pivot: slice.pivot }] } : slice)) };
+        return { success: true, slices: this.slices.map(({ keys, ...slice }) => structuredClone(params.withKeys ? { ...slice, keys: keys ?? [{ frameNumber: 1, bounds: slice.bounds, pivot: slice.pivot, center: slice.center }] } : slice)) };
 
       case "get_slice": {
         const matches = this.slices.filter((slice) => slice.name === params.name);

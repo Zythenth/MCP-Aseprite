@@ -2,7 +2,7 @@ export interface Point { x: number; y: number }
 export interface SliceWithKeys {
   name: string;
   data?: string;
-  keys: ReadonlyArray<{ frameNumber: number; bounds: Point & { width: number; height: number }; pivot: Point | null }>;
+  keys: ReadonlyArray<{ frameNumber: number; bounds: Point & { width: number; height: number }; pivot: Point | null; /** The middle of the nine slices, counted from the corner of the slice. */ center?: (Point & { width: number; height: number }) | null }>;
 }
 
 const WRITTEN = /^\d+:(?:-?\d+,-?\d+|none)(?:\s+\d+:(?:-?\d+,-?\d+|none))*$/;

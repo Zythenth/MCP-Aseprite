@@ -11,6 +11,8 @@ onReady) {
         const results = [];
         for (const [index, item] of exports.entries()) {
             results.push(await dispatcher.send(item.command, { ...item.params, outputPath: temporaries[index] }));
+            if (item.rework)
+                Object.assign(results[index], item.rework(temporaries[index]));
         }
         for (const [index, { text }] of texts.entries())
             fs.writeFileSync(temporaries[exports.length + index], typeof text === "string" ? text : text(temporaries.slice(0, exports.length)), "utf8");

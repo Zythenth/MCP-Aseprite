@@ -13,7 +13,7 @@ import { loadProfile } from "../../project-profile/profile.js";
 import { eventsOf, type AnimationInspection } from "../animationSelection.js";
 import { exportFromEditor } from "../editorFiles.js";
 import { writeEngineFiles, type WrittenSheet } from "../engineFiles.js";
-import { anchorsOf } from "../projectProfile.js";
+import { anchorsOf, regionsOf } from "../projectProfile.js";
 
 const MAX_BATCH_FILES = 256;
 
@@ -54,6 +54,7 @@ export function registerBatchExportTools(server: McpServer, dispatcher: CommandD
       columns: z.number().int().min(1).max(SHEET_LIMITS.columns).optional().describe("Default: one row, or a grid when it would be too wide. The answer says how many"),
       spacing: z.number().int().min(0).max(64).default(0),
       onlyTagged: z.boolean().default(false).describe("For engine: leaves out the frames that are in no tag"),
+      trim: z.boolean().default(false).describe("For engine: cuts the empty margins of each frame"),
       godotFolder: z.string().regex(/^res:\/\/[^"\n]*$/, "Start with res://").max(400).default("res://").describe("For engine: where outputDirectory is in the Godot project"),
       overwrite: z.boolean().default(false),
     },
@@ -86,7 +87,7 @@ export function registerBatchExportTools(server: McpServer, dispatcher: CommandD
         // Before the first file is written, so that a damaged one does not leave half a batch.
         for (const sourcePath of sources) checkBeforeOpening(sourcePath);
         const hashes = new Map(sources.map((sourcePath) => [sourcePath, hashFile(sourcePath)]));
-        const record = new BatchRecord(recordFolder, { inputDirectory, outputDirectory, format: args.format, columns: args.columns ?? null, spacing: args.spacing, ...(engine ? { onlyTagged: args.onlyTagged, godotFolder: args.godotFolder } : {}) });
+        const record = new BatchRecord(recordFolder, { inputDirectory, outputDirectory, format: args.format, columns: args.columns ?? null, spacing: args.spacing, ...(engine ? { onlyTagged: args.onlyTagged, trim: args.trim, godotFolder: args.godotFolder } : {}) });
         // To overwrite is to do it all again, except for what this same batch did before it was cut.
         if (args.overwrite && record.complete) record.restart();
         const done = new Map(planned.flatMap((item) => {
@@ -99,7 +100,7 @@ export function registerBatchExportTools(server: McpServer, dispatcher: CommandD
           const conflicts = planned.filter((item) => !done.has(item.outputPath)).flatMap(pathsOf).filter((file) => !ours.has(file) && fs.existsSync(file));
           if (conflicts.length) throw new Error(`Refusing to overwrite ${conflicts.length} existing batch output(s), starting with ${conflicts[0]}.`);
         }
-        const outputs: Array<{ sourcePath: string; outputPath: string; scale: number; frames: number; columns?: number; godotPath?: string; atlasPath?: string; tags?: string[]; anchors?: string[]; events?: number; warnings?: string[]; alreadyDone?: true }> = [];
+        const outputs: Array<{ sourcePath: string; outputPath: string; scale: number; frames: number; columns?: number; godotPath?: string; atlasPath?: string; tags?: string[]; anchors?: string[]; events?: number; trimmed?: WrittenSheet["trimmed"]; warnings?: string[]; alreadyDone?: true }> = [];
         const unsaved = new Set<string>();
         for (const { sourcePath, scale, outputPath, godotPath, atlasPath } of planned) {
           const known = done.get(outputPath);
@@ -113,9 +114,9 @@ export function registerBatchExportTools(server: McpServer, dispatcher: CommandD
               const anchors = anchorsOf(slices, inspection.frames.length), events = eventsOf(inspection.tags), id = path.basename(sourcePath, path.extname(sourcePath)), inGame = path.relative(outputDirectory, outputPath).split(path.sep).join("/");
               const text = (file: string, extension: string) => ({ path: validateSaveAsPath(file, replaces(file), [extension], roots, true, projectRoot), overwrite: replaces(file) });
               const files = [outputPath, godotPath, atlasPath];
-              const tellOf = ({ events: went, warnings, outsideProfile }: WrittenSheet) => { const said = [...warnings, ...outsideProfile]; return { tags: inspection.tags.map(({ name }) => name), anchors: anchors.map(({ name }) => name), events: went.length, ...(said.length ? { warnings: said } : {}) }; };
-              const written = await writeEngineFiles(dispatcher, { inspection, anchors, events }, {
-                files: { png: target, godot: text(godotPath, ".tres"), atlas: text(atlasPath, ".json") }, id, assetId: id, delivery: DRAFT, profile, onlyTagged: args.onlyTagged, columns: args.columns, spacing: args.spacing, scale,
+              const tellOf = ({ events: went, warnings, outsideProfile, trimmed }: WrittenSheet) => { const said = [...warnings, ...outsideProfile]; return { tags: inspection.tags.map(({ name }) => name), anchors: anchors.map(({ name }) => name), events: went.length, ...(trimmed ? { trimmed } : {}), ...(said.length ? { warnings: said } : {}) }; };
+              const written = await writeEngineFiles(dispatcher, { inspection, anchors, events, ...regionsOf(slices, inspection.frames.length, inspection) }, {
+                files: { png: target, godot: text(godotPath, ".tres"), atlas: text(atlasPath, ".json") }, id, assetId: id, delivery: DRAFT, profile, onlyTagged: args.onlyTagged, trim: args.trim, columns: args.columns, spacing: args.spacing, scale,
                 texturePath: `${args.godotFolder.replace(/\/?$/, "/").replace(/^res:\/\/\/$/, "res://")}${inGame}`,
                 sheet: (params) => ({ command: "export_file", params: { filePath: sourcePath, format: "spritesheet", ...params } }),
                 onReady: (ready, made) => ready.forEach((file, index) => record.add({ output: files[index], source: sourcePath, sourceHash: hashes.get(sourcePath)!, hash: hashFile(file), frames: made.frames, columns: made.columns, ...(index === 0 ? { told: tellOf(made) } : {}) })),

@@ -1720,7 +1720,7 @@ end
 -- Command Contract
 -- ------------------------------------------------------------------------------
 -- BEGIN GENERATED CONTRACT (npm run generate:contract; do not edit by hand)
-local BRIDGE_VERSION, BRIDGE_BUILD = "0.1.0", "1f814a366422"
+local BRIDGE_VERSION, BRIDGE_BUILD = "0.1.0", "0260db586a76"
 local COMMAND_CONTRACT = {
   aseprite_status = { access = "read", readOnly = true, params = { } },
   get_sprite_info = { access = "read", readOnly = true, params = { } },
@@ -3917,7 +3917,8 @@ handlers.list_slices = function(params)
           for _, key in ipairs(listed.keys) do
             table.insert(slice.keys, {
               frameNumber = key.frame + 1, bounds = { x = key.bounds.x, y = key.bounds.y, width = key.bounds.w, height = key.bounds.h },
-              pivot = key.pivot and { x = key.pivot.x, y = key.pivot.y } or JSON_NULL
+              pivot = key.pivot and { x = key.pivot.x, y = key.pivot.y } or JSON_NULL,
+              center = key.center and { x = key.center.x, y = key.center.y, width = key.center.w, height = key.center.h } or JSON_NULL
             })
           end
           break

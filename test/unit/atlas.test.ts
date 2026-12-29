@@ -1,7 +1,9 @@
 import { expect, it } from "vitest";
 import { anchorPositions, isAnchor, type SliceWithKeys } from "../../src/export/anchors.js";
 import { atlasProblems, buildAtlas, splitDirection, writeAtlas } from "../../src/export/atlas.js";
+import { regionPlaces } from "../../src/export/regions.js";
 import { layOutSheet } from "../../src/export/sheetLayout.js";
+import { trimSheet } from "../../src/export/trim.js";
 
 const key = (frameNumber: number, x: number, y: number, width = 1, pivot: { x: number; y: number } | null = null) => ({ frameNumber, bounds: { x, y, width, height: width }, pivot });
 const slice = (keys: SliceWithKeys["keys"], data = ""): SliceWithKeys => ({ name: "foot", data, keys });
@@ -55,4 +57,45 @@ it("points to each thing that is missing or wrong", () => {
   expect(broken((atlas) => { atlas.formatVersion = 1; })[0]).toMatch(/^formatVersion/);
   expect(broken(() => undefined, { ...image, data: new Uint8Array(image.data.length).fill(254) })).toEqual(["The image is not the one that the atlas was made for."]);
   expect(atlasProblems("text")).toEqual([expect.stringMatching(/^the file/)]);
+});
+
+const box = (x: number, y: number, width: number, height: number) => ({ x, y, width, height });
+it("says what is wrong with a file of the version that has cut frames and pieces with a name", () => {
+  const places = [{ box: box(0, 0, 2, 1), margins: { left: 1, top: 0, right: 1, bottom: 1 } }, null];
+  const cut = (): any => JSON.parse(writeAtlas(buildAtlas({
+    id: "door", delivery: { delivery: "draft" }, file: "door.png", image, scale: 1, durationsMs: [100, 80], layout: layOutSheet({ width: 6, height: 4, frames: [1, 2], tags: [] }, { scale: 1, spacing: 0, columns: 2 }),
+    anchors: [], events: [], animations: [{ name: "open", loop: false, frameNumbers: [1, 2] }], regions: [{ name: "panel", places }],
+    trimmed: [{ place: box(0, 0, 3, 4), from: box(0, 0, 3, 4) }, { place: box(4, 0, 2, 2), from: box(4, 2, 2, 2) }],
+  })));
+  expect(atlasProblems(cut(), image)).toEqual([]);
+  expect(cut()).toMatchObject({ formatVersion: 3, canvas: { width: 6, height: 4 }, frames: [{ offset: { x: 0, y: 0 } }, { x: 4, offset: { x: 4, y: 2 } }], regions: [{ name: "panel", frames: [0] }] });
+  const wrong = (change: (atlas: any) => void): string[] => { const atlas = cut(); change(atlas); return atlasProblems(atlas, image); };
+  expect(wrong((atlas) => { atlas.formatVersion = 2; })).toEqual(["canvas: is only in formatVersion 3", "regions: is only in formatVersion 3", "frames[0].offset: is only in formatVersion 3"]);
+  expect(wrong((atlas) => { delete atlas.canvas; delete atlas.frames[1].offset; })).toEqual(["canvas is missing.", "frames[1].offset is missing."]);
+  expect(wrong((atlas) => { atlas.frames[1].offset.x = 5; })).toEqual(["frames[1] goes out of the canvas."]);
+  expect(wrong((atlas) => { atlas.regions[0].width = 4; })).toEqual(["regions[0] 'panel' is not whole in what the image has of the frame 0."]);
+  expect(wrong((atlas) => { atlas.regions[0].margins.left = 2; atlas.regions[0].frames = [0, 7]; })).toEqual(["regions[0] 'panel' has margins larger than itself.", "regions[0] 'panel' is in the frame 7, and there are 2."]);
+  expect(wrong((atlas) => { atlas.regions.push(atlas.regions[0]); })).toEqual(["regions[1] 'panel' is more than once in the frame 0."]);
+});
+
+it("reads the place and the nine slices of a piece in each frame", () => {
+  const place = (frameNumber: number, bounds: ReturnType<typeof box>, center: ReturnType<typeof box> | null = null) => ({ frameNumber, bounds, pivot: null, center });
+  const read = (...keys: SliceWithKeys["keys"]) => regionPlaces({ name: "panel", keys }, 4, { width: 20, height: 10 }).places;
+  expect(read(place(3, box(1, 1, 5, 5), box(1, 2, 3, 1)), place(2, box(0, 0, 4, 4)), place(4, box(0, 0, 0, 0)))).toEqual([null, { box: box(0, 0, 4, 4), margins: null }, { box: box(1, 1, 5, 5), margins: { left: 1, top: 2, right: 1, bottom: 2 } }, null]);
+  expect(() => read(place(1, box(16, 0, 5, 5)))).toThrow("The slice 'panel' goes out of the canvas in frame 1");
+  expect(() => read(place(1, box(0, 0, 5, 5), box(3, 0, 3, 5)))).toThrow("The middle of the slice 'panel' goes out of it in frame 1");
+});
+
+it("packs what is left of the frames in a sheet that is not a strip, always the same", () => {
+  const frames = Array.from({ length: 60 }, (_, index) => box((index % 10) * 64, Math.floor(index / 10) * 64, 64, 64)), sheet = { width: 640, height: 384, data: new Uint8Array(640 * 384 * 4) };
+  // A figure of 27 x 51 that moves and changes a little.
+  let art = 0;
+  frames.forEach((frame, index) => { const width = 24 + index % 7, height = 48 + index % 5; art += width * height; for (let y = 0; y < height; y++) sheet.data.fill(255, ((frame.y + 6 + y) * 640 + frame.x + 10 + index % 9) * 4, ((frame.y + 6 + y) * 640 + frame.x + 10 + index % 9 + width) * 4); });
+  const { image: cut, frames: parts } = trimSheet(sheet, frames, frames.map(() => []), 0);
+  expect(cut.width * cut.height).toBeLessThan(art * 1.12);
+  expect(Math.max(cut.width, cut.height)).toBeLessThanOrEqual(2 * Math.min(cut.width, cut.height));
+  expect(parts[7]).toMatchObject({ from: { x: 17, y: 6, width: 24, height: 50 }, place: { width: 24, height: 50 } });
+  expect(trimSheet(sheet, frames, frames.map(() => []), 0)).toEqual({ image: cut, frames: parts });
+  // Nothing in it, and a place that stays anyway.
+  expect(trimSheet({ width: 8, height: 4, data: new Uint8Array(128) }, [box(0, 0, 4, 4), box(4, 0, 4, 4)], [[], [box(1, 1, 2, 3)]], 0).frames.map(({ from }) => from)).toEqual([box(0, 0, 1, 1), box(1, 1, 2, 3)]);
 });

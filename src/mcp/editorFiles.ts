@@ -9,6 +9,8 @@ export interface EditorExport {
   command: ExportCommand;
   params: Record<string, unknown>;
   target: WriteTarget;
+  /** Changes the file that the editor wrote, before anything is made from it. Answers its new size. */
+  rework?: (file: string) => { width: number; height: number };
 }
 
 /**
@@ -28,6 +30,7 @@ export async function exportFromEditor(
       const results: Array<Record<string, any>> = [];
       for (const [index, item] of exports.entries()) {
         results.push(await dispatcher.send<any>(item.command, { ...item.params, outputPath: temporaries[index] }));
+        if (item.rework) Object.assign(results[index], item.rework(temporaries[index]));
       }
       for (const [index, { text }] of texts.entries()) fs.writeFileSync(temporaries[exports.length + index], typeof text === "string" ? text : text(temporaries.slice(0, exports.length)), "utf8");
       return results;
