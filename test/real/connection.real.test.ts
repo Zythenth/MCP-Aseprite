@@ -42,6 +42,7 @@ describe.skipIf(!hasRealEditor)("connection of the real editor", () => {
     // The token does not exist yet: the extension waits for it instead of connecting without one.
     await sleep(1500);
     expect(received).toEqual([]);
+    expect(await editor.lua("return _G.__ASEPRITE_MCP_BRIDGE.statusText")).toContain("Is Node.js installed?");
     execFileSync(process.execPath, [path.join(REPO, "dist/bridge/setupToken.js")], { env: editor.env });
     const deadline = Date.now() + 30_000;
     while (received.length < 2 && Date.now() < deadline) await sleep(100);
@@ -171,6 +172,13 @@ describe.skipIf(!hasRealEditor)("connection of the real editor", () => {
     await editor.lua("app.command.AsepriteMcpBridge()");
     expect(await editor.lua(`return ${bridge}.dialog.bounds.x .. "," .. ${bridge}.dialog.bounds.y .. " " .. ${bridge}.statusText`)).toMatch(/^40,50 Connected/);
     await editor.lua("app.command.AsepriteMcpBridge()");
+  });
+
+  it("the window tells when the editor was built without WebSocket", async () => {
+    editor = await RealEditor.start();
+    await editor.lua("WebSocket = nil");
+    editor.daemon!.kill("SIGKILL");
+    await expect.poll(() => editor!.lua("return _G.__ASEPRITE_MCP_BRIDGE.statusText"), { timeout: 15_000 }).toContain("without WebSocket");
   });
 
   it("a daemon with other code gives its place, and the editor and the other conversation find the new one", async () => {

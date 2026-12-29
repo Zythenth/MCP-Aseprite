@@ -86,7 +86,7 @@ function access.readToken()
     end
   end)
   if not opened then return nil, "Allow this script to read the access token" end
-  if not file then return nil, "Access token not created yet (retrying...)" end
+  if not file then return nil, "No access token yet. Is Node.js installed? (retrying...)" end
   local content = file:read(256) or ""
   file:close()
   return parseToken(content), "The access token file is not valid"
@@ -1720,7 +1720,7 @@ end
 -- Command Contract
 -- ------------------------------------------------------------------------------
 -- BEGIN GENERATED CONTRACT (npm run generate:contract; do not edit by hand)
-local BRIDGE_VERSION, BRIDGE_BUILD = "0.1.0", "0260db586a76"
+local BRIDGE_VERSION, BRIDGE_BUILD = "0.1.0", "b20772ce4dde"
 local COMMAND_CONTRACT = {
   aseprite_status = { access = "read", readOnly = true, params = { } },
   get_sprite_info = { access = "read", readOnly = true, params = { } },
@@ -7022,6 +7022,10 @@ initWebSocket = function()
     pcall(function() previousWs:close() end)
   end
 
+  if not WebSocket then
+    window.tell("This Aseprite was built without WebSocket, which the bridge needs")
+    return
+  end
   local token, problem = access.readToken()
   if not token then
     -- The daemon that this extension has just started may still be creating it.

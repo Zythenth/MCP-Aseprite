@@ -60,39 +60,53 @@ O servidor registra as ferramentas MCP, valida parâmetros de entrada e encaminh
 
 ## Requisitos
 
-- **Node.js**: versão 18.0.0 ou superior.
-- **npm**: gerenciador de pacotes incluso no Node.js.
-- **Aseprite**: versão v1.2.30+ ou v1.3+ com suporte à API WebSocket em Lua.
-- **PowerShell**: para execução dos scripts de conveniência no Windows.
+- **Node.js** 18 ou mais novo, com o npm que vem nele.
+- **Git**, para baixar o projeto. Sem ele, use **Code > Download ZIP** na página do repositório.
+- **Aseprite** v1.2.30+ ou v1.3+ com a API WebSocket em Lua. Um Aseprite compilado sem WebSocket não serve, e a janela da extensão avisa.
+- **PowerShell**, só para os scripts de conveniência no Windows.
 
 ---
 
 ## Instalação rápida
 
-### Usuário final: extensão recomendada
+São três partes: o servidor, a extensão no Aseprite e a configuração do cliente de IA. O projeto já vem compilado.
 
-No Aseprite, abra **Edit > Preferences > Extensions > Add Extension** e selecione o arquivo `aseprite-mcp-bridge.aseprite-extension` distribuído com o projeto. Ao abrir o editor, a extensão inicia o bridge e o daemon local empacotado; a janela do editor passa por `Starting the MCP server`, `Connecting` e `Connected`.
-
-Isso elimina copiar o Lua e abrir um terminal para iniciar o bridge. O Node.js continua necessário como runtime local, e o cliente de IA ainda precisa apontar para `dist/index.js` uma vez, conforme a seção de configuração do cliente MCP.
-
-> Antes de editar, execute `aseprite_status` e confirme `connected: true`.
-
-### Desenvolver ou empacotar a extensão
-
-Clone o repositório e navegue até a pasta:
+### 1. Servidor
 
 ```bash
 git clone https://github.com/Zythenth/MCP-Aseprite.git
 cd MCP-Aseprite
+npm ci --omit=dev --ignore-scripts --no-audit --no-fund
 ```
 
-### Windows (instalação de desenvolvimento ou script legado)
+No Windows, use o **Prompt de Comando**: o PowerShell pode recusar o `npm` até a política de scripts mudar. O `install.ps1`, mais abaixo, faz esta parte e a próxima.
 
-No PowerShell:
+### 2. Extensão no Aseprite
 
-```powershell
-Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
-.\install.ps1
+1. Abra **Edit > Preferences > Extensions > Add Extension** e escolha `dist/aseprite-mcp-bridge.aseprite-extension`, da pasta que você baixou. Confirme em **Install**.
+2. O Aseprite avisa que o script quer executar um comando: é o `node` com o `daemon.js` da própria extensão. Confira o caminho, marque **Give full trust to this script** e clique em **Give Script Full Access**. Sem essa marca, ele pergunta de novo a cada arquivo, a começar pelo do token de acesso.
+3. A janela **Aseprite MCP Bridge** termina em `Connected`. Antes disso ela mostra outras mensagens por um instante, inclusive `Is Node.js installed?`.
+
+Nas próximas vezes, basta abrir o Aseprite. Se a janela ficar parada em `Is Node.js installed?`, o Aseprite não achou o Node.js: veja `ASEPRITE_NODE_PATH` em [Extensão em um clique](#extensão-em-um-clique-recomendado).
+
+### 3. Cliente de IA
+
+Aponte o cliente para `dist/index.js` e diga em que pastas ele pode mexer. O bloco pronto está em [Configuração do Cliente MCP](#configuração-do-cliente-mcp), com o caminho do [Antigravity](#antigravity).
+
+### 4. Conferir
+
+Com o Aseprite aberto, peça ao agente: "chame `aseprite_status`". A resposta certa tem `connected: true`. Depois: "crie um sprite de 16x16, pinte um quadrado vermelho no meio e salve como `teste.aseprite`". O quadrado aparece no Aseprite, e o arquivo, na pasta do projeto.
+
+### Atualizar
+
+Feche o Aseprite e o cliente de IA, traga a versão nova com `git checkout -f main` e `git pull`, que descartam o que você tiver mudado nos arquivos do projeto, repita o `npm ci` da parte 1 e instale a extensão de novo por cima.
+
+### Windows com o `install.ps1`
+
+Com o Aseprite já aberto alguma vez neste computador, e agora fechado, no Prompt de Comando, dentro da pasta do projeto:
+
+```bat
+powershell -ExecutionPolicy Bypass -File install.ps1 -SkipTests
 ```
 
 O script `install.ps1`:
@@ -103,7 +117,7 @@ O script `install.ps1`:
 5. Verifica que servidor e bridge declaram a mesma versão de protocolo;
 6. Instala a extensão em `%APPDATA%\Aseprite\extensions\aseprite-mcp-bridge` caso o Aseprite seja detectado (ou se `-InstallLuaToAseprite` for fornecido) e confere o SHA-256 da ponte instalada.
 
-### Instalação manual (Todas as plataformas)
+### Desenvolver
 
 ```bash
 npm ci --ignore-scripts --no-audit --no-fund
@@ -176,7 +190,7 @@ A extensão, o daemon e os servidores MCP só conversam com quem conhece o token
 - **Onde fica:** em `.aseprite-mcp/bridge-token`, na pasta do usuário (`%USERPROFILE%` no Windows). O primeiro programa que precisa dele cria um valor aleatório de 32 bytes. No Linux e no macOS, só o usuário pode ler o arquivo; no Windows, valem as permissões da pasta do usuário.
 - **Como é usado:** o token não trafega. Cada lado envia um número aleatório e responde com um HMAC que cobre o papel (extensão ou cliente), a porta e os dois números. A extensão e o servidor MCP conferem o daemon antes de dizer qualquer coisa: um programa que ocupe a porta não recebe dados nem comandos.
 - **Navegadores:** toda conexão aberta por uma página é recusada, venha de onde vier.
-- **Permissão no Aseprite:** na primeira vez, o editor pergunta se o script pode ler o arquivo do token. Confira o caminho do script e marque **Give full trust to this script**.
+- **Permissão no Aseprite:** na primeira vez, o editor pergunta se o script pode iniciar o daemon e ler o arquivo do token. Confira o caminho do script e marque **Give full trust to this script**.
 - **Trocar o token:** `npm run setup:token -- --rotate`. O novo valor vale para as próximas conexões; reinicie o Aseprite e o cliente MCP.
 - **Token próprio (opcional):** `ASEPRITE_BRIDGE_TOKEN`, com 16 a 128 caracteres de `[A-Za-z0-9._~-]`, substitui o arquivo. Ele precisa ter o mesmo valor para o Aseprite e para o cliente MCP. Gere um com:
   ```bash
@@ -320,9 +334,35 @@ No arquivo de configuração do seu cliente MCP (por exemplo, `gemini-mcp-config
 }
 ```
 
+### Antigravity
+
+O arquivo é `~/.gemini/config/mcp_config.json`; no Windows, `%USERPROFILE%\.gemini\config\mcp_config.json`. Para abrir o que o programa usa, na IDE: **… > MCP Servers > Manage MCP Servers > View raw config**, no painel do agente. No aplicativo: **Plugins > Installed > Copy Config File Path**. A referência é a [documentação do Antigravity](https://antigravity.google/docs/mcp/).
+
+```json
+{
+  "mcpServers": {
+    "aseprite": {
+      "command": "node",
+      "args": ["C:/caminho/para/MCP-Aseprite/dist/index.js"],
+      "env": {
+        "ASEPRITE_ALLOWED_PATHS": "C:/Projetos/PixelArt",
+        "ASEPRITE_PROJECT_ROOT": "C:/Projetos/PixelArt",
+        "ASEPRITE_TOOLSETS": "standard,files"
+      }
+    }
+  }
+}
+```
+
+- No Linux e no macOS, os caminhos são como `/home/voce/MCP-Aseprite/dist/index.js`. O `~` não vale dentro do arquivo. No Windows, use `/` ou `\\`.
+- Se já houver outros servidores no arquivo, acrescente só a parte `"aseprite"` dentro de `mcpServers`.
+- A pasta de `ASEPRITE_ALLOWED_PATHS` precisa existir.
+- `files` acrescenta a exportação para engines. Há relatos de um limite de cem ferramentas por servidor: some só os [conjuntos](#conjuntos-de-ferramentas) de que precisa, e não `all`.
+- O Antigravity pede aprovação a cada ferramenta nova, até você liberar o servidor nas permissões dele.
+
 ### Skill de projeto para Gemini/Antigravity
 
-O repositório inclui a skill `aseprite` em `.agents/skills/aseprite/SKILL.md`. O Antigravity descobre automaticamente skills de workspace versionadas quando o projeto é aberto pela raiz, permitindo que todas as pessoas que clonarem o repositório usem o mesmo fluxo seguro de criação, revisão e salvamento.
+O repositório inclui a skill `aseprite` em `.agents/skills/aseprite/SKILL.md`. O Antigravity descobre automaticamente skills de workspace versionadas quando o projeto é aberto pela raiz, permitindo que todas as pessoas que clonarem o repositório usem o mesmo fluxo seguro de criação, revisão e salvamento. Para usá-la nos seus outros projetos, copie a pasta `.agents/skills/aseprite` para `~/.gemini/config/skills/`.
 
 Depois de conectar o servidor MCP `aseprite`, atualize as customizações ou reinicie o Antigravity e inicie o pedido com:
 
