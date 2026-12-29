@@ -48,6 +48,23 @@ it("tells which pixel of which frame is outside, without changing the sprite", a
   expect(await call("check_project_profile", { faction: "coral", showRules: true })).toMatchObject({ project: "demo", factions: { coral: { colors: ["#C2503F"] } } });
 });
 
+it("compares the variations of a tile, in the profile and in the check of one frame", async () => {
+  fs.writeFileSync(profileFile, JSON.stringify({ format: 1, project: "demo", types: { ground: { tiles: true, frames: [1, 8] } } }));
+  await harness.callTool("new_sprite", { width: 16, height: 16 });
+  await harness.callTool("draw_rectangle", { x: 0, y: 0, width: 16, height: 16, color: "#38803A", filled: true });
+  await harness.callTool("duplicate_frame", { frameNumber: 1 });
+  await harness.callTool("draw_rectangle", { x: 5, y: 5, width: 6, height: 6, color: "#8A8A90", filled: true });
+  expect(await call("check_project_profile", { type: "ground" })).toMatchObject({ follows: true });
+  expect((await call("lint_pixel_art", { frameNumber: 2, besideFrames: [1, 2], includeEvidence: false })).summary).not.toHaveProperty("tile_seam");
+  await harness.callTool("duplicate_frame", { frameNumber: 1 });
+  await harness.callTool("draw_rectangle", { x: 12, y: 5, width: 4, height: 6, color: "#8A8A90", filled: true });
+  await harness.callTool("draw_rectangle", { x: 0, y: 5, width: 2, height: 6, color: "#8A8A90", filled: true });
+  expect((await call("check_project_profile", { type: "ground" })).deviations).toEqual([{ rule: "tile_seam", says: expect.stringMatching(/^In 4 pair\(s\) of frames, the right edge .*: 1 and 2, 2 and 1, 2 and 3, 3 and 2\. Frame\(s\) 1-3\.$/) }]);
+  const { findings } = await call("lint_pixel_art", { frameNumber: 1, besideFrames: [2, 3], includeEvidence: false });
+  expect(findings.filter(({ rule }: any) => rule === "tile_seam").map(({ message }: any) => message)).toEqual(["The right edge does not join the left edge of frame 2.", "The left edge does not join the right edge of frame 2."]);
+  expect((await call("lint_pixel_art", { frameNumber: 1, includeEvidence: false })).notEvaluated).toContainEqual({ rule: "tile_seam", reason: "Turned off by the caller." });
+});
+
 it("shows the person what is outside the profile, and checks again when the profile changes", async () => {
   await harness.callTool("set_pixels", { pixels: [{ x: 5, y: 6, color: "#00FF00" }] });
   expect((await call("library_submit", { assetId: "crab-idle", ...about })).measured.outsideProfile).toEqual([{ rule: "color", message: "#00FF00 is not in the colors of the faction.", frames: [2], count: 1 }]);

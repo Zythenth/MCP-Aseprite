@@ -1,6 +1,7 @@
 import { deltaE2000, parseHexColor, rgbaToHex } from "./color.js";
 import type { ImageBuffer } from "./png.js";
 import { findOutline, looksEmissive, SpriteMap, type ColorEntry, type OutlineStyle, type PixelGroup, type PixelRegion } from "./spriteMap.js";
+import { SMALLEST_TILE, tileJoiner, type TileJoin } from "./tileJoins.js";
 
 export const PIXEL_ART_RULES = [
   "orphan_pixel",
@@ -37,7 +38,10 @@ export interface LintOptions {
   palette?: readonly string[];
   /** Checks whether opposite edges join. By default, only for images with no transparent pixel. */
   asTile?: boolean;
+  /** Other tiles of the same size that may stay beside this one. */
+  beside?: readonly TileBeside[];
 }
+export interface TileBeside { frameNumber: number; image: ImageBuffer }
 
 export interface LintReport {
   findings: PixelArtFinding[];
@@ -307,47 +311,42 @@ function checkSymmetry({ map, shapes, add, skip }: Context): void {
   });
 }
 
-/** Compares the step across the seam with the steps that already exist inside the tile. */
-function checkTileSeam({ map, add, skip }: Context, asTile: boolean | undefined): void {
+/** Whether the tile joins itself, and the other ones that may stay beside it, on every side. */
+function checkTileSeam({ map, add, skip }: Context, asTile: boolean | undefined, beside: readonly TileBeside[]): void {
   const covered = map.area === map.ids.length;
   if (asTile === false || asTile === undefined && !covered) {
     skip("tile_seam", asTile === false ? "Turned off by the caller." : "The image has transparency, so it is not treated as a tile.");
     return;
   }
-  if (map.width < 4 || map.height < 4) {
+  if (map.width < SMALLEST_TILE || map.height < SMALLEST_TILE) {
     skip("tile_seam", "The image is too small to compare the seam with the inside.");
     return;
   }
-  const difference = (left: number, right: number): number => {
-    const a = map.color(left), b = map.color(right);
-    if (!a || !b) return a === b ? 0 : 100;
-    return a.id === b.id ? 0 : deltaE2000(a.lab, b.lab);
-  };
-  const across = (vertical: boolean, from: number, to: number): number => {
-    const length = vertical ? map.width : map.height;
-    let sum = 0;
-    for (let position = 0; position < length; position++) {
-      sum += vertical ? difference(from * map.width + position, to * map.width + position) : difference(position * map.width + from, position * map.width + to);
-    }
-    return sum / length;
-  };
+  const join = tileJoiner([map, ...beside.map(({ image }) => new SpriteMap(image))]);
+  const notSeen: string[] = [];
+  const report = (side: Side, { step, expected, of }: TileJoin, message: string, about: Record<string, unknown> = {}): void => add({
+    rule: "tile_seam", severity: "warning", confidence: "medium", message,
+    region: side === "right" || side === "left" ? { x: side === "left" ? 0 : map.width - 1, y: 0, width: 1, height: map.height } : { x: 0, y: side === "top" ? 0 : map.height - 1, width: map.width, height: 1 },
+    details: { ...about, ...(about.beside === undefined ? {} : { measure: SEAM_MEASURES[of] }), seamDifference: Number(step.toFixed(2)), [about.beside === undefined ? "largestInsideDifference" : "largestExpected"]: Number(expected.toFixed(2)) },
+  });
   for (const vertical of [false, true]) {
-    const size = vertical ? map.height : map.width;
-    const inside = Array.from({ length: size - 1 }, (_, line) => across(vertical, line, line + 1));
-    const seam = across(vertical, size - 1, 0);
-    const largest = Math.max(...inside);
-    // Bricks and planks only have a few kinds of step between lines. A seam that is none of them breaks the pattern.
-    const kinds = [...inside].sort((a, b) => a - b).filter((value, index, all) => index === 0 || value - all[index - 1] > 0.05 * largest + 0.2);
-    const unlike = kinds.length <= 4 && inside.length >= 8 && kinds.every((kind) => Math.abs(kind - seam) > 0.12 * largest + 0.5);
-    if (seam <= largest * 1.15 + 1 && !unlike) continue;
-    add({
-      rule: "tile_seam", severity: "warning", confidence: "medium",
-      message: vertical ? "The bottom and top edges do not join when the tile repeats." : "The right and left edges do not join when the tile repeats.",
-      region: vertical ? { x: 0, y: map.height - 1, width: map.width, height: 1 } : { x: map.width - 1, y: 0, width: 1, height: map.height },
-      details: { seamDifference: Number(seam.toFixed(2)), largestInsideDifference: Number(largest.toFixed(2)) },
-    });
+    const found = join(0, 0, vertical);
+    if (found.joins === null) notSeen.push(vertical ? "bottom with top" : "right with left");
+    else if (!found.joins) report(vertical ? "bottom" : "right", found, vertical ? "The bottom and top edges do not join when the tile repeats." : "The right and left edges do not join when the tile repeats.");
   }
+  beside.forEach(({ frameNumber }, index) => {
+    for (const [side, opposite, vertical, before] of SIDES) {
+      const found = before ? join(index + 1, 0, vertical) : join(0, index + 1, vertical);
+      if (found.joins === null) notSeen.push(`${side} with frame ${frameNumber}`);
+      else if (!found.joins) report(side, found, `The ${side} edge does not join the ${opposite} edge of frame ${frameNumber}.`, { beside: frameNumber });
+    }
+  });
+  if (notSeen.length) skip("tile_seam", `These edges are mostly empty, so nothing says how they join: ${notSeen.join(", ")}.`);
 }
+const SEAM_MEASURES = { mean: "pixel by pixel", worst: "something is cut at the edge", tone: "the mean color is another one" };
+type Side = "right" | "left" | "bottom" | "top";
+/** The side of this tile, the one of the other, and whether the other one comes before. */
+const SIDES: ReadonlyArray<readonly [Side, Side, boolean, boolean]> = [["right", "left", false, false], ["left", "right", false, true], ["bottom", "top", true, false], ["top", "bottom", true, true]];
 
 const TWIN_DISTANCE = 2.3;
 const MAX_TWIN_COLORS = 256;
@@ -421,7 +420,7 @@ export function lintPixelArt(image: ImageBuffer, maxFindings = 200, options: Lin
   checkBanding(context);
   checkPillowShading(context);
   checkSymmetry(context);
-  checkTileSeam(context, options.asTile);
+  checkTileSeam(context, options.asTile, options.beside ?? []);
   checkPalette(context, options.palette);
 
   // Warnings come first, so a limit never hides a fault behind a note.

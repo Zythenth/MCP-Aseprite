@@ -8,7 +8,7 @@ import { bridgeToolError } from "./common.js";
 export function registerProjectProfileTools(server, dispatcher, configured = process.env.ASEPRITE_PROJECT_PROFILE) {
     if (!configured?.trim())
         return;
-    server.tool("check_project_profile", "Compares the active sprite with the profile of the project: canvas size, colors of the faction pixel by pixel, tags and directions, frames per action, anchors and names. Says each difference with its frames, and changes nothing. With showRules it only gives the rules, to read before drawing.", {
+    server.tool("check_project_profile", "Compares the active sprite with the profile of the project: canvas size, colors of the faction pixel by pixel, tags and directions, number of frames, anchors, names and how tiles join. Says each difference with its frames, and changes nothing. With showRules it only gives the rules, to read before drawing.", {
         assetId: nameSchema.optional(),
         faction: nameSchema.optional(),
         type: nameSchema.optional(),

@@ -24,7 +24,7 @@ export interface PieceToCheck {
     }>;
 }
 export interface Deviation {
-    rule: "asset_id" | "faction" | "type" | "category" | "size" | "color" | "partial_alpha" | "tag_name" | "action" | "direction" | "frame_count" | "loop" | "anchor" | "event";
+    rule: "asset_id" | "faction" | "type" | "category" | "size" | "color" | "partial_alpha" | "tag_name" | "action" | "direction" | "frame_count" | "loop" | "anchor" | "event" | "tile_seam";
     message: string;
     /** Frames with the problem, from 1. */
     frames?: number[];

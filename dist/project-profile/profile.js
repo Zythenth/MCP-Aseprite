@@ -15,9 +15,12 @@ const expression = z.string().max(300).superRefine((value, context) => {
 });
 const range = z.tuple([z.number().int().min(1).max(1024), z.number().int().min(1).max(1024)]).refine(([from, to]) => from <= to, "The first number is the smallest one.");
 const names = z.array(z.string().min(1).max(128)).max(64);
+const directions = z.array(z.enum(DIRECTIONS)).max(8);
 const actionSchema = z.object({
     /** How many frames each direction may have. */
     frames: range,
+    /** Instead of the ones of the type. Empty: this action is the same seen from every side, and its tag is its name. */
+    directions: directions.optional(),
     /** Whether it goes on repeating. Without it, both are fine. */
     loop: z.boolean().optional(),
     /** Events that some frame of every direction must have. */
@@ -27,7 +30,13 @@ const typeSchema = z.object({
     /** Sizes of the canvas, as [width, height]. */
     sizes: z.array(z.tuple([z.number().int().positive(), z.number().int().positive()])).min(1).max(64).optional(),
     /** Every action has a tag for each one of these. Empty: the tag is the name of the action. */
-    directions: z.array(z.enum(DIRECTIONS)).max(8).default([]),
+    directions: directions.default([]),
+    /** How many frames the whole sprite may have, such as the states of a building. */
+    frames: range.optional(),
+    /** Every frame is a tile that may stay beside itself and beside any other one. */
+    tiles: z.boolean().default(false),
+    /** Instead of the one of the project. */
+    noPartialAlpha: z.boolean().optional(),
     /** Tags of other actions are pointed out. Without this list, any action is fine. */
     actions: z.record(nameSchema, actionSchema).optional(),
     /** Anchors that every frame must have. */
@@ -60,7 +69,7 @@ export const profileSchema = z.object({
     tagName: z.string().regex(/^[A-Za-z0-9_-]*\{action\}[A-Za-z0-9_-]*\{direction\}[A-Za-z0-9_-]*$/, "It has {action} and then {direction}, with letters, digits, '-' and '_' around them.").default("{action}_{direction}"),
     /** Other names for the directions, such as { "N": "north" }. */
     directionNames: z.partialRecord(z.enum(DIRECTIONS), nameSchema).default({}),
-    /** With this, a pixel is either opaque or not there. */
+    /** With this, a pixel is either opaque or not there. A type may say otherwise. */
     noPartialAlpha: z.boolean().default(false),
     /** Colors that any piece may use. */
     sharedColors: z.array(color).max(256).default([]),

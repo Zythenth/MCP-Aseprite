@@ -33,8 +33,21 @@ export declare const profileSchema: z.ZodObject<{
             W: "W";
             NW: "NW";
         }>>>;
+        frames: z.ZodOptional<z.ZodTuple<[z.ZodNumber, z.ZodNumber], null>>;
+        tiles: z.ZodDefault<z.ZodBoolean>;
+        noPartialAlpha: z.ZodOptional<z.ZodBoolean>;
         actions: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodObject<{
             frames: z.ZodTuple<[z.ZodNumber, z.ZodNumber], null>;
+            directions: z.ZodOptional<z.ZodArray<z.ZodEnum<{
+                N: "N";
+                NE: "NE";
+                E: "E";
+                SE: "SE";
+                S: "S";
+                SW: "SW";
+                W: "W";
+                NW: "NW";
+            }>>>;
             loop: z.ZodOptional<z.ZodBoolean>;
             events: z.ZodDefault<z.ZodArray<z.ZodString>>;
         }, z.core.$strict>>>;

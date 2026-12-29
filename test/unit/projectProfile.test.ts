@@ -92,3 +92,61 @@ it("is read from the environment alone, and explains a mistake in the file", () 
   expect(mistake({ format: 1, project: "a", colours: [] })).toMatch(/colours/);
   expect(mistake(JSON.parse(fs.readFileSync("examples/project-profile.json", "utf8")))).toBe("fine");
 });
+
+it("lets one type have half transparent pixels, and counts the frames of a whole sprite", () => {
+  const soft = image(16, 16, "#EF7D57", { "5,8": [0xEF, 0x7D, 0x57, 128] }), piece = (type: string, frames = [soft]): PieceToCheck => ({ subject: { faction: "coral", type, category: "ground" }, width: 64, height: 64, frames, tags: type === "effect" ? [{ name: "bubble", from: 1, to: 3, loops: false }] : [] });
+  expect(check(piece("effect", [soft, soft, soft]))).toEqual([]);
+  expect(check(piece("structure"))).toEqual(["partial_alpha 1"]);
+  expect(check(piece("structure"), example((value) => { value.noPartialAlpha = false; value.types.structure.noPartialAlpha = true; }))).toEqual(["partial_alpha 1"]);
+  const states = (count: number): string[] => checkAgainstProfile(example(), piece("structure", Array(count).fill(image(64, 64, "#EF7D57")))).map(({ message }) => message);
+  expect([states(1), states(5)]).toEqual([[], []]);
+  expect(states(6)).toEqual(["The sprite has 6 frame(s), and the profile asks for 1 to 5."]);
+});
+
+it("has actions that are the same from every side beside the ones with directions", () => {
+  const piece = (name: string, frames = 4): PieceToCheck => {
+    const base = walk("coral", "#EF7D57");
+    return { ...base, frames: [...base.frames, ...Array(frames).fill(base.frames[0])], tags: [...base.tags, { name, from: 33, to: 32 + frames, loops: false }], anchors: [{ name: "foot", positions: Array(32 + frames).fill({ x: 1, y: 1 }) }] };
+  };
+  const says = (which: PieceToCheck, profile = example()): string[] => checkAgainstProfile(profile, which).map(describeDeviation);
+  expect(says(piece("burrow"))).toEqual([]);
+  expect(says(piece("burrow", 2))).toEqual(["The tag 'burrow' has 2 frame(s), and the profile asks for 4 to 12. Frame(s) 33-34."]);
+  expect(says(piece("burrow_N"))).toEqual(["The action 'burrow' has no directions, so its tag is 'burrow' and not 'burrow_N'. Frame(s) 33-36."]);
+  expect(says(piece("attack", 6)).slice(0, 1), "this one has directions").toEqual(["The tag 'attack' does not follow {action}_{direction}. Frame(s) 33-38."]);
+
+  // The other way around: only one action of the type has directions, and fewer than the eight.
+  const turret = profileSchema.parse({ format: 1, project: "yard", types: { turret: { actions: { aim: { frames: [1, 1], directions: ["E", "W"] }, build: { frames: [1, 3] } } } } });
+  const tags = (...names: string[]): PieceToCheck => ({ subject: { type: "turret" }, width: 8, height: 8, frames: names.map(() => image(8, 8, "#123456")), tags: names.map((name, index) => ({ name, from: index + 1, to: index + 1, loops: true })) });
+  expect(says(tags("aim_E", "aim_W", "build"), turret)).toEqual([]);
+  expect(says(tags("aim_E", "build"), turret)).toEqual(["The action 'aim' has no tag for W."]);
+  expect(says(tags("aim_E", "aim_W", "aim_N"), turret)).toEqual(["The tag 'aim_N' is of a direction that this action does not have. Frame(s) 3."]);
+});
+
+it("compares every tile with itself and with the ones that may stay beside it", () => {
+  const ground = (paint: (x: number, y: number) => string | null = () => null): ImageBuffer => {
+    const tile = image(32, 32, "#38B764");
+    for (let y = 0; y < 32; y++) for (let x = 0; x < 32; x++) {
+      const color = paint(x, y) ?? ((x * 7 + y * 13) % 11 < 2 ? "#257179" : "#38B764");
+      tile.data.set([1, 3, 5].map((at) => Number.parseInt(color.slice(at, at + 2), 16)), (y * 32 + x) * 4);
+    }
+    return tile;
+  };
+  const inside = (left: number, top: number, size: number) => (x: number, y: number): boolean => x >= left && x < left + size && y >= top && y < top + size;
+  const pebble = ground((x, y) => inside(12, 10, 6)(x, y) ? "#A7F070" : null), pond = ground((x, y) => inside(6, 14, 12)(x, y) ? "#1A1C2C" : null);
+  const piece = (...frames: ImageBuffer[]): PieceToCheck => ({ subject: { faction: "moss", type: "ground", category: "ground" }, width: 32, height: 32, frames, tags: [] });
+  const says = (...frames: ImageBuffer[]): string[] => checkAgainstProfile(example(), piece(...frames)).map(describeDeviation);
+  expect(says(ground(), pebble, pond)).toEqual([]);
+  // This one joins itself: only beside the others does the pond on its sides show cut.
+  const banks = ground((x, y) => (x < 6 || x > 25) && y > 5 && y < 26 ? "#1A1C2C" : null);
+  expect(says(banks)).toEqual([]);
+  expect(says(ground(), pebble, banks)).toEqual([
+    "In 4 pair(s) of frames, the right edge of the first does not join the left edge of the second: 1 and 3, 2 and 3, 3 and 1, 3 and 2. Frame(s) 1-3.",
+  ]);
+  expect(says(ground(), ground((_, y) => y > 25 ? "#1A1C2C" : null)), "a bank along one side ends where the next tile starts").toEqual([
+    "In 2 pair(s) of frames, the right edge of the first does not join the left edge of the second: 1 and 2, 2 and 1. Frame(s) 1-2.",
+  ]);
+  expect(says(image(2, 2, "#38B764"))).toEqual(["A tile has at least 8x8 pixels to be compared."]);
+  const started = Date.now();
+  says(...Array.from({ length: 64 }, (_, index) => ground((x, y) => inside(8 + index % 8, 8 + (index >> 3), 5)(x, y) ? "#A7F070" : null)));
+  expect(Date.now() - started).toBeLessThan(4000);
+});

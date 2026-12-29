@@ -68,7 +68,7 @@ export const warningForPeople = (rule: string, frames: string): string => named(
 const PROFILE_LABELS: Record<Deviation["rule"], string> = {
   asset_id: "nome fora do padrão", faction: "facção desconhecida", type: "tipo desconhecido", category: "categoria desconhecida", size: "tamanho de tela fora do perfil",
   color: "cor fora da paleta da facção", partial_alpha: "pixel meio transparente", tag_name: "nome de tag fora do padrão", action: "ação fora do perfil", direction: "direção que falta ou sobra",
-  frame_count: "número de quadros fora da faixa", loop: "repetição diferente do perfil", anchor: "âncora que falta ou sobra", event: "evento que falta ou sobra",
+  frame_count: "número de quadros fora da faixa", loop: "repetição diferente do perfil", anchor: "âncora que falta ou sobra", event: "evento que falta ou sobra", tile_seam: "emenda entre tiles",
 };
 const profileLabel = (rule: string): string => (PROFILE_LABELS as Record<string, string>)[rule] ?? rule;
 

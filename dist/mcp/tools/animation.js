@@ -260,7 +260,7 @@ export function registerAnimationInspectionTools(server, dispatcher, state, work
             return bridgeToolError(error);
         }
     });
-    server.tool("analyze_animation_temporal", "Compares the frames of an animation: size, silhouette, jumps, parts that vanish or change color, gaps, lost outline, blended in-betweens, stray pixels, planted feet, loop seam, timing. Returns the problem frames between their neighbors. A 'warning' deserves a look, an 'info' is a note, and small changes can pass unnoticed.", {
+    server.tool("analyze_animation_temporal", "Compares the frames of an animation: size, silhouette, jumps, parts that vanish or change color, gaps, lost outline, blended in-betweens, stray pixels, planted feet, loop seam, timing. Returns the problem frames between their neighbors. An 'info' is only a note, and small changes can pass unnoticed.", {
         ...animationSelectionSchema(),
         rigidRegions: z.array(z.object({
             id: z.string().min(1).max(64).describe("Its name"),

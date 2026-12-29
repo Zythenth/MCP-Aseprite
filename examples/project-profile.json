@@ -26,10 +26,12 @@
         "idle": { "frames": [2, 8], "loop": true },
         "walk": { "frames": [4, 16], "loop": true, "events": ["step"] },
         "attack": { "frames": [6, 24], "loop": false, "events": ["snap"] },
-        "die": { "frames": [6, 30], "loop": false }
+        "die": { "frames": [6, 30], "loop": false },
+        "burrow": { "frames": [4, 12], "directions": [] }
       }
     },
-    "structure": { "sizes": [[64, 64], [96, 96]] },
-    "effect": { "actions": { "bubble": { "frames": [3, 12] } } }
+    "structure": { "sizes": [[64, 64], [96, 96]], "frames": [1, 5] },
+    "effect": { "noPartialAlpha": false, "actions": { "bubble": { "frames": [3, 12] } } },
+    "ground": { "sizes": [[32, 32]], "tiles": true }
   }
 }

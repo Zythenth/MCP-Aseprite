@@ -181,7 +181,7 @@ export function registerVisualTools(server, dispatcher) {
         frameNumber: z.number().int().positive().optional().describe("Frame number (1-indexed)"),
         scale: z.number().int().min(1).max(32).optional().default(4).describe("Nearest-neighbor scale multiplier for PNG preview (default 4x)"),
         format: z.enum(["rows", "compact", "hex", "rgba"]).optional().default("rows").describe(FORMAT),
-        includePixels: z.boolean().optional().default(true).describe("Whether to include the structured pixel grid in text response"),
+        includePixels: z.boolean().optional().default(true).describe("Also answer the pixels, as text"),
     }, async (params) => {
         try {
             const { scale: imageScale, ...command } = params;
@@ -221,7 +221,7 @@ export function registerVisualTools(server, dispatcher) {
         }
     });
     // 5. get_pixel_grid_preview
-    server.tool("get_pixel_grid_preview", "Generates an enlarged visual inspection PNG with nearest-neighbor scaling, 1px pixel grid separators, X/Y coordinate rulers, and optional highlights.", {
+    server.tool("get_pixel_grid_preview", "Returns an enlarged picture with a line between pixels, X and Y rulers, and optional highlights.", {
         frameNumber: z.number().int().positive().optional().describe("Frame number (1-indexed)"),
         scale: z.number().int().min(4).max(48).optional().default(16).describe("Pixel zoom scale (default 16x)"),
         showGrid: z.boolean().optional().default(true).describe("Draw grid lines between pixel boundaries"),

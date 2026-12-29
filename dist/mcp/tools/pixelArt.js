@@ -28,17 +28,27 @@ async function pixelsUnder(dispatcher, { over, region, layerName, layerIndex, fr
     };
 }
 export function registerPixelArtTools(server, dispatcher, reviews) {
-    server.tool("lint_pixel_art", "Checks a frame for stray pixels, gaps in the outline, banding, pillow shading, colors almost equal or outside a palette, half-transparent edges and tile seams, with enlarged crops. A 'warning' deserves a look, an 'info' is a note.", {
+    server.tool("lint_pixel_art", "Checks a frame for stray pixels, gaps in the outline, banding, pillow shading, colors almost equal or outside a palette, half-transparent edges and tile seams, with enlarged crops. An 'info' is only a note.", {
         frameNumber: z.number().int().positive().optional(),
         layerName: layerName().optional(),
         palette: z.array(hexColor()).min(1).max(256).optional().describe("Colors the art may use. Others are reported"),
-        asTile: z.boolean().optional().default(false).describe("The image repeats side by side, so its seams are checked"),
+        asTile: z.boolean().optional().default(false).describe("It repeats side by side: check its seams"),
+        besideFrames: z.array(z.number().int().positive()).max(64).optional().describe("Tiles that may stay beside this one: check those seams too"),
         includeEvidence: z.boolean().optional().default(true).describe("Up to three enlarged crops"),
         maxFindings: z.number().int().min(1).max(1000).optional().default(200),
     }, async (params) => {
         try {
             const canvas = await fetchCanvas(dispatcher, params);
-            const report = lintPixelArt(canvas.image, params.maxFindings ?? 200, { palette: params.palette, asTile: params.asTile });
+            const beside = [];
+            for (const frameNumber of new Set(params.besideFrames)) {
+                if (frameNumber === canvas.frameNumber)
+                    continue;
+                const other = await fetchCanvas(dispatcher, { frameNumber, layerName: params.layerName });
+                if (other.revision !== canvas.revision)
+                    throw new Error("The sprite changed while its frames were being read. Try again.");
+                beside.push({ frameNumber, image: other.image });
+            }
+            const report = lintPixelArt(canvas.image, params.maxFindings ?? 200, { palette: params.palette, asTile: params.asTile || params.besideFrames !== undefined, beside });
             const waiverResult = reviews
                 ? reviews.applyWaivers(report.findings, {
                     frameNumber: canvas.frameNumber,

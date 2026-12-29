@@ -340,7 +340,7 @@ export function registerAnimationInspectionTools(
 
   server.tool(
     "analyze_animation_temporal",
-    "Compares the frames of an animation: size, silhouette, jumps, parts that vanish or change color, gaps, lost outline, blended in-betweens, stray pixels, planted feet, loop seam, timing. Returns the problem frames between their neighbors. A 'warning' deserves a look, an 'info' is a note, and small changes can pass unnoticed.",
+    "Compares the frames of an animation: size, silhouette, jumps, parts that vanish or change color, gaps, lost outline, blended in-betweens, stray pixels, planted feet, loop seam, timing. Returns the problem frames between their neighbors. An 'info' is only a note, and small changes can pass unnoticed.",
     {
       ...animationSelectionSchema(),
       rigidRegions: z.array(z.object({

@@ -22,6 +22,12 @@ export interface LintOptions {
     palette?: readonly string[];
     /** Checks whether opposite edges join. By default, only for images with no transparent pixel. */
     asTile?: boolean;
+    /** Other tiles of the same size that may stay beside this one. */
+    beside?: readonly TileBeside[];
+}
+export interface TileBeside {
+    frameNumber: number;
+    image: ImageBuffer;
 }
 export interface LintReport {
     findings: PixelArtFinding[];

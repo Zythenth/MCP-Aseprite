@@ -441,7 +441,7 @@ export function registerLibraryTools(server, dispatcher, window, reviews, inUse,
         try {
             const profile = loadProfile();
             // Before drawing there are only names to compare.
-            const names = profile && { ...profile, types: profile.types && Object.fromEntries(Object.keys(profile.types).map((type) => [type, { directions: [], anchors: [] }])) };
+            const names = profile && { ...profile, types: profile.types && Object.fromEntries(Object.keys(profile.types).map((type) => [type, { directions: [], anchors: [], tiles: false }])) };
             const outside = names ? pieces.flatMap(({ assetId, note: _, ...about }) => checkAgainstProfile(names, { assetId, subject: about, width: 0, height: 0, frames: [], tags: [] }).map((one) => ({ assetId, says: describeDeviation(one) }))) : [];
             const library = open(), delivery = openDelivery(library, profile);
             for (const { assetId, note: _, ...about } of pieces)

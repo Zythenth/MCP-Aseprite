@@ -179,6 +179,10 @@ export function buildTuningSet(): CaseBook {
   book.soundStill("surface", "bricks-that-repeat", bricks(16, 16), { silent: true, asTile: true });
   book.soundStill("surface", "grout-drawn-on-one-side", pattern(16, 16, (x, y) => x === 15 || y === 15 ? mossDark : moss), { silent: true, asTile: true });
   book.badStill("surface", "bricks-cut-short", bricks(16, 14), { x: 0, y: 13, width: 16, height: 1 }, { asTile: true });
+  // A fifth of the pixels in another tone, as in a wall that was painted and not filled.
+  const worn = (width: number, height: number): Canvas => { const clean = bricks(width, height), light = rgb("#7C9A62"); return pattern(width, height, (x, y) => (x * 7 + y * 11 + x * y * 3) % 5 === 0 && clean.get(x, y)[0] === clean.get(1, 1)[0] ? light : clean.get(x, y)); };
+  book.soundStill("surface", "worn-bricks-that-repeat", worn(32, 32), { silent: true, asTile: true });
+  book.badStill("surface", "worn-bricks-cut-short", worn(32, 30), { x: 0, y: 29, width: 32, height: 1 }, { asTile: true });
   book.badStill("surface", "light-from-left-to-right", pattern(16, 16, (x) => [moss[0] + x * 4, moss[1] + x * 4, moss[2] + x * 3, 255]), { x: 15, y: 0, width: 1, height: 16 }, { asTile: true });
   book.badStill("surface", "stripes-of-the-wrong-period", pattern(16, 16, (x, y) => (x + y) % 5 === 0 ? mossDark : moss), { x: 15, y: 0, width: 1, height: 16 }, { asTile: true });
   book.badStill("surface", "sky-over-ground", pattern(20, 20, (_x, y) => y < 6 ? rgb("#9CC9E8") : y < 12 ? rgb("#7FB08A") : y < 16 ? moss : mossDark), { x: 0, y: 19, width: 20, height: 1 }, { asTile: true });
