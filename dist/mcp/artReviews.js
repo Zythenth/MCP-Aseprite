@@ -42,6 +42,11 @@ export class ArtReviews {
         this.reviews = this.reviews.filter((other) => other === review || other.imageHash !== review.imageHash);
         return review;
     }
+    /** What the last answered review of this frame said to fix, when the drawing is another one now: what was corrected since. */
+    toFixBefore(frameNumber, imageHash) {
+        const last = this.reviews.filter((review) => review.frameNumber === frameNumber && review.answers.length > 0).at(-1);
+        return !last || last.imageHash === imageHash ? [] : last.answers.filter(({ verdict }) => verdict === "fix").map((answer) => ({ ...answer, ...about(pointOf(last, answer.point)) }));
+    }
     /** The review of exactly these pixels, when it was answered. */
     of(imageHash) { return this.reviews.find((review) => review.imageHash === imageHash && review.answers.length > 0); }
 }

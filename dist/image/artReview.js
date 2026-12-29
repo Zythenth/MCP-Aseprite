@@ -1,7 +1,7 @@
 import { findLights, findParts } from "./artParts.js";
 import { joinRegions } from "./evidence.js";
 import { SpriteMap } from "./spriteMap.js";
-export const REVIEW_ASPECTS = ["contact", "light", "volume", "anatomy", "coherence"];
+export const REVIEW_ASPECTS = ["contact", "light", "volume", "anatomy", "proportion", "coherence"];
 const borderOf = (map, pixels) => {
     const members = new Set(pixels);
     return pixels.filter((index) => { const near = map.edges(index); return near.length < 4 || near.some((other) => !members.has(other)); });

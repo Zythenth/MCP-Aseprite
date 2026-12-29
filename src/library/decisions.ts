@@ -7,7 +7,7 @@ import { resolveAnimationPlayback } from "../mcp/animationSelection.js";
 import { buildFrameSheet } from "./artHash.js";
 import type { CandidateCard, Limit, Markers, Measure, Subject } from "./cards.js";
 import type { ProjectCopy, ProjectDelivery } from "./delivery.js";
-import { ArtLessons, isGoodExample, type CorrectionEntry, type LessonEntry } from "./lessons.js";
+import { ArtLessons, isGoodExample, isNo, type CorrectionEntry, type LessonEntry } from "./lessons.js";
 import type { ArtLibrary, ItemEntry, Publication, VersionEntry } from "./library.js";
 import { LibraryError, SUBJECT_FIELDS } from "./libraryConfig.js";
 import type { StandardEntry } from "./standards.js";
@@ -53,7 +53,7 @@ export function listWaiting(library: ArtLibrary, { assetId, version, standardId,
   // Of each lesson, the last try, unless a person already answered it. One that was approved in a chat can still be pressed when it is asked for by name.
   const corrections = assetId !== undefined || standardId !== undefined || trial ? [] : lessons.filter(({ id, state, card }) => state === "open" && about(card) && (lessonId === undefined || id === lessonId)).flatMap((lesson): Waiting[] => {
     const entry = lesson.corrections.at(-1);
-    return entry && !entry.answer && entry.state !== "altered" && entry.state !== "refused" && (lessonId !== undefined || !isGoodExample(entry.state)) ? [{ kind: "correction", lesson, entry }] : [];
+    return entry && !entry.answer && entry.state !== "altered" && !isNo(entry.state) && (lessonId !== undefined || !isGoodExample(entry.state)) ? [{ kind: "correction", lesson, entry }] : [];
   });
   return [...rules.map((entry): Waiting => ({ kind: "standard", entry })), ...versions, ...corrections];
 }

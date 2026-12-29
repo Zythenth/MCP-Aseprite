@@ -11,6 +11,8 @@ const CORRECTION_FOLDER = /^c(\d{3})$/;
 export const LARGEST_PICTURE = 512;
 export const isGoodExample = (state) => state === "approved" || state === "approved_in_chat";
 const correctionFolder = (lesson, number) => `${lesson}/corrections/c${String(number).padStart(3, "0")}`;
+/** They did not take it, for good or as it is. */
+export const isNo = (said) => said === "refused" || said === "changes";
 /**
  * Goes through what they pressed and were reported to say, in the order of time. A refusal always counts, and at the same
  * instant it goes last. After it, only an approval brings the correction back: praise does not, and neither does the press
@@ -20,7 +22,7 @@ function settle(answers, reports, chatApprovals) {
     const events = [
         ...answers.map((press) => ({ at: Date.parse(press.answeredAt), no: press.answer === "refused", press, said: null })),
         // Never later than when it was filed, so that a clock ahead gives nobody the last word.
-        ...reports.map((said) => ({ at: Math.min(Date.parse(said.card.saidAt), Date.parse(said.card.addedAt)), no: said.card.verdict === "refused", press: null, said })),
+        ...reports.map((said) => ({ at: Math.min(Date.parse(said.card.saidAt), Date.parse(said.card.addedAt)), no: isNo(said.card.verdict), press: null, said })),
     ].sort((left, right) => left.at - right.at || Number(left.no) - Number(right.no));
     let now = { state: "waiting", answer: null, said: null };
     for (const { press, said } of events) {
@@ -28,13 +30,13 @@ function settle(answers, reports, chatApprovals) {
             now = { state: press.answer, answer: press, said: null };
         else if (now.answer?.answer === "refused")
             break;
-        else if (said.card.verdict === "refused")
-            now = { state: "refused", answer: null, said };
+        else if (isNo(said.card.verdict))
+            now = { state: said.card.verdict, answer: null, said };
         else if (now.answer)
             continue;
         else if (said.card.verdict === "approved")
             now = { state: chatApprovals ? "approved_in_chat" : "said_approved", answer: null, said };
-        else if (now.state !== "refused")
+        else if (!isNo(now.state))
             now = { state: "better", answer: null, said };
     }
     return now;
@@ -140,9 +142,9 @@ export class ArtLessons {
             const before = this.replacedBy(lesson);
             if (before.some(({ card }) => card.picture.sha256 === after.card.sha256))
                 throw new LibraryError("SAME_ART", "This is the same picture that was criticized.");
-            const refused = before.flatMap(({ id: old, corrections }) => corrections.filter(({ state, card }) => state === "refused" && card.picture.sha256 === after.card.sha256).map(() => old))[0];
+            const refused = before.flatMap(({ id: old, corrections }) => corrections.filter(({ state, card }) => isNo(state) && card.picture.sha256 === after.card.sha256).map(() => old))[0];
             if (refused)
-                throw new LibraryError("SAME_ART", `The person already refused this picture as a correction of '${refused}', which this lesson replaces.`);
+                throw new LibraryError("SAME_ART", `The person already did not take this picture as a correction of '${refused}', which this lesson replaces.`);
             const same = lesson.corrections.find(({ card }) => card.picture.sha256 === after.card.sha256);
             if (same)
                 throw new LibraryError("SAME_ART", `This picture is already there as correction ${same.number}, which is ${same.state}.`);
@@ -263,6 +265,19 @@ export function findLessons({ lessons, feedback }, topic) {
     const found = ranked.filter(({ score }) => score > 0).sort((left, right) => right.score - left.score || said(right.entry).localeCompare(said(left.entry)) || left.entry.id.localeCompare(right.entry.id, "en"));
     return { found: found.map(({ entry, why }) => ({ entry, why })), others: ranked.filter(({ score }) => score === 0).map(({ entry }) => entry) };
 }
+/** The other lessons that criticize this very picture: the correction of one problem can be where the next one shows. */
+export const criticizedIn = (lessons, correction) => lessons.filter(({ id, state, card }) => id !== correction.card.lesson && state === "open" && card.picture.sha256 === correction.card.picture.sha256).map(({ id }) => id);
+const overlap = (one, other) => Boolean(one && other)
+    && one.x < other.x + other.width && other.x < one.x + one.width && one.y < other.y + other.height && other.y < one.y + one.height;
+/**
+ * Whether a newer one of these lessons starts from the correction of this one, in the same place: the same part of the same
+ * drawing, criticized again. Another problem of that drawing, or one of all of it, is a story of its own.
+ */
+export function goesOn(lessons, entry, among) {
+    const correction = bestCorrection(entry), next = correction ? criticizedIn(lessons, correction) : [];
+    const where = correction?.card.picture.region ?? entry.card.picture.region;
+    return lessons.some(({ id, card }) => next.includes(id) && among.includes(id) && card.over === entry.card.over && overlap(where, card.picture.region) && Date.parse(card.addedAt) > Date.parse(entry.card.addedAt));
+}
 /** Said the same everywhere, so that a report is never read as a press. */
 export function describeCorrection({ state, said, answer }) {
     const when = said ? ` on ${said.card.saidAt.slice(0, 10)}` : "";
@@ -272,6 +287,7 @@ export function describeCorrection({ state, said, answer }) {
         case "said_approved": return `not a good example yet: an agent reports that the person approved it in a chat${when}, and this library asks for their press`;
         case "better": return `not approved: an agent reports that the person found it better${when}`;
         case "refused": return "refused: do not follow it";
+        case "changes": return `not approved: an agent reports that the person asked for more changes${when}`;
         case "altered": return "changed after it was filed: not to be used";
         default: return "not approved: it waits for the person";
     }

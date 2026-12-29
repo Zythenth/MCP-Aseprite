@@ -4,7 +4,7 @@ import type { ReferenceCard, Subject } from "./cards.js";
 import { parseHexColor } from "../image/pixelArt.js";
 import { composeComparison, composeContactSheet, composeDetail, SHEET_CAPACITY } from "./contactSheet.js";
 import type { ArtLibrary, ItemEntry, LibraryContents, ReferenceEntry, VersionEntry } from "./library.js";
-import { ArtLessons, bestCorrection, describeCorrection, findLessons, type CorrectionEntry, type LessonEntry } from "./lessons.js";
+import { ArtLessons, bestCorrection, criticizedIn, describeCorrection, findLessons, goesOn, type CorrectionEntry, type LessonEntry } from "./lessons.js";
 import { LibraryError, SUBJECT_FIELDS } from "./libraryConfig.js";
 import { appliesTo, limitText, suggestStandards } from "./standards.js";
 
@@ -170,13 +170,16 @@ export class LibraryQuery {
   /** Problems that a person already pointed out in drawings like this one. Those of other drawings are only counted, with the words that find them. */
   private lessonsFor(contents: LibraryContents, topic: Topic, wanted: Subject, after: number, sheet: boolean, warnings: string[]): { lessons: LessonEntry[]; rows: Record<string, unknown>; pictures: QueryPicture[] } {
     const { found, others } = findLessons(contents, { ...wanted, traits: topic.traits }), shown = found.slice(0, MAX_LESSONS), pictures: QueryPicture[] = [];
-    const rows = shown.map(({ entry, why }, index) => {
-      const compared = sheet && index < MAX_LESSON_PICTURES ? this.compare(entry, warnings) : null, correction = bestCorrection(entry);
+    const names = shown.map(({ entry }) => entry.id);
+    const rows = shown.map(({ entry, why }) => {
+      // Of one drawing that was corrected several times, only the last criticism has the picture. What each one says stays.
+      const correction = bestCorrection(entry), next = correction ? criticizedIn(contents.lessons, correction) : [], early = goesOn(contents.lessons, entry, names);
+      const compared = sheet && !early && pictures.length < MAX_LESSON_PICTURES ? this.compare(entry, warnings) : null;
       if (compared) pictures.push(picture(compared.image));
       const said = contents.feedback.find(({ id }) => id === entry.card.from[0])?.card;
       return {
         id: entry.id, why, at: said?.saidAt.slice(0, 10), quoted: quote(entry.card.excerpt ?? said?.quote, QUOTED), lookFor: quote(entry.card.lookFor, 300), principleOfAgent: quote(entry.card.principle, 300),
-        correction: correction ? this.stateOf(correction) : "none yet", theySaidOfIt: quote(correction?.said?.card.quote, 160), ...(compared ? { picture: after + pictures.length, panels: compared.panels.join("; ") } : {}),
+        correction: correction ? this.stateOf(correction) : "none yet", theySaidOfIt: quote(correction?.said?.card.quote, 160), correctionCriticizedIn: optional(next), ...(compared ? { picture: after + pictures.length, panels: compared.panels.join("; ") } : {}),
       };
     });
     const uses = new Map<string, number>();
@@ -263,7 +266,7 @@ export class LibraryQuery {
           said: contents.feedback.filter((one) => card.from.includes(one.id)).map((one) => ({ at: one.card.saidAt, in: quote(one.card.saidIn, 300), quoted: quote(one.card.quote, 1000) })),
           writtenByAgent: { diagnosis: card.diagnosis, principle: card.principle, lookFor: card.lookFor },
           corrections: optional(lesson.corrections.map((one) => ({
-            number: one.number, state: this.stateOf(one), changeByAgent: one.card.change, shown: one.card.shown && { at: one.card.shown.at, in: quote(one.card.shown.in, 300) }, detail: one.detail, comment: quote(one.answer?.comment, 400),
+            number: one.number, state: this.stateOf(one), changeByAgent: one.card.change, shown: one.card.shown && { at: one.card.shown.at, in: quote(one.card.shown.in, 300) }, detail: one.detail, comment: quote(one.answer?.comment, 400), criticizedIn: optional(criticizedIn(contents.lessons, one)),
             said: optional(one.reports.map(({ card: report }) => ({ verdictByAgent: report.verdict, at: report.saidAt, in: quote(report.saidIn, 300), quoted: quote(report.quote, 400) }))),
           }))), warnings: optional(warnings),
         });

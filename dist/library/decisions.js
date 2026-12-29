@@ -4,7 +4,7 @@ import { deviationsForPeople, selfReviewForPeople, warningForPeople } from "../a
 import { listNumbers } from "../image/numberRuns.js";
 import { resolveAnimationPlayback } from "../mcp/animationSelection.js";
 import { buildFrameSheet } from "./artHash.js";
-import { ArtLessons, isGoodExample } from "./lessons.js";
+import { ArtLessons, isGoodExample, isNo } from "./lessons.js";
 import { LibraryError, SUBJECT_FIELDS } from "./libraryConfig.js";
 /** With more animations than this, the version in force is not put beside the new one. */
 const MAX_BESIDE = 6;
@@ -39,7 +39,7 @@ export function listWaiting(library, { assetId, version, standardId, lessonId, t
     // Of each lesson, the last try, unless a person already answered it. One that was approved in a chat can still be pressed when it is asked for by name.
     const corrections = assetId !== undefined || standardId !== undefined || trial ? [] : lessons.filter(({ id, state, card }) => state === "open" && about(card) && (lessonId === undefined || id === lessonId)).flatMap((lesson) => {
         const entry = lesson.corrections.at(-1);
-        return entry && !entry.answer && entry.state !== "altered" && entry.state !== "refused" && (lessonId !== undefined || !isGoodExample(entry.state)) ? [{ kind: "correction", lesson, entry }] : [];
+        return entry && !entry.answer && entry.state !== "altered" && !isNo(entry.state) && (lessonId !== undefined || !isGoodExample(entry.state)) ? [{ kind: "correction", lesson, entry }] : [];
     });
     return [...rules.map((entry) => ({ kind: "standard", entry })), ...versions, ...corrections];
 }

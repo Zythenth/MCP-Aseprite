@@ -86,6 +86,10 @@ function permitParameters(name: string): z.ZodRawShape {
   return params.authorization ? PERMIT_PARAMETERS : WHY_PARAMETERS;
 }
 
+/** The agent decided that the next intervention corrects a part of the drawing. */
+const saysToCorrect = (name: string, args: Record<string, any>): boolean =>
+  name === "observe_painting" ? args.decision === "correct" : name === "review_artwork" && Boolean(args.answers?.some(({ verdict }: { verdict: string }) => verdict === "fix"));
+
 /**
  * The single place where tools are registered. Every tool needs a class, a description of itself
  * and of each parameter, and gets hints for the client, a strict
@@ -133,6 +137,7 @@ export function createPolicyToolRegistrar(server: McpServer, { readOnly, offers 
       const { result: answered, document, userDrawing, painted } = await documents.run(target, () => handler(args, extra), extra?.signal, permit);
       const result = withinAnswer(painted && permit ? withPainting(answered, painted, (image, bounds) => questions.next(document?.id ?? "", image, bounds, permit.pass)) : answered, changesWork);
       if (!result?.isError) guarded?.recordSpriteMutation(name);
+      if (!result?.isError && document && saysToCorrect(name, args)) questions.correctsNext(document.id, name === "review_artwork");
       work.save();
       if (result?.isError) return withFields(result, null, warnings);
       if (document && previous !== null && document.id !== previous && toolClass(name) === "read") {

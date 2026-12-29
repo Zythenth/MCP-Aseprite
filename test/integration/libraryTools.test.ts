@@ -73,7 +73,7 @@ describe("library tools", () => {
     // In library_record_feedback, 'approved' is only one of the values of 'verdict': what a person is reported to have said of
     // the correction of a lesson. What it can and cannot do is in libraryLessons.test.ts. The word is looked for everywhere else.
     const verdict = (tools.find(({ name }) => name === "library_record_feedback")!.inputSchema as any).properties.verdict;
-    expect(verdict.enum).toEqual(["approved", "refused", "better", "withdrawn"]);
+    expect(verdict.enum).toEqual(["approved", "refused", "changes", "better", "withdrawn"]);
     verdict.enum = verdict.enum.slice(1);
     // library_progress only reads, and its field chooses what to list.
     for (const tool of tools.filter((candidate) => candidate.name.startsWith("library_") && candidate.name !== "library_progress")) {

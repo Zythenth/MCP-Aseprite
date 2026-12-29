@@ -15,6 +15,8 @@ const pixel = () => z.array(z.number().int().nonnegative()).length(2);
 const LESSON_QUESTION = "Its picture is of an earlier drawing, not of yours. Find in yours what does the same job, and say whether the same problem is there. The shape may be another one. When nothing in yours is like it, say so and answer 'right'.";
 const OPINION = "This is your opinion of your own art. It approves nothing: only the user does.";
 
+const LARGEST_CORRECTED = 4;
+
 const covers = (bounds: PixelRegion, region: PixelRegion): boolean =>
   bounds.x < region.x + region.width && region.x < bounds.x + bounds.width && bounds.y < region.y + region.height && region.y < bounds.y + bounds.height;
 
@@ -29,7 +31,7 @@ async function claims(dispatcher: CommandDispatcher, frameNumber: number): Promi
 export function registerArtReviewTools(server: McpServer, dispatcher: CommandDispatcher, reviews: ReviewState, lessons?: LessonsInUse): void {
   server.tool(
     "review_artwork",
-    "Look at finished art one aspect at a time: where parts meet, light, volume, anatomy, coherence. Each brings an enlarged picture, what was measured and a question. Call it before a drawing is called done, then again with an answer to each point.",
+    "Look at finished art one aspect at a time: where parts meet, light, volume, anatomy, proportion, coherence. Each brings an enlarged picture, what was measured and a question. Call it before a drawing is called done, then again with an answer to each point.",
     {
       frameNumber: z.number().int().positive().optional(),
       lights: z.array(pixel()).max(2).optional().describe("A pixel [x, y] of each thing drawn that gives light"),
@@ -62,7 +64,8 @@ export function registerArtReviewTools(server: McpServer, dispatcher: CommandDis
         if (outside) throw new Error(`There is nothing drawn at ${outside.join(",")}. Give a pixel of the thing that shines.`);
         const { pictures, points, questions, possibleLights, moreMeetings } = buildReviewSheet(image, { lights: lights.map(([x, y]) => ({ x, y })) });
         if (points.length === 0) throw new Error("There is nothing drawn in this frame.");
-        const learned = (lessons?.ofSprite() ?? []).map((lesson, index) => ({ lesson, point: `lesson-${index + 1}`, compared: lessons?.source?.compare(lesson.id) ?? null })), unknown = lessons?.neverLookedUp() ?? 0;
+        const learned = (lessons?.ofSprite() ?? []).map((lesson, index, all) => ({ lesson, point: `lesson-${index + 1}`, compared: lessons?.source?.compare(lesson.id, all.map(({ id }) => id)) ?? null })), unknown = lessons?.neverLookedUp() ?? 0;
+        const corrected = reviews.art.toFixBefore(canvas.frameNumber, imageHash).slice(0, LARGEST_CORRECTED).map(({ at, seen }) => `${at?.join(",")}: ${seen.slice(0, 160)}`);
         const id = randomBytes(4).toString("hex"), log = await claims(dispatcher, canvas.frameNumber);
         reviews.art.open({ id, frameNumber: canvas.frameNumber, imageHash, points: [...points.map(({ id: point, aspect, region, doubt }) => ({ id: point, aspect, region, doubt })), ...learned.map(({ lesson, point }) => ({ id: point, aspect: "lesson" as const, lesson: lesson.id }))] });
         const withPicture = learned.filter(({ compared }) => compared).map(({ point }) => point), pictureOf = (point: string): number | undefined => withPicture.includes(point) ? pictures.length + withPicture.indexOf(point) + 1 : undefined;
@@ -77,7 +80,7 @@ export function registerArtReviewTools(server: McpServer, dispatcher: CommandDis
               reviewId: id, documentId: canvas.documentId, revision: canvas.revision, frameNumber: canvas.frameNumber, questions: { ...questions, ...(learned.length ? { lesson: LESSON_QUESTION } : {}) },
               pictures: pictures.map(({ shows, crop, scale }, index) => ({ n: index + 1, shows, from: crop && `${crop.x},${crop.y}`, scale })).concat(learned.flatMap(({ lesson, point, compared }) => compared ? [{ n: pictureOf(point)!, shows: `an earlier drawing, for '${lesson.id}': ${compared.panels.join("; ")}` } as any] : [])),
               ...(unknown ? { lessons: `The library has ${unknown} problem(s) that a person pointed out in earlier drawings, and nobody looked for the ones of this drawing. Call library_query with its subject and traits, and review again.` } : {}),
-              points: [...points.map(({ region, aspect: _aspect, ...point }) => ({ ...point, ...(point.id.startsWith("contact") || point.id.startsWith("light") ? said(region) : {}) })), ...learned.map(({ lesson, point }) => ({
+              points: [...points.map(({ region, aspect: _aspect, ...point }) => ({ ...point, ...(point.id.startsWith("contact") || point.id.startsWith("light") ? said(region) : {}), ...(point.id.startsWith("proportion") && corrected.length ? { correctedSinceTheLastReview: corrected } : {}) })), ...learned.map(({ lesson, point }) => ({
                 id: point, ...(pictureOf(point) ? { pictures: [pictureOf(point)] } : {}), lesson: lesson.id, pointedOut: lesson.quoted, lookFor: lesson.lookFor,
               }))],
               ...(possibleLights.length ? { mayGiveLight: possibleLights.map(({ x, y, width, height }) => `${x},${y} ${width}x${height}`) } : {}),

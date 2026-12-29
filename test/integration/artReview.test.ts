@@ -42,7 +42,7 @@ describe("review of finished art", () => {
 
   it("asks about each aspect with its own picture, and takes an answer to every point", async () => {
     const { body, pictures } = await call("review_artwork");
-    expect(Object.keys(body.questions)).toEqual(["contact", "light", "volume", "anatomy", "coherence"]);
+    expect(Object.keys(body.questions)).toEqual(["contact", "light", "volume", "anatomy", "proportion", "coherence"]);
     expect(body.points[0]).toMatchObject({ id: "contact-1", doubt: expect.stringContaining("only through outline") });
     expect(pictures).toHaveLength(body.pictures.length);
     expect(body.points.every((point: any) => point.pictures.every((number: number) => body.pictures[number - 1].n === number))).toBe(true);
@@ -69,6 +69,18 @@ describe("review of finished art", () => {
     await harness.callTool("draw_rectangle", { x: 8, y: 10, width: 4, height: 4, color: "#e3cfa3", filled: true });
     expect((await call("review_artwork", { reviewId, answers: answersTo(points) })).text).toMatch(/changed after this review/);
     expect((await call("review_artwork", { reviewId: "nothing", answers: answersTo(points) })).text).toMatch(/not known/);
+  });
+
+  it("asks about the whole after a part was corrected, with what was to be fixed", async () => {
+    const first = (await call("review_artwork")).body, whole = (body: any) => body.points.find(({ id }: any) => id === "proportion-1");
+    expect(whole(first)).not.toHaveProperty("correctedSinceTheLastReview");
+    expect(whole(first).pictures.map((number: number) => first.pictures[number - 1].shows), "never only a part of it").toEqual(["the whole drawing", expect.stringContaining("only the shape")]);
+    expect(first.questions.proportion).toMatch(/A part can be right alone and wrong here/);
+    await call("review_artwork", { reviewId: first.reviewId, answers: answersTo(first.points, { "contact-1": { verdict: "fix", at: [8, 11] } }) });
+    expect(whole((await call("review_artwork")).body), "nothing was corrected yet").not.toHaveProperty("correctedSinceTheLastReview");
+    const corrected = await call("draw_rectangle", { x: 8, y: 10, width: 4, height: 4, color: "#e3cfa3", filled: true });
+    expect(corrected.isError).toBe(false);
+    expect(whole((await call("review_artwork")).body).correctedSinceTheLastReview).toEqual([`8,11: ${saw("contact-1")}`]);
   });
 
   it("refuses a light where nothing is drawn, and asks about the one that is given", async () => {

@@ -9,8 +9,11 @@ export type DrawingInMind = Subject & {
 export interface LessonSource {
     /** How many lessons the library has in use. */
     count(): number;
-    /** Before and after, or null when the lesson is not there any more or its picture was changed. */
-    compare(id: string): {
+    /**
+     * Before and after, or null when the lesson is not there any more, when its picture was changed, or when its correction is
+     * what another of `asked` criticizes: then the picture of that one shows how the story went on.
+     */
+    compare(id: string, asked: readonly string[]): {
         image: ImageBuffer;
         panels: string[];
     } | null;

@@ -40,6 +40,8 @@ export declare class ArtReviews {
     find(id: string): StoredReview | undefined;
     /** Takes the answers to all the points at once, so that none is left out in silence. */
     answer(id: string, answers: readonly ReviewAnswer[]): StoredReview;
+    /** What the last answered review of this frame said to fix, when the drawing is another one now: what was corrected since. */
+    toFixBefore(frameNumber: number, imageHash: string): Array<ReviewAnswer & Asked>;
     /** The review of exactly these pixels, when it was answered. */
     of(imageHash: string): StoredReview | undefined;
 }

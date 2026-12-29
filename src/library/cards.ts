@@ -166,7 +166,7 @@ export const standardAnswerSchema = z.object({
 }).strict();
 export type StandardAnswer = z.infer<typeof standardAnswerSchema>;
 
-export const VERDICTS = ["approved", "refused", "better", "withdrawn"] as const;
+export const VERDICTS = ["approved", "refused", "changes", "better", "withdrawn"] as const;
 export type Verdict = (typeof VERDICTS)[number];
 export const FEEDBACK_ASPECTS = ["contact", "anatomy", "proportion", "silhouette", "light", "shade", "volume", "palette", "outline", "detail", "coherence", "motion", "process", "other"] as const;
 
@@ -187,7 +187,7 @@ export const feedbackCardSchema = z.object({
   referenceTags: z.array(nameSchema).min(1).max(8).optional(),
   /** Only for a lesson. The hash is of the correction that they saw, written by the server. */
   lesson: z.object({ id: nameSchema, correction: z.number().int().min(1).max(999).optional(), hash: hashSchema.optional() }).strict().optional(),
-  /** `better` is praise that approves nothing. `withdrawn`: the criticism itself is no longer worth. */
+  /** `changes`: they did not take it as it is, and said what is missing. `better` is praise that approves nothing. `withdrawn`: the criticism itself is no longer worth. */
   verdict: z.enum(VERDICTS).optional(),
   /** Where they said it, so that somebody else can read it there: the link or the number of a message. */
   saidIn: z.string().min(1).max(300).optional(),

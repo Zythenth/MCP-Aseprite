@@ -22,8 +22,17 @@ export interface PaintedPart {
 export declare class Questions {
     private readonly lessons;
     private readonly asked;
+    /** The places that were asked about, seen against the whole. */
+    private readonly inTheWhole;
+    private readonly correcting;
     constructor(lessons?: AskOfLessons);
+    /** The agent said that what comes next corrects a part. After a review found it wrong, the places that were asked about before are asked again. */
+    correctsNext(document: string, reviewed?: boolean): void;
     next(document: string, image: ImageBuffer, bounds: Bounds, pass?: string): Question | null;
+    /** The first result of a sprite says whether there was a drawing before it. */
+    private notice;
+    /** Once for each place. A change of nearly the whole drawing was already looked at as a whole. */
+    private isCorrection;
 }
 /**
  * The picture of a result, with its number written in it and nowhere else. The next look asks for that

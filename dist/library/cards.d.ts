@@ -272,7 +272,7 @@ export declare const standardAnswerSchema: z.ZodObject<{
     signature: z.ZodNullable<z.ZodString>;
 }, z.core.$strict>;
 export type StandardAnswer = z.infer<typeof standardAnswerSchema>;
-export declare const VERDICTS: readonly ["approved", "refused", "better", "withdrawn"];
+export declare const VERDICTS: readonly ["approved", "refused", "changes", "better", "withdrawn"];
 export type Verdict = (typeof VERDICTS)[number];
 export declare const FEEDBACK_ASPECTS: readonly ["contact", "anatomy", "proportion", "silhouette", "light", "shade", "volume", "palette", "outline", "detail", "coherence", "motion", "process", "other"];
 /**
@@ -299,6 +299,7 @@ export declare const feedbackCardSchema: z.ZodObject<{
         hash: z.ZodOptional<z.ZodString>;
     }, z.core.$strict>>;
     verdict: z.ZodOptional<z.ZodEnum<{
+        changes: "changes";
         approved: "approved";
         refused: "refused";
         better: "better";
@@ -325,11 +326,11 @@ export declare const feedbackCardSchema: z.ZodObject<{
             contact: "contact";
             volume: "volume";
             anatomy: "anatomy";
+            proportion: "proportion";
             coherence: "coherence";
             other: "other";
             outline: "outline";
             silhouette: "silhouette";
-            proportion: "proportion";
             detail: "detail";
             motion: "motion";
             shade: "shade";
@@ -387,11 +388,11 @@ export declare const lessonCardSchema: z.ZodObject<{
         contact: "contact";
         volume: "volume";
         anatomy: "anatomy";
+        proportion: "proportion";
         coherence: "coherence";
         other: "other";
         outline: "outline";
         silhouette: "silhouette";
-        proportion: "proportion";
         detail: "detail";
         motion: "motion";
         shade: "shade";

@@ -15,7 +15,7 @@ export const RULE_LABELS: Record<PixelArtRule | (typeof ALL_TEMPORAL_RULES)[numb
   part_color_change: "peça que muda de cor", body_jitter: "corpo que treme", body_gap: "buraco no corpo", blended_frame: "quadro misturado com o vizinho", facing_flip: "figura virada para o outro lado", symmetry_drift: "lados diferentes",
 };
 
-const ASPECT_LABELS: Record<ReviewAspect | "lesson", string> = { lesson: "problema já apontado em outra arte", contact: "encontro das partes", light: "luz", volume: "volume", anatomy: "anatomia", coherence: "coerência" };
+const ASPECT_LABELS: Record<ReviewAspect | "lesson", string> = { lesson: "problema já apontado em outra arte", contact: "encontro das partes", light: "luz", volume: "volume", anatomy: "anatomia", proportion: "proporção e lugar das partes", coherence: "coerência" };
 interface Asked { aspect: string; lesson?: string }
 export const aspectForPeople = ({ aspect, lesson }: Asked): string => `${(ASPECT_LABELS as Record<string, string>)[aspect] ?? aspect}${lesson === undefined ? "" : ` “${lesson}”`}`;
 
@@ -23,7 +23,7 @@ type ReviewPoints<Point> = Record<"toFix" | "takenBack" | "doubtsSetAside", Read
 
 /** What the person reads about the review that the AI made of its own art, one line for each thing. */
 export function selfReviewForPeople({ frames, reviewed, toFix, takenBack, doubtsSetAside }: { frames: number; reviewed: number } & ReviewPoints<Asked>): string[] {
-  if (reviewed === 0) return ["A IA não revisou esta arte por aspecto (encontro das partes, luz, volume, anatomia, coerência)."];
+  if (reviewed === 0) return ["A IA não revisou esta arte por aspecto (encontro das partes, luz, volume, anatomia, proporção, coerência)."];
   const which = (points: readonly Asked[]): string => [...new Set(points.map(aspectForPeople))].join(", ");
   const nothing = toFix.length + takenBack.length + doubtsSetAside.length === 0;
   return [

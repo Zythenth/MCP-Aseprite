@@ -54,8 +54,32 @@ describe("what to look at in a result", () => {
     const first = show("one");
     expect(first.question).toContain("Answer it in 'evaluation'");
     expect(first.view.changedPart.y, "both sides of the doubt are in the picture").toBeLessThan(11);
+    expect(show("one").question, "the drawing was there before, so the part is seen in the whole").toMatch(/^This changes one part of a drawing\. Look now at the whole picture/);
     expect(show("one").question).toBeUndefined();
     expect(show("two").question).toBe(first.question);
+  });
+
+  it("asks about a corrected part against the whole, in any drawing, once for each place, and never about a new one", () => {
+    const at = (share: number) => ({ width: 48, height: 48, data: new Uint8Array(48 * 48 * 4).fill(200, 0, Math.round(48 * 48 * share) * 4) });
+    const part = { x: 2, y: 2, width: 8, height: 6 }, other = { x: 30, y: 10, width: 6, height: 6 }, questions = new Questions();
+    const ask = (area = part, share = 0.6): string | undefined => questions.next("one", at(share), area)?.text;
+    expect(ask(part, 0.02), "it is being made").toBeUndefined();
+    expect(ask(), "and goes on being made").toBeUndefined();
+    questions.correctsNext("one");
+    expect(ask()).toMatch(/size.*right place.*reach.*space around/);
+    expect(ask()).toBeUndefined();
+    questions.correctsNext("one");
+    expect(ask(), "the same place is not asked about at every touch").toBeUndefined();
+    questions.correctsNext("one");
+    expect(ask(other)).toMatch(/^This changes one part/);
+    questions.correctsNext("one");
+    expect(ask({ x: 2, y: 2, width: 30, height: 14 }), "a small part inside it was another place").toMatch(/^This changes one part/);
+    questions.correctsNext("one");
+    expect(ask({ x: 14, y: 4, width: 5, height: 5 }), "and so is another one").toMatch(/^This changes one part/);
+    questions.correctsNext("one", true);
+    expect(ask(), "a review found it wrong again").toMatch(/^This changes one part/);
+    questions.correctsNext("one");
+    expect(ask({ x: 0, y: 0, width: 48, height: 26 }), "nearly all of it is the whole already").toBeUndefined();
   });
 
   it("does not hide the other doubts, and the one about the light comes last", () => {
@@ -70,7 +94,9 @@ describe("what to look at in a result", () => {
   });
 
   it("is nothing far from the doubt, and does not hold up a large drawing", () => {
-    expect(new Questions().next("one", boxes(48), { x: 40, y: 40, width: 3, height: 3 })).toBeNull();
+    const far = new Questions(), corner = { x: 40, y: 40, width: 3, height: 3 };
+    far.next("one", { width: 48, height: 48, data: new Uint8Array(48 * 48 * 4) }, corner);
+    expect(far.next("one", boxes(48), corner)).toBeNull();
     expect(new Questions().next("one", boxes(400), near)).toBeNull();
   });
 });
@@ -90,6 +116,7 @@ describe("what was learned from an earlier drawing", () => {
     expect(ask("one", 0.5, "line")).toBeUndefined();
     expect(ask("one", 0.5)).toContain("lost in the dark");
     expect(ask("one", 0.5)).toBeUndefined();
+    ask("two", 0);
     expect(ask("two", 0.5), "another sprite is another drawing").toContain("claw");
   });
 

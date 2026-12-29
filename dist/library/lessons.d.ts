@@ -6,7 +6,7 @@ import type { ArtLibrary, FeedbackEntry, LibraryProblem } from "./library.js";
  * an agent reported, with their words and where they are, in a library whose owner lets that count. `said_approved` is the
  * same report where it does not count, so it goes on waiting for the press.
  */
-export type CorrectionState = "waiting" | "better" | "said_approved" | "approved_in_chat" | "approved" | "refused" | "altered";
+export type CorrectionState = "waiting" | "better" | "said_approved" | "approved_in_chat" | "approved" | "refused" | "changes" | "altered";
 export interface CorrectionEntry {
     number: number;
     folder: string;
@@ -57,6 +57,8 @@ type ReadCard = <T>(schema: {
     value: T;
     hash: string;
 } | null;
+/** They did not take it, for good or as it is. */
+export declare const isNo: (said: CorrectionState | FeedbackCard["verdict"]) => boolean;
 /** Every lesson with its corrections. What cannot be read is told in `problems` and stays out. */
 export declare function readLessons(library: ArtLibrary, read: ReadCard, feedback: readonly FeedbackEntry[], problems: LibraryProblem[]): LessonEntry[];
 /** The correction to show: the last one that they took as good, or the last one tried. */
@@ -116,6 +118,13 @@ export declare function findLessons({ lessons, feedback }: {
     found: FoundLesson[];
     others: LessonEntry[];
 };
+/** The other lessons that criticize this very picture: the correction of one problem can be where the next one shows. */
+export declare const criticizedIn: (lessons: readonly LessonEntry[], correction: CorrectionEntry) => string[];
+/**
+ * Whether a newer one of these lessons starts from the correction of this one, in the same place: the same part of the same
+ * drawing, criticized again. Another problem of that drawing, or one of all of it, is a story of its own.
+ */
+export declare function goesOn(lessons: readonly LessonEntry[], entry: LessonEntry, among: readonly string[]): boolean;
 /** Said the same everywhere, so that a report is never read as a press. */
 export declare function describeCorrection({ state, said, answer }: CorrectionEntry): string;
 export {};

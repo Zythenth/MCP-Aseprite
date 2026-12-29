@@ -26,15 +26,15 @@ describe.skipIf(!hasRealEditor)("lessons of refused art, in the real editor", ()
   afterAll(async () => { await editor?.stop(); });
 
   /** Observes, paints and evaluates each part, and gives back what was asked about each result. */
-  async function paint(parts: Array<[pass: string, color: string, x: number, y: number, width: number, height: number]>): Promise<string[]> {
+  async function paint(parts: Array<[pass: string, color: string, x: number, y: number, width: number, height: number, decision?: "correct"]>): Promise<string[]> {
     const asked: string[] = [];
     let { authorization } = await editor.ok("observe_painting", {}, client);
-    for (const [pass, color, x, y, width, height] of parts) {
+    for (const [pass, color, x, y, width, height, decision = "continue"] of parts) {
       const pixels = Array.from({ length: width * height }, (_, at) => [x + at % width, y + Math.floor(at / width)]);
       const { json, isError } = await editor.call("paint_intervention", { strokes: [{ color, pixels }], authorization, intention: `one part, ${width} by ${height}`, pass }, client);
       expect(isError, JSON.stringify(json)).toBe(false);
       if (json.question) asked.push(json.question);
-      ({ authorization } = await editor.ok("observe_painting", { resultId: json.intervention.resultId, evaluation: `A block of ${width} by ${height} at ${x},${y}, as it was meant.`, decision: "continue" }, client));
+      ({ authorization } = await editor.ok("observe_painting", { resultId: json.intervention.resultId, evaluation: `A block of ${width} by ${height} at ${x},${y}, as it was meant.`, decision }, client));
     }
     return asked;
   }
@@ -76,6 +76,14 @@ describe.skipIf(!hasRealEditor)("lessons of refused art, in the real editor", ()
     expect(asked).toEqual([]);
     const review = await editor.ok("review_artwork", {}, client);
     expect([review.points.some(({ id }: any) => id.startsWith("lesson")), review.lessons]).toEqual([false, undefined]);
+  });
+
+  it("asks about a corrected part against the whole drawing, whatever it is of", async () => {
+    await editor.ok("new_sprite", { width: 32, height: 32 }, client);
+    const wall = "#8A6B3CFF", asked = await paint([["blocks", wall, 6, 14, 10, 6], ["blocks", wall, 16, 14, 10, 6], ["blocks", wall, 6, 20, 10, 6], ["blocks", wall, 16, 20, 10, 6, "correct"], ["details", PIN, 20, 8, 3, 6], ["details", PIN, 20, 6, 3, 2]]);
+    expect(asked, "only of the part that corrects").toEqual([expect.stringMatching(/^This changes one part of a drawing\. Look now at the whole picture.*right size.*right place/)]);
+    const { points, questions } = await editor.ok("review_artwork", {}, client);
+    expect([points.some(({ id }: any) => id === "proportion-1"), questions.proportion]).toEqual([true, expect.stringContaining("not at one part")]);
   });
 
   it.skipIf(!hasScreen)("shows the correction beside what was refused, and only the press of a person makes it an example", async () => {

@@ -9,12 +9,12 @@ export const RULE_LABELS = {
     anomalous_cel_position_jump: "camada que pula", contact_point_displacement: "contato que sai do lugar", rigid_region_instability: "peça rígida que muda",
     part_color_change: "peça que muda de cor", body_jitter: "corpo que treme", body_gap: "buraco no corpo", blended_frame: "quadro misturado com o vizinho", facing_flip: "figura virada para o outro lado", symmetry_drift: "lados diferentes",
 };
-const ASPECT_LABELS = { lesson: "problema já apontado em outra arte", contact: "encontro das partes", light: "luz", volume: "volume", anatomy: "anatomia", coherence: "coerência" };
+const ASPECT_LABELS = { lesson: "problema já apontado em outra arte", contact: "encontro das partes", light: "luz", volume: "volume", anatomy: "anatomia", proportion: "proporção e lugar das partes", coherence: "coerência" };
 export const aspectForPeople = ({ aspect, lesson }) => `${ASPECT_LABELS[aspect] ?? aspect}${lesson === undefined ? "" : ` “${lesson}”`}`;
 /** What the person reads about the review that the AI made of its own art, one line for each thing. */
 export function selfReviewForPeople({ frames, reviewed, toFix, takenBack, doubtsSetAside }) {
     if (reviewed === 0)
-        return ["A IA não revisou esta arte por aspecto (encontro das partes, luz, volume, anatomia, coerência)."];
+        return ["A IA não revisou esta arte por aspecto (encontro das partes, luz, volume, anatomia, proporção, coerência)."];
     const which = (points) => [...new Set(points.map(aspectForPeople))].join(", ");
     const nothing = toFix.length + takenBack.length + doubtsSetAside.length === 0;
     return [

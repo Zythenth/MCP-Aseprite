@@ -1,7 +1,7 @@
 import { type ArtParts, type LightSource } from "./artParts.js";
 import type { ImageBuffer } from "./png.js";
 import { type PixelRegion } from "./spriteMap.js";
-export declare const REVIEW_ASPECTS: readonly ["contact", "light", "volume", "anatomy", "coherence"];
+export declare const REVIEW_ASPECTS: readonly ["contact", "light", "volume", "anatomy", "proportion", "coherence"];
 export type ReviewAspect = (typeof REVIEW_ASPECTS)[number];
 export type ReviewRule = "joined_by_line_only" | "parts_apart" | "light_without_effect" | "opposite_light" | "flat_part";
 /** Something measured that is worth a look. It accuses nothing: the drawing may want it so. */

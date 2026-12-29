@@ -10,7 +10,7 @@ import { decideWaiting, listWaiting, nameWaiting, type Decided } from "../../lib
 import { ProjectDelivery, type ProjectCopy } from "../../library/delivery.js";
 import { ArtLibrary, type ItemEntry, type LibraryProblem, type VersionEntry } from "../../library/library.js";
 import { ArtProduction, countProduction, PRODUCTION_STATES, type ProductionState } from "../../library/production.js";
-import { ArtLessons, describeCorrection } from "../../library/lessons.js";
+import { ArtLessons, describeCorrection, goesOn, isNo } from "../../library/lessons.js";
 import { LibraryError, loadLibraryConfig, nameSchema, resolveLibraryRoot } from "../../library/libraryConfig.js";
 import { FEEDBACK_ASPECTS, limitSchema, VERDICTS } from "../../library/cards.js";
 import { LibraryQuery, quote as inOneLine, type QueryAnswer } from "../../library/query.js";
@@ -118,10 +118,10 @@ export function registerLibraryTools(server: McpServer, dispatcher: CommandDispa
   };
   if (inUse) inUse.source = {
     count: () => open().scan().lessons.filter(({ state }) => state === "open").length,
-    compare: (id) => {
+    compare: (id, asked) => {
       try {
-        const library = open(), entry = library.scan().lessons.find((lesson) => lesson.id === id && lesson.state === "open");
-        return entry ? new LibraryQuery(library).compare(entry) : null;
+        const library = open(), { lessons } = library.scan(), entry = lessons.find((lesson) => lesson.id === id && lesson.state === "open");
+        return entry && !goesOn(lessons, entry, asked) ? new LibraryQuery(library).compare(entry) : null;
       } catch { return null; }
     },
   };
@@ -265,7 +265,7 @@ export function registerLibraryTools(server: McpServer, dispatcher: CommandDispa
       keepMethod: z.boolean().optional().describe("Only for a method: whether they want to go on this way"),
       referenceTags: z.array(nameSchema).min(1).max(8).optional().describe("Only for a style: tags of the references that show it"),
       lesson: z.object({ id: nameSchema.describe("Its id"), correction: z.number().int().positive().optional().describe("The one that they saw") }).strict().optional().describe("Only for a lesson"),
-      verdict: z.enum(VERDICTS).optional().describe("Only for a lesson, and only what they said in so many words. Praise is 'better'. 'withdrawn': the criticism is no longer worth"),
+      verdict: z.enum(VERDICTS).optional().describe("Only for a lesson, and only what they said in so many words. 'changes': not as it is, and they said what is missing. Praise is 'better'. 'withdrawn': the criticism is no longer worth"),
       saidIn: z.string().min(1).max(300).optional().describe("Link or number of their message, where others can read it. Needed by 'approved' and 'withdrawn'"),
       points: z.array(z.object({ aspect: z.enum(FEEDBACK_ASPECTS).describe("What it is about"), text: z.string().min(1).max(300).describe("In general words, useful for other drawings too") }).strict()).min(1).max(12).describe("What to keep or to do better"),
       quote: z.string().min(1).max(2000).describe("Their own words"),
@@ -279,7 +279,7 @@ export function registerLibraryTools(server: McpServer, dispatcher: CommandDispa
         if (lesson) {
           const correction = library.scan().lessons.find((entry) => entry.id === lesson.id)!.corrections.find(({ number }) => number === lesson.correction);
           return answer({ pictures: [], body: { success: true, id: card.id, lesson: lesson.id, ...(correction ? { correction: correction.number, now: describeCorrection(correction) } : { now: "withdrawn: library_query does not bring it any more, and marks it in their words when these say other things too" }),
-            ...(correction && verdict === "refused" && correction.state !== "refused" ? { changedNothing: "They approved it after the time of this refusal, so the approval stands. If the refusal came later, file it again with its exact time." } : {}),
+            ...(correction && isNo(verdict) && !isNo(correction.state) ? { changedNothing: "They approved it after the time of this, so the approval stands. If this came later, file it again with its exact time." } : {}),
             next: "Tell the person what you filed, with their words, so that they can correct it. It is your report, not their press, and says nothing of the piece itself." } });
         }
         return answer({ pictures: [], body: { success: true, id: card.id, target: card.target, about: card.subject, next: "library_query shows it before drawings of this subject. The state of the art did not change." } });

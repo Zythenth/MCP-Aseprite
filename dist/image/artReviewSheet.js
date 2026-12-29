@@ -15,6 +15,7 @@ const QUESTIONS = {
     noLight: "Where does the main light come from, and does every part agree? If something in the picture shines, call again with its pixel in 'lights'.",
     volume: "Without color, does each part go from light to dark as its form turns, down to its lowest rows? Is there shade under what covers or overhangs it? Lines one pixel wide are folds, not volume.",
     anatomy: "Follow each limb or piece from where it starts to its end, in the shape and mirrored: length, thickness, bend, and whether both sides match. What would you not recognize?",
+    proportion: "Look at the whole, and not at one part. Beside the others, is each part of the right size, does it leave from the right place, does it reach as far as it should, and is the space around it natural? A part can be right alone and wrong here, and the cause may be in what holds it.",
     coherence: "Which part is less finished than the others, or drawn in another way: thickness of line, size of detail, number of tones? Do all read at real size?",
 };
 const close = (a, b) => a.x <= b.x + b.width + 2 && b.x <= a.x + a.width + 2 && a.y <= b.y + b.height + 2 && b.y <= a.y + a.height + 2;
@@ -104,6 +105,7 @@ export function buildReviewSheet(image, { lights: declared = [] } = {}) {
         ...(doubts.length ? { doubt: doubts.map(({ message }) => message).join(" ") } : {}),
     });
     points.push({ id: "anatomy-1", aspect: "anatomy", pictures: [show([silhouetteOf(image), mirrored(shown)], map.regionOf([0, map.ids.length - 1]), "left, only the shape; right, the drawing mirrored")] });
+    points.push({ id: "proportion-1", aspect: "proportion", pictures: [show([shown], whole, "the whole drawing"), points.at(-1).pictures[0]] });
     points.push({ id: "coherence-1", aspect: "coherence", pictures: [show([shown], whole, "the whole drawing")] });
     const questions = Object.fromEntries([...new Set(points.map((point) => point.aspect))].map((aspect) => [aspect, aspect === "light" && !lights.some((light) => light.declared) ? QUESTIONS.noLight : QUESTIONS[aspect]]));
     return { pictures: withoutRepeats(pictures, points), points, questions, possibleLights: lights.filter((light) => !light.declared).map(({ region }) => region), moreMeetings: Math.max(0, doubtsOf("contact").length - MAX_MEETINGS), notes };

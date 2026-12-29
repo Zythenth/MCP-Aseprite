@@ -172,6 +172,36 @@ describe("what was learned from art that a person criticized", () => {
     expect((await library.verify()).problems).toEqual([]);
   });
 
+  it("keeps what they asked to change apart from a refusal, and says when a correction is where the next problem showed", async () => {
+    open({ chatApprovals: true });
+    await say("claw");
+    await learn("claw-joint");
+    const { hash } = await correct();
+    await lessons.recordPersonAnswer("claw-joint", 1, { answer: "approved", correctionHash: hash });
+    await say("more", { target: "lesson", lesson: { id: "claw-joint", correction: 1 }, verdict: "changes", quote: "Now it is the arm.", saidAt: now().toISOString() });
+    await theySaid("nice", "better");
+    expect(state()).toEqual(["changes"]);
+    expect(listWaiting(library, { lessonId: "claw-joint" }), "it waits for another try, and not for a press").toEqual([]);
+    await say("arm", { quote: "Now it is the arm." });
+    await learn("arm-in-the-whole", { from: ["arm"], traits: ["proportion"], anyDrawing: true, picture: { image: flatFrame(32, 32, [30, 160, 60, 255]), region: { x: 0, y: 8, width: 14, height: 24 } } });
+    const rows = consult({ entity: "crab" }).lessons;
+    expect(rows.find(({ id }: any) => id === "claw-joint")).toMatchObject({ correction: expect.stringMatching(/^not approved: an agent reports that the person asked for more changes/), theySaidOfIt: "Now it is the arm.", correctionCriticizedIn: ["arm-in-the-whole"] });
+    expect(rows.find(({ id }: any) => id === "arm-in-the-whole")).toMatchObject({ correction: "none yet" });
+    expect((new LibraryQuery(library).detail(["claw-joint"]).body.entries as any[])[0].corrections[0]).toMatchObject({ criticizedIn: ["arm-in-the-whole"] });
+    // Of the same drawing, only the last one has its picture. What each one says stays.
+    const { pictures, body } = new LibraryQuery(library).browse({ entity: "crab" }), told = body.lessons as any[];
+    expect(pictures).toHaveLength(1);
+    expect(told.map(({ id, picture, principleOfAgent, lookFor }) => [id, picture, Boolean(principleOfAgent), Boolean(lookFor)])).toEqual([["arm-in-the-whole", 1, true, true], ["claw-joint", undefined, true, true]]);
+    await learn("legs", { from: ["arm"], traits: ["leg"], picture: { image: flatFrame(32, 32, [60, 60, 60, 255]), region: { x: 20, y: 20, width: 8, height: 10 } } });
+    await lessons.addCorrection({ lesson: "legs", change: "Longer.", picture: { image: flatFrame(32, 32, [30, 160, 60, 255]) } });
+    expect((new LibraryQuery(library).browse({ entity: "crab" }).body.lessons as any[]).find(({ id }) => id === "legs"), "another part of that drawing is another story").toMatchObject({ picture: expect.any(Number) });
+    await learn("claw-again", { replaces: "claw-joint" });
+    await expect(lessons.addCorrection({ lesson: "claw-again", change: "The same.", picture: { image: flatFrame(32, 32, [30, 160, 60, 255]) } }), "what they asked to change does not wait again under another name").rejects.toMatchObject({ code: "SAME_ART" });
+    // Going back to the first drawing closes a circle, and hides neither of them.
+    await lessons.addCorrection({ lesson: "arm-in-the-whole", change: "As it was.", picture: { image: flatFrame(32, 32, [90, 90, 200, 255]) } });
+    expect(new LibraryQuery(library).browse({ entity: "crab" }).pictures).toHaveLength(2);
+  });
+
   it("puts what they said in the order of time, with the refusal last at the same instant and nothing from the future", async () => {
     open({ chatApprovals: true });
     await say("claw");
@@ -200,7 +230,7 @@ describe("what was learned from art that a person criticized", () => {
     for (const other of [{ from: ["color"] }, { excerpt: "The colors are dull." }, { from: ["color", "claw"] }]) await expect(learn("tint", { ...other, replaces: "claw-joint" })).rejects.toMatchObject({ code: "OTHER_CRITICISM" });
     await learn("claw-again", { replaces: "claw-joint" });
     const again = (shade: number) => lessons.addCorrection({ lesson: "claw-again", change: "The same.", picture: { image: flatFrame(32, 32, [shade, 160, 60, 255]) } });
-    await expect(again(30)).rejects.toThrow(/already refused this picture as a correction of 'claw-joint'/);
+    await expect(again(30)).rejects.toThrow(/already did not take this picture as a correction of 'claw-joint'/);
     await learn("claw-third", { replaces: "claw-again" });
     await expect(lessons.addCorrection({ lesson: "claw-third", change: "The same.", picture: { image: flatFrame(32, 32, [30, 160, 60, 255]) } }), "however far back it was").rejects.toMatchObject({ code: "SAME_ART" });
     expect(await lessons.addCorrection({ lesson: "claw-third", change: "Another one.", picture: { image: flatFrame(32, 32, [31, 160, 60, 255]) } })).toMatchObject({ state: "waiting" });

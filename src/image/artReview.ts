@@ -3,7 +3,7 @@ import { joinRegions } from "./evidence.js";
 import type { ImageBuffer } from "./png.js";
 import { SpriteMap, type PixelRegion } from "./spriteMap.js";
 
-export const REVIEW_ASPECTS = ["contact", "light", "volume", "anatomy", "coherence"] as const;
+export const REVIEW_ASPECTS = ["contact", "light", "volume", "anatomy", "proportion", "coherence"] as const;
 export type ReviewAspect = (typeof REVIEW_ASPECTS)[number];
 export type ReviewRule = "joined_by_line_only" | "parts_apart" | "light_without_effect" | "opposite_light" | "flat_part";
 
