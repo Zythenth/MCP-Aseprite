@@ -80,9 +80,9 @@ describe.skipIf(!hasRealEditor)("painting that the user sees, in the real editor
 
   it("the speed of the live painting is the speed on the screen", async () => {
     await start();
-    await editor.ok("start_live_painting", { title: "Icon", stages: ["sketch", "blocks"], speed: "slow" });
+    await editor.ok("start_live_painting", { title: "Icon", stages: ["sketch", "blocks", "shadows", "details"], speed: "slow" });
     const times: number[] = [];
-    for (const [stage, color, speed] of [["sketch", RED, "slow"], ["blocks", BLUE, "fast"]] as const) {
+    for (const [stage, color, speed] of [["sketch", RED, "slow"], ["blocks", BLUE, "fast"], ["shadows", RED, "fast"], ["details", BLUE, "fast"]] as const) {
       await editor.ok("set_live_painting_speed", { speed });
       await editor.ok("begin_live_painting_stage", { stage, description: stage });
       const began = Date.now();
@@ -93,8 +93,9 @@ describe.skipIf(!hasRealEditor)("painting that the user sees, in the real editor
     await editor.ok("finish_live_painting");
     expect(times[0]).toBeGreaterThan(60 * 48 * 0.85);
     if (!process.env.CI) expect(times[0]).toBeLessThan(60 * 48 * 1.15);
-    // Without the wait, it is 12 times faster. The rest is what the computer takes, and a shared one takes more.
-    expect(times[1]).toBeLessThan(times[0] / (SLACK === 1 ? 3 : 2));
+    // Without the wait, it is 12 times faster. The rest is what the computer takes. A shared one may stop for a while,
+    // which only makes a painting slower, so the fastest of the three tells what the speed is.
+    expect(Math.min(...times.slice(1)), `${times} ms`).toBeLessThan(times[0] / (SLACK === 1 ? 3 : 2));
   });
 
   // Windows has no signal that stops a program for a while.

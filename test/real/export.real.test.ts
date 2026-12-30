@@ -218,7 +218,7 @@ describe.skipIf(!hasRealEditor)("files for game engines, read back from the disk
     await editor.ok("aseprite_status");
     expect((await editor.ok("export_engine_assets", { outputDirectory: ".", baseName: "loose", onlyTagged: true, godotPieces: true, regions: ["arrow"] })).godotResources).toEqual([file("loose.arrow.2.tres"), file("loose.arrow.3.tres")]);
 
-    const refused = async (args: object): Promise<string> => (await editor.call("export_engine_assets", { outputDirectory: ".", baseName: "never", ...args })).text;
+    const refused = async (args: object): Promise<string> => (await editor.call("export_engine_assets", { outputDirectory: ".", baseName: "never", ...args })).json.error;
     expect(await refused({ godotTileSet: true, trim: true })).toContain("Leave out one of the two.");
     expect(await refused({ godotPieces: true, regions: [] })).toContain("There is no piece to write");
     await editor.lua(`app.sprite.slices[1].name = "a b" app.sprite.slices[2].name = "a/b" return "ok"`);
